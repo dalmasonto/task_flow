@@ -968,6 +968,43 @@ export async function fetchWorkspaceTaskDetail(
 /// The attachments belonging to EXACTLY these messages — fetched alongside a
 /// page of channel messages so their bubbles render complete. Id-scoped, not
 /// paged: the list is bounded by the message page that produced it.
+/// #1081: a channel's messages NEWER than a known one (oldest first), so a
+/// reopened channel asks only for what it is missing. `gte` + the caller's id
+/// dedupe, because two messages can share a timestamp. A full page means there
+/// may be more: the caller fetches again from the last row.
+export async function fetchChannelMessagesSince(
+  channelId: number,
+  createdAt: string,
+  pageSize = 100
+): Promise<TaskflowAgentMessage[]> {
+  const res = await taskflowApi
+    .from(taskflowTables.agentMessages)
+    .filter({ channel: channelId })
+    .param("created_at__gte", createdAt)
+    .orderBy("created_at", "id")
+    .param("page_size", pageSize)
+    .list()
+  return res.results
+}
+
+/// #1081: one page of a channel's messages OLDER than a known one (newest
+/// first) — keyset scroll-up, which stays correct however many rows the cache
+/// already painted (page numbers would not).
+export async function fetchChannelMessagesBefore(
+  channelId: number,
+  createdAt: string,
+  pageSize = 25
+): Promise<TaskflowAgentMessage[]> {
+  const res = await taskflowApi
+    .from(taskflowTables.agentMessages)
+    .filter({ channel: channelId })
+    .param("created_at__lt", createdAt)
+    .orderBy("-created_at", "-id")
+    .param("page_size", pageSize)
+    .list()
+  return res.results
+}
+
 export async function fetchAttachmentsForMessages(
   messageIds: number[]
 ): Promise<TaskflowMessageAttachment[]> {

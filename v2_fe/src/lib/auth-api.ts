@@ -67,6 +67,10 @@ export function getStoredUser(): AuthUser | null {
 export function clearStoredSession() {
   window.localStorage.removeItem(AUTH_TOKEN_KEY)
   window.localStorage.removeItem(AUTH_USER_KEY)
+  // #1081: every way a session ends comes through here, so this is where the
+  // browser's cached chat is wiped. Imported lazily: the cache pulls in Dexie,
+  // which the auth module has no other reason to load.
+  void import("@/lib/message-cache").then((cache) => cache.clearMessageCache()).catch(() => null)
 }
 
 const OAUTH_ERROR_KEY = "taskflow.oauth.error"

@@ -54,6 +54,7 @@ import { ToolboxPage } from "@/pages/toolbox"
 import { AgentsConversationEmpty, AgentsConversationRoute, AgentsPage } from "@/pages/agents"
 import { ApiBasePage } from "@/pages/api-base"
 import { AgentNewPage } from "@/pages/agent-new"
+import { forgetChannel, forgetMessage } from "@/lib/message-cache"
 import { AuthGateScreen, AuthPage } from "@/pages/auth"
 import { TaskRefNotice } from "@/components/board"
 import { TaskBoard } from "@/components/task-board"
@@ -749,12 +750,15 @@ function App() {
             agentMessages: workspace.agentMessages.filter((message) => message.channel !== rowId),
             agentChannelMembers: workspace.agentChannelMembers.filter((member) => member.channel !== rowId),
           }))
+          // #1081: and from the browser's message cache.
+          void forgetChannel(rowId)
           break
         case taskflowTables.agentChannelMembers:
           applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, agentChannelMembers: removeById(workspace.agentChannelMembers, rowId) }))
           break
         case taskflowTables.agentMessages:
           applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, agentMessages: removeMessage(workspace.agentMessages, rowId) }))
+          void forgetMessage(rowId)
           break
         case taskflowTables.messageAttachments:
           applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, messageAttachments: removeById(workspace.messageAttachments, rowId) }))

@@ -1,11 +1,19 @@
 import { type AgentsOutletContext } from "@/pages/agents"
 import { PROJECT_ROOM_TITLE, type AgentChatContext, type MessagePriority, type Project, type TargetMember } from "@/lib/workspace-view"
-import { addChannelMember, answerAgentPrompt, cancelAgentPrompt, createTaskflowChannel, editTaskflowAgentMessage, fetchAttachmentsForMessages, fetchChannelMessages, sendTaskflowAgentMessage, type TaskflowWorkspace } from "@/lib/taskflow-api"
+import { addChannelMember, answerAgentPrompt, cancelAgentPrompt, createTaskflowChannel, editTaskflowAgentMessage, fetchAttachmentsForMessages, fetchChannelMessages, fetchChannelMessagesBefore, fetchChannelMessagesSince, sendTaskflowAgentMessage, type TaskflowWorkspace } from "@/lib/taskflow-api"
 import { addPending, dismissPending, findPending, isPending, markFailed, markRetrying, reconcile, type PendingAttachment } from "@/lib/message-store"
 import { liveId, mapLiveChannelChats, mapLiveDirectChats, mapLiveTerminalSessions, revokeBlobUrls, toLiveMessagePriority, upsertById, type LiveChannelChat } from "@/lib/live-mappers"
 import { type AuthUser } from "@/lib/auth-api"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
+import { forgetChannel, readChannel, storeMessages } from "@/lib/message-cache"
+import type { TaskflowAgentMessage, TaskflowMessageAttachment } from "@/api/client"
+
+/// #1081: catching a cached channel up — pages of newer rows, and how many
+/// before the stored history is treated as too far behind to patch.
+const CATCH_UP_PAGE = 100
+const CATCH_UP_ROUNDS = 5
+const OLDER_PAGE = 25
 
 
 /// #55: everything the chat needs, independent of where it is rendered.
@@ -342,19 +350,14 @@ export function useAgentChat({
       .sort((a, b) => b.id - a.id)[0]
   }, [selectedChat, liveWorkspace, currentUser])
 
-  // #56: last page fetched per channel. A ref for the same reasons as the board
-  // cursor: it guards a fetch, must not be stale inside a scroll handler, and
-  // has no business causing a render.
-  const messagePages = useRef<Record<number, number>>({})
-
-  /// Merge one server page of a channel into the workspace: the rows plus the
-  /// attachments belonging to exactly those rows, so a bubble never renders
-  /// with its files missing because a project-wide attachment window happened
-  /// not to cover it.
+  /// Merge rows the server (or the cache) handed us into the workspace, with the
+  /// attachments belonging to exactly those rows, so a bubble never renders with
+  /// its files missing. Server rows fetch their attachments here; cached rows
+  /// bring their own. Returns the attachments so the caller can cache them.
   const mergeChannelPage = useCallback(
-    async (rows: Awaited<ReturnType<typeof fetchChannelMessages>>["rows"]) => {
-      if (!rows.length) return
-      const attachments = await fetchAttachmentsForMessages(rows.map((row) => row.id))
+    async (rows: TaskflowAgentMessage[], known?: TaskflowMessageAttachment[]) => {
+      if (!rows.length) return [] as TaskflowMessageAttachment[]
+      const attachments = known ?? (await fetchAttachmentsForMessages(rows.map((row) => row.id)))
       onWorkspaceUpdate((workspace) => ({
         ...workspace,
         // reconcile(), not upsertById: agentMessages holds optimistic
@@ -366,27 +369,32 @@ export function useAgentChat({
           workspace.messageAttachments
         ),
       }))
+      return attachments
     },
     [onWorkspaceUpdate]
   )
 
-  // The open conversation loads its OWN first page. The chat slice only
-  // carries the project's newest server page for list previews, so a channel
-  // whose traffic is older than that would open empty — this fetch is what
-  // fills it, and scroll-up (loadOlderMessages) continues from page 2.
+  // The open conversation loads its OWN rows. The chat slice only carries the
+  // project's newest server page for list previews, so a channel whose traffic
+  // is older than that would open empty — this is what fills it.
+  //
+  // #1081: cache first. A channel this browser has seen paints its stored
+  // messages at once and then asks only for messages NEWER than the newest one
+  // stored. A channel with no cache takes the server's newest page, as before.
   //
   // Tiny state machine per `${project}:${channel}`, because "have I loaded
   // this?" has three answers that must not be confused: "pending" stops a
   // double-fetch, "loaded" stops refetching on every realtime event, "empty"
   // stops an empty channel from being re-probed forever. A "loaded" channel
   // whose rows have VANISHED (a core-workspace reload handed back fresh empty
-  // slices) is fetched again — the ref alone would have said "done" and left
+  // slices) is loaded again — the ref alone would have said "done" and left
   // the open thread blank.
   const channelPageState = useRef<Record<string, "pending" | "loaded" | "empty">>({})
   // #194: the ref above is invisible to render, so the channels whose first
-  // page has settled are mirrored here — it is what lets the thread tell
+  // rows have settled are mirrored here — it is what lets the thread tell
   // "still loading" from "empty".
   const [settledChannels, setSettledChannels] = useState<ReadonlySet<string>>(() => new Set())
+  const userId = currentUser?.id ?? null
   useEffect(() => {
     const channelId = selectedChat?.liveChannelId
     const projectId = liveWorkspace?.project.id
@@ -404,32 +412,91 @@ export function useAgentChat({
       return
     }
     channelPageState.current[key] = "pending"
-    void fetchChannelMessages(channelId, 1)
-      .then(async ({ rows }) => {
-        await mergeChannelPage(rows)
-        channelPageState.current[key] = rows.length ? "loaded" : "empty"
-        messagePages.current[channelId] = 1
-        setSettledChannels((current) => (current.has(key) ? current : new Set(current).add(key)))
-      })
-      .catch(() => {
-        // Retried the next time the effect runs (any workspace change).
-        delete channelPageState.current[key]
-      })
-  }, [selectedChat?.liveChannelId, liveWorkspace, mergeChannelPage])
+    const settle = () => setSettledChannels((current) => (current.has(key) ? current : new Set(current).add(key)))
+    void (async () => {
+      const cached = userId != null ? await readChannel(userId, channelId) : null
+      if (userId != null && cached?.rows.length) {
+        await mergeChannelPage(cached.rows, cached.attachments)
+        settle()
+        // Only what is newer than the newest stored row. A long absence can
+        // leave more than a few pages to catch up; past that the stored history
+        // has a hole, so it is dropped and the channel starts fresh below.
+        let since = cached.rows[cached.rows.length - 1].created_at ?? ""
+        const seen = new Set(cached.rows.map((row) => row.id))
+        for (let round = 0; round < CATCH_UP_ROUNDS; round++) {
+          const rows = (await fetchChannelMessagesSince(channelId, since)).filter((row) => !seen.has(row.id))
+          if (rows.length) {
+            rows.forEach((row) => seen.add(row.id))
+            const attachments = await mergeChannelPage(rows)
+            await storeMessages(userId, rows, attachments)
+            since = rows[rows.length - 1].created_at ?? since
+          }
+          if (rows.length < CATCH_UP_PAGE - 1) {
+            channelPageState.current[key] = "loaded"
+            return
+          }
+        }
+        await forgetChannel(channelId)
+      }
+      const { rows } = await fetchChannelMessages(channelId, 1)
+      const attachments = await mergeChannelPage(rows)
+      if (userId != null) await storeMessages(userId, rows, attachments)
+      channelPageState.current[key] = rows.length ? "loaded" : "empty"
+      settle()
+    })().catch(() => {
+      // Retried the next time the effect runs (any workspace change).
+      delete channelPageState.current[key]
+    })
+  }, [selectedChat?.liveChannelId, liveWorkspace, mergeChannelPage, userId])
 
+  // #1081: keep the cache in step with what arrives live (new rows, edits) —
+  // but only for channels loaded THIS session. A channel that only appears in
+  // the project-wide preview would otherwise store one recent row on top of an
+  // older stored history, and the next open would trust a history with a hole.
+  const agentMessages = liveWorkspace?.agentMessages
+  const messageAttachments = liveWorkspace?.messageAttachments
+  useEffect(() => {
+    const projectId = liveWorkspace?.project.id
+    if (userId == null || projectId == null || !agentMessages) return
+    const timer = window.setTimeout(() => {
+      const rows = agentMessages.filter(
+        (message): message is TaskflowAgentMessage =>
+          !isPending(message) && channelPageState.current[`${projectId}:${message.channel}`] === "loaded"
+      )
+      const ids = new Set(rows.map((row) => row.id))
+      void storeMessages(userId, rows, (messageAttachments ?? []).filter((a) => ids.has(a.message)))
+    }, 800)
+    return () => window.clearTimeout(timer)
+  }, [agentMessages, messageAttachments, liveWorkspace?.project.id, userId])
+
+  // Scroll-up: older than the oldest row on screen. The cache answers first;
+  // the server is asked by keyset (`created_at` before the oldest), which stays
+  // right however many rows the cache painted — page numbers would not.
+  const loadingOlder = useRef<Record<number, boolean>>({})
   const loadOlderMessages = useCallback(() => {
     const channelId = selectedChat?.liveChannelId
-    if (channelId == null) return
-    const nextPage = (messagePages.current[channelId] ?? 1) + 1
-    // Claimed before the request: scrolling fires this repeatedly, and two hits
-    // must not fetch the same page twice. Released on failure so it can retry.
-    messagePages.current[channelId] = nextPage
-    void fetchChannelMessages(channelId, nextPage)
-      .then(({ rows }) => mergeChannelPage(rows))
-      .catch(() => {
-        messagePages.current[channelId] = nextPage - 1
+    if (channelId == null || !liveWorkspace || loadingOlder.current[channelId]) return
+    const oldest = liveWorkspace.agentMessages
+      .filter((m): m is TaskflowAgentMessage => !isPending(m) && m.channel === channelId)
+      .reduce<TaskflowAgentMessage | null>((min, m) => (!min || m.id < min.id ? m : min), null)
+    if (!oldest) return
+    // Claimed before the request: scrolling fires this repeatedly.
+    loadingOlder.current[channelId] = true
+    void (async () => {
+      const cached = userId != null ? await readChannel(userId, channelId, OLDER_PAGE, oldest.id) : null
+      if (cached?.rows.length) {
+        await mergeChannelPage(cached.rows, cached.attachments)
+        return
+      }
+      const rows = await fetchChannelMessagesBefore(channelId, oldest.created_at ?? "", OLDER_PAGE)
+      const attachments = await mergeChannelPage(rows)
+      if (userId != null) await storeMessages(userId, rows, attachments)
+    })()
+      .catch(() => null)
+      .finally(() => {
+        loadingOlder.current[channelId] = false
       })
-  }, [selectedChat?.liveChannelId, mergeChannelPage])
+  }, [selectedChat?.liveChannelId, liveWorkspace, mergeChannelPage, userId])
 
   /// Capture a message as a task. Commitments made in conversation go missing
   /// because opening a form costs more than the sentence did; this makes it one
