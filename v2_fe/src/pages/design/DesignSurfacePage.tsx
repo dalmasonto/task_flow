@@ -117,7 +117,7 @@ import { PinThreadDialog } from "./pin-thread-dialog"
 import { CanvasCommentBox } from "./canvas-comment-box"
 import { type ScreenRect } from "./canvas-comment-place"
 import { useDesignAgents } from "./design-agent-pref"
-import { DESIGN_CHAT_PANEL, DESIGN_SIDE_PANEL, usePanelWidth } from "./panel-resize"
+import { DESIGN_CHAT_PANEL, DESIGN_SIDE_PANEL, fitPanels, usePanelWidth } from "./panel-resize"
 import { ResizeHandle } from "./resize-handle"
 import { boardForComment, commentRoute } from "./design-comments"
 import { sanitizeSelection, widenSelection, pinNumber, type SelectionState } from "./design-selection"
@@ -333,14 +333,29 @@ export function DesignSurfacePage({
   const [chatWidth, setChatWidth] = usePanelWidth(DESIGN_CHAT_PANEL)
   const [sideWidth, setSideWidth] = usePanelWidth(DESIGN_SIDE_PANEL)
   const rowWidth = useCallback(() => panelRowRef.current?.clientWidth ?? 0, [])
+  const [rowW, setRowW] = useState(0)
+  const [lastDragged, setLastDragged] = useState<"chat" | "side">("chat")
+  const onChatWidth = useCallback((w: number, persist: boolean) => {
+    setLastDragged("chat")
+    setChatWidth(w, persist)
+  }, [setChatWidth])
+  const onSideWidth = useCallback((w: number, persist: boolean) => {
+    setLastDragged("side")
+    setSideWidth(w, persist)
+  }, [setSideWidth])
   // The canvas <main> only exists once a project is resolved (the page shows an
   // empty state before that), so the observer re-subscribes when it appears.
   const hasCanvas = projectId !== null
   useEffect(() => {
     const el = canvasContainerRef.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setCanvasSize({ width: el.clientWidth, height: el.clientHeight }))
+    const row = panelRowRef.current
+    if (!el || !row) return
+    const ro = new ResizeObserver(() => {
+      setCanvasSize({ width: el.clientWidth, height: el.clientHeight })
+      setRowW(row.clientWidth)
+    })
     ro.observe(el)
+    ro.observe(row)
     return () => ro.disconnect()
   }, [hasCanvas])
   // Which pages are open on the canvas — one ROW per open route. Seeded to
@@ -571,6 +586,14 @@ export function DesignSurfacePage({
   // the shared UI-state record.
   const [chatOpen, setChatOpen] = useState(() => readPanelPref("chat"))
   const [panelOpen, setPanelOpen] = useState(() => readPanelPref("panel"))
+  // #1083: the widths actually drawn — re-fitted on every render so a width
+  // saved on a wide screen never squeezes the canvas under its minimum here.
+  const [chatDrawn, sideDrawn] = fitPanels(
+    rowW,
+    { stored: chatWidth, spec: DESIGN_CHAT_PANEL, open: chatOpen },
+    { stored: sideWidth, spec: DESIGN_SIDE_PANEL, open: panelOpen },
+    lastDragged === "chat" ? "a" : "b",
+  )
   const togglePanel = (which: "chat" | "panel") => {
     const set = which === "chat" ? setChatOpen : setPanelOpen
     const other = which === "chat" ? setPanelOpen : setChatOpen
@@ -1311,15 +1334,15 @@ export function DesignSurfacePage({
             "absolute inset-y-0 left-0 z-30 w-[min(380px,100%)] shadow-2xl lg:relative lg:z-auto lg:w-(--panel-w) lg:shrink-0 lg:shadow-none",
             chatOpen ? "flex" : "hidden",
           )}
-          style={{ "--panel-w": `${chatWidth}px` } as CSSProperties}
+          style={{ "--panel-w": `${chatDrawn || chatWidth}px` } as CSSProperties}
         >
           <ResizeHandle
             edge="right"
-            width={chatWidth}
+            width={chatDrawn || chatWidth}
             spec={DESIGN_CHAT_PANEL}
-            otherWidth={panelOpen ? sideWidth : 0}
+            otherWidth={sideDrawn}
             rowWidth={rowWidth}
-            onChange={setChatWidth}
+            onChange={onChatWidth}
             label="Resize the design chat"
           />
           {/* #509: an overlay needs its own way out — the toolbar toggle can
@@ -1462,15 +1485,15 @@ export function DesignSurfacePage({
             "absolute inset-y-0 right-0 z-30 w-[min(380px,100%)] shadow-2xl lg:relative lg:z-auto lg:w-(--panel-w) lg:shrink-0 lg:shadow-none",
             panelOpen ? "flex" : "hidden",
           )}
-          style={{ "--panel-w": `${sideWidth}px` } as CSSProperties}
+          style={{ "--panel-w": `${sideDrawn || sideWidth}px` } as CSSProperties}
         >
           <ResizeHandle
             edge="left"
-            width={sideWidth}
+            width={sideDrawn || sideWidth}
             spec={DESIGN_SIDE_PANEL}
-            otherWidth={chatOpen ? chatWidth : 0}
+            otherWidth={chatDrawn}
             rowWidth={rowWidth}
-            onChange={setSideWidth}
+            onChange={onSideWidth}
             label="Resize the side panel"
           />
           <div className="flex shrink-0 justify-end border-b px-2 py-1 lg:hidden">

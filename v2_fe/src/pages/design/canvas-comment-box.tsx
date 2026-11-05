@@ -25,7 +25,7 @@ import {
 import { cn } from "@/lib/utils"
 
 import type { SelectionState } from "./design-selection"
-import { BOX_W, placeCommentBox, type ScreenRect } from "./canvas-comment-place"
+import { BOX_W, boxMode, placeCommentBox, type ScreenRect } from "./canvas-comment-place"
 
 export function CanvasCommentBox({
   projectId,
@@ -42,7 +42,7 @@ export function CanvasCommentBox({
   projectId: number
   selection: SelectionState
   /** The element's rect in the canvas container's pixels, or null when it is
-   *  scrolled out of view (the box then closes itself). */
+   *  scrolled out of view (the box then hides, keeping its draft). */
   anchor: ScreenRect | null
   container: { width: number; height: number }
   manifest: DesignManifest | null
@@ -68,10 +68,6 @@ export function CanvasCommentBox({
   useEffect(() => {
     textRef.current?.focus()
   }, [selection.elementPath, selection.route])
-  // An element scrolled out of view takes its box with it.
-  useEffect(() => {
-    if (!anchor && !narrow) onClose()
-  }, [anchor, narrow, onClose])
 
   const usage = useMemo(
     () => (selection.component ? manifest?.components.find((c) => c.name === selection.component) ?? null : null),
@@ -106,8 +102,8 @@ export function CanvasCommentBox({
     }
   }
 
-  if (!anchor && !narrow) return null
-  const place = anchor ? placeCommentBox(anchor, container) : null
+  const mode = boxMode(anchor, narrow)
+  const place = mode === "floating" && anchor ? placeCommentBox(anchor, container) : null
 
   return (
     <div
@@ -119,11 +115,14 @@ export function CanvasCommentBox({
           onClose()
         }
       }}
+      // Hidden, not unmounted, while its element is out of view: the draft and
+      // scope survive a pan or zoom (Codex's review of #1060).
+      hidden={mode === "hidden"}
       className={cn(
         "z-40 border bg-popover text-popover-foreground shadow-xl",
-        narrow ? "fixed inset-x-0 bottom-0 rounded-t-2xl p-4 pb-6" : "absolute rounded-xl p-3",
+        mode === "sheet" ? "fixed inset-x-0 bottom-0 rounded-t-2xl p-4 pb-6" : "absolute rounded-xl p-3",
       )}
-      style={narrow || !place ? undefined : { left: place.left, top: place.top, width: BOX_W }}
+      style={place ? { left: place.left, top: place.top, width: BOX_W } : undefined}
     >
       {narrow ? <span className="mx-auto -mt-1 mb-3 block h-1 w-10 rounded-full bg-border" aria-hidden="true" /> : null}
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">

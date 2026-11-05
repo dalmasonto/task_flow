@@ -27,3 +27,12 @@ export function placeCommentBox(
   return { left: clampX(anchor.left), top: clampY(anchor.top - GAP - box.height), side: "above" }
 }
 
+
+/// How the box shows (#1060 review): a phone gets the bottom sheet; otherwise it
+/// floats at its element — or stays MOUNTED BUT HIDDEN while the element is
+/// panned or zoomed out of view, so a half-written comment is never thrown away.
+/// Only Esc, Send or picking another element closes it.
+export function boxMode(anchor: ScreenRect | null, narrow: boolean): "sheet" | "floating" | "hidden" {
+  if (narrow) return "sheet"
+  return anchor ? "floating" : "hidden"
+}

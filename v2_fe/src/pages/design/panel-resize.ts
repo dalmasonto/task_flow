@@ -63,3 +63,17 @@ export function usePanelWidth(spec: PanelSpec) {
   )
   return [width, setWidth] as const
 }
+
+export type PanelState = { stored: number; spec: Pick<PanelSpec, "min" | "max">; open: boolean }
+
+/// The widths to RENDER (#1083 review), derived on every render from the stored
+/// ones — which are never rewritten by this — so a width saved on a wide screen
+/// cannot squeeze the canvas on a narrow one, or when the other panel opens.
+/// The most recently dragged panel (`priority`) keeps its width first; the other
+/// takes what is left. A closed panel renders 0.
+export function fitPanels(rowWidth: number, a: PanelState, b: PanelState, priority: "a" | "b"): [number, number] {
+  const [first, second] = priority === "a" ? [a, b] : [b, a]
+  const w1 = first.open ? clampPanelWidth(first.stored, first.spec, rowWidth, second.open ? second.spec.min : 0) : 0
+  const w2 = second.open ? clampPanelWidth(second.stored, second.spec, rowWidth, w1) : 0
+  return priority === "a" ? [w1, w2] : [w2, w1]
+}

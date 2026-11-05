@@ -118,3 +118,12 @@ describe("parseDesignReview", () => {
     expect(parseDesignReview("[design-review] 1 comment(s) from x on the Design Surface.\nno blocks")).toBeNull()
   })
 })
+
+describe("boxMode (Codex's review: a pan must not lose the draft)", () => {
+  it("hides, rather than closes, the box while its element is out of view", async () => {
+    const { boxMode } = await import("./canvas-comment-place")
+    expect(boxMode(null, false)).toBe("hidden")
+    expect(boxMode({ left: 1, top: 1, width: 1, height: 1 }, false)).toBe("floating")
+    expect(boxMode(null, true)).toBe("sheet")
+  })
+})
