@@ -31,6 +31,13 @@ pub struct DispatchInput {
     pub comment_ids: Vec<i64>,
     /// The agent to hand these to. Must belong to this project.
     pub agent_id: i64,
+    /// Where the hand-off is posted (#1060): `"room"` (default) posts into the
+    /// project's design room, addressed to the agent, so the comment card and
+    /// the agent's reply sit in the chat beside the canvas. `"dm"` keeps the
+    /// old private hand-off. A project without a design room falls back to the
+    /// DM either way.
+    #[serde(default)]
+    pub to: Option<String>,
 }
 
 /// `POST /api/design/{project}/dispatch`
@@ -89,7 +96,16 @@ pub async fn dispatch_comments(
     // roster mirrors what the chrome does; two dispatches reuse one room. The
     // ROW comes back, not just its id: the message's `is_design` is derived from
     // the destination room, and deriving it needs the room.
-    let dm = find_or_create_dm(project_id, user_id, input.agent_id, &agent.display_name).await?;
+    let want_dm = input.to.as_deref() == Some("dm");
+    let room = if want_dm {
+        None
+    } else {
+        taskflow_agents::views::find_design_room(project_id).await?
+    };
+    let dm = match room {
+        Some(room) => room,
+        None => find_or_create_dm(project_id, user_id, input.agent_id, &agent.display_name).await?,
+    };
     let channel = dm.id;
 
     // Format the payload. The preamble tells the agent to screenshot before +
@@ -171,10 +187,13 @@ pub async fn dispatch_comments(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    // Flip open → sent. SSE carries each update so pins re-color live.
+    // Flip open → sent. SSE carries each update so pins re-color live. The
+    // hand-off message becomes the comment's thread (#1060): the pin dialog
+    // reads the message and the replies to it as the comment's conversation.
     let mut sent_ids = Vec::with_capacity(comments.len());
     for mut c in comments {
         c.status = CommentStatus::Sent;
+        c.thread_id = Some(message.id.to_string());
         let saved = DesignComment::objects()
             .save(c)
             .await
@@ -188,6 +207,7 @@ pub async fn dispatch_comments(
             "ok": true,
             "message_id": message.id,
             "channel_id": channel,
+            "is_design_room": dm.is_design,
             "agent_id": agent.id,
             "sent_comment_ids": sent_ids,
         })),
@@ -209,6 +229,9 @@ pub struct SendPromptInput {
     /// captured from the inspector at compose time.
     #[serde(default)]
     pub selection: Option<serde_json::Value>,
+    /// `"room"` (default) or `"dm"`, as on `DispatchInput`.
+    #[serde(default)]
+    pub to: Option<String>,
 }
 
 const MAX_PROMPT_CHARS: usize = 8_000;
@@ -250,7 +273,16 @@ pub async fn send_prompt(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::UNAUTHORIZED)?;
 
-    let dm = find_or_create_dm(project_id, user_id, input.agent_id, &agent.display_name).await?;
+    let want_dm = input.to.as_deref() == Some("dm");
+    let room = if want_dm {
+        None
+    } else {
+        taskflow_agents::views::find_design_room(project_id).await?
+    };
+    let dm = match room {
+        Some(room) => room,
+        None => find_or_create_dm(project_id, user_id, input.agent_id, &agent.display_name).await?,
+    };
     let channel = dm.id;
 
     let mut body = format!("[design-request] from {}\n{}", caller.username, text);
@@ -295,6 +327,7 @@ pub async fn send_prompt(
             "ok": true,
             "message_id": message.id,
             "channel_id": channel,
+            "is_design_room": dm.is_design,
             "agent_id": agent.id,
         })),
     )

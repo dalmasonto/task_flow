@@ -3437,7 +3437,7 @@ pub(crate) async fn find_public_room(project_id: i64) -> Result<Option<TaskflowA
 /// Same "no fallback, no ordering" contract as `find_public_room`, for the same
 /// reason — the two finders are deliberately symmetric, and each is the reason
 /// the other cannot be replaced by a looser query.
-pub(crate) async fn find_design_room(project_id: i64) -> Result<Option<TaskflowAgentChannel>, StatusCode> {
+pub async fn find_design_room(project_id: i64) -> Result<Option<TaskflowAgentChannel>, StatusCode> {
     TaskflowAgentChannel::objects()
         .filter(
             taskflow_agent_channel::PROJECT.eq(project_id)

@@ -343,3 +343,101 @@ async fn dispatch_rejects_foreign_agents_and_empty_selections() {
         .await;
     assert_eq!(res2.status(), 404);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dispatch_posts_into_the_design_room_and_threads_the_comment() {
+    // #1060: a comment sent from the canvas lands in the design room (addressed
+    // to the agent) so the card and the agent's reply sit in the chat beside the
+    // canvas, and the hand-off message becomes the comment's thread. `to: "dm"`
+    // keeps the old private hand-off.
+    use taskflow_agents::models::{
+        TaskflowAgentChannel, TaskflowAgentMessage, TaskflowChannelKind, taskflow_agent_channel,
+        taskflow_agent_message,
+    };
+
+    let app = TestApp::new().await;
+    let (user, project_id) = app.create_member_with_project().await;
+    let user_id = user.id;
+    let (agent_id, _key) = seed_agent(project_id, "Builder").await;
+    taskflow_agents::views::ensure_project_rooms(project_id)
+        .await
+        .expect("ensure the project's rooms");
+    let design_room = TaskflowAgentChannel::objects()
+        .filter(taskflow_agent_channel::PROJECT.eq(project_id) & taskflow_agent_channel::IS_DESIGN.eq(true))
+        .first()
+        .await
+        .expect("load design room")
+        .expect("a design room exists");
+
+    let comment = |body: &'static str| {
+        let app = &app;
+        async move {
+            let res = app
+                .post_json_as(
+                    user_id,
+                    &format!("/api/design/{project_id}/comments"),
+                    &json!({
+                        "page_path": "/board",
+                        "component_name": null,
+                        "element_path": "h3.column-title",
+                        "src_ref": "pages/board.html:42",
+                        "viewport": "laptop",
+                        "rect": {"x": 1, "y": 2, "w": 30, "h": 10},
+                        "body": body
+                    }),
+                )
+                .await;
+            assert_eq!(res.status(), 201, "{}", res.text());
+            res.json()["id"].as_i64().expect("comment id")
+        }
+    };
+
+    // Default: the design room, and the comment points at the message.
+    let first = comment("make the title bigger").await;
+    let res = app
+        .post_json_as(
+            user_id,
+            &format!("/api/design/{project_id}/dispatch"),
+            &json!({ "comment_ids": [first], "agent_id": agent_id }),
+        )
+        .await;
+    assert_eq!(res.status(), 201, "{}", res.text());
+    assert_eq!(res.json()["is_design_room"], true);
+    let message_id = res.json()["message_id"].as_i64().unwrap();
+    let row = TaskflowAgentMessage::objects()
+        .filter(taskflow_agent_message::ID.eq(message_id))
+        .first()
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.channel.id(), design_room.id, "the hand-off is posted in the design room");
+    assert!(row.is_design);
+    assert_eq!(row.target_agent.as_ref().map(|a| a.id()), Some(agent_id), "still addressed to the agent");
+
+    let sent = app
+        .get_as(user_id, &format!("/api/design/{project_id}/comments?status=sent"))
+        .await;
+    let rows = sent.json().as_array().cloned().unwrap_or_default();
+    let threaded = rows.iter().find(|c| c["id"].as_i64() == Some(first)).expect("the sent comment");
+    assert_eq!(threaded["thread_id"], json!(message_id.to_string()), "the message is the comment's thread");
+
+    // Opt out: a private DM.
+    let second = comment("tighten the spacing").await;
+    let res = app
+        .post_json_as(
+            user_id,
+            &format!("/api/design/{project_id}/dispatch"),
+            &json!({ "comment_ids": [second], "agent_id": agent_id, "to": "dm" }),
+        )
+        .await;
+    assert_eq!(res.status(), 201, "{}", res.text());
+    let dm_channel = res.json()["channel_id"].as_i64().unwrap();
+    let dm = TaskflowAgentChannel::objects()
+        .filter(taskflow_agent_channel::ID.eq(dm_channel))
+        .first()
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(dm.kind, TaskflowChannelKind::Direct);
+    assert_ne!(dm.id, design_room.id);
+}

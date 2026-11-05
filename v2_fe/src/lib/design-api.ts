@@ -655,18 +655,28 @@ export async function fetchDesignAgents(projectId: number): Promise<DesignAgent[
   return body.agents
 }
 
-/// Send selected open comments into an agent's tmux session. The backend
-/// formats each as a structured target (file + component + element path +
-/// blast radius) and posts it to the agent's DM; the running MCP mirror types
-/// it into the pane.
+/// Send open comments to an agent. The backend formats each as a structured
+/// target (file + component + element path + blast radius); the agent's MCP
+/// types the message into its pane because it is addressed to the agent.
+/// Hand comments to an agent. `to: "room"` (the default, #1060) posts the
+/// hand-off into the design room addressed to the agent, so it shows as a card
+/// in the design chat and the agent's reply lands under it; the message becomes
+/// each comment's `thread_id`. `"dm"` keeps the old private hand-off.
 export async function dispatchDesignComments(
   projectId: number,
   commentIds: number[],
-  agentId: number
-): Promise<{ ok: true; message_id: number; sent_comment_ids: number[] }> {
+  agentId: number,
+  to: "room" | "dm" = "room"
+): Promise<{
+  ok: true
+  message_id: number
+  channel_id: number
+  is_design_room?: boolean
+  sent_comment_ids: number[]
+}> {
   const res = await designFetch(
     `/api/design/${projectId}/dispatch`,
-    jsonInit("POST", { comment_ids: commentIds, agent_id: agentId })
+    jsonInit("POST", { comment_ids: commentIds, agent_id: agentId, to })
   )
   if (!res.ok) throw new Error(`Dispatch failed (${res.status}).`)
   return readJson(res)
