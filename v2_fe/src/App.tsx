@@ -50,6 +50,7 @@ import { ALL_TOOLS } from "@/lib/activity-filter"
 /// preference and the create path cannot drift apart.
 import { ActivityLogPage } from "@/pages/activity"
 import { DesignSurfacePage } from "@/pages/design/DesignSurfacePage"
+import { DatabasePage } from "@/pages/database/DatabasePage"
 import { ToolboxPage } from "@/pages/toolbox"
 import { AgentsConversationEmpty, AgentsConversationRoute, AgentsPage } from "@/pages/agents"
 import { ApiBasePage } from "@/pages/api-base"
@@ -2526,6 +2527,23 @@ function App() {
                   // #662: the toolbar's Board button — the board as a dialog,
                   // without leaving the design page.
                   onOpenBoard={() => setBoardDialogOpen(true)}
+                />
+              }
+            />
+            {/* #885: the project's data model, written by agents, editable here. */}
+            <Route
+              path="/dashboard/database"
+              element={
+                <DatabasePage
+                  projectId={activeProject ? Number(liveId(activeProject.id)) : null}
+                  project={activeProject ?? null}
+                  liveWorkspace={activeLiveWorkspace}
+                  currentUser={currentUser}
+                  onWorkspaceUpdate={(updater) => {
+                    if (activeLiveProjectId) applyWorkspaceUpdate(activeLiveProjectId, updater)
+                  }}
+                  onRefreshWorkspace={() => loadLiveWorkspace(activeProjectId)}
+                  onComposeTask={composeTaskFromMessage}
                 />
               }
             />

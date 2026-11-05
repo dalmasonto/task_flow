@@ -244,3 +244,12 @@ describe("invalidateSlices", () => {
     expect(slices.project).toBe(3)
   })
 })
+
+describe("the database page (#885)", () => {
+  it("loads the channel list for its room's rail, not the full chat", () => {
+    expect(sliceGatesFor({ pathname: "/dashboard/database", chatSurfaceMounted: false, dockOpen: false, openTaskId: null })).toMatchObject({
+      chatChannels: true,
+      chat: false,
+    })
+  })
+})

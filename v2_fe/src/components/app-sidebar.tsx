@@ -23,6 +23,7 @@ import {
   LayoutDashboardIcon,
   MessageSquareIcon,
   PenToolIcon,
+  DatabaseIcon,
   ShieldCheckIcon,
   PlugIcon,
   UserRoundPlusIcon,
@@ -110,6 +111,12 @@ export function AppSidebar({
       // The design room's unread count is the ONLY place a design message is
       // announced outside the design page — see `designUnread` above.
       badge: designUnread ? String(designUnread) : undefined,
+      onSelect: closeMobileSidebar,
+    },
+    {
+      title: "Database",
+      url: "/dashboard/database",
+      icon: <DatabaseIcon />,
       onSelect: closeMobileSidebar,
     },
     {

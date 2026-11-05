@@ -155,7 +155,9 @@ export function sliceGatesFor(input: SliceGateInput): LiveSliceGates {
       onRoute(pathname, "/dashboard/reviews"),
     presence: openTaskId !== null || onRoute(pathname, "/dashboard/api"),
     chat,
-    chatChannels: onRoute(pathname, "/dashboard/design"),
+    // The design rail and the database room's rail (#885) both read rooms from
+    // the channel list — the 2-query slice, not the full chat.
+    chatChannels: onRoute(pathname, "/dashboard/design") || onRoute(pathname, "/dashboard/database"),
     terminal: chatSurfaceMounted || onAgents,
     settings: onRoute(pathname, "/dashboard/api"),
     reviews: onRoute(pathname, "/dashboard/reviews"),
