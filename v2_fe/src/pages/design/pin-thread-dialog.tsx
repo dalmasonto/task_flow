@@ -112,7 +112,7 @@ export function PinThreadDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+      <DialogContent className="flex max-h-[90vh] w-[min(48rem,calc(100vw-1rem))] flex-col gap-0 overflow-hidden p-0">
         <div className="flex shrink-0 items-start gap-3 border-b p-4 pr-12">
           <span
             className={cn(
@@ -138,7 +138,7 @@ export function PinThreadDialog({
           <div className="min-h-0 space-y-4 p-4 md:overflow-y-auto">
             <div>
               <p className="text-sm">
-                <span className="font-medium">{comment.author}</span>
+                <span className="font-medium">{comment.author.replace(/^operator:/, "")}</span>
                 {root ? <span className="ml-1.5 text-xs text-muted-foreground">sent to {agentName ?? "an agent"}</span> : null}
               </p>
               <p className="mt-1 whitespace-pre-line text-sm leading-6">{comment.body}</p>

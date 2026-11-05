@@ -1,7 +1,7 @@
 /// The Design Surface (§9.1): toolbar, left panel, infinite canvas, right
 /// panel. The canvas is the hero — everything else stays quiet and collapsible.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { sandboxTokenIsFresh, sandboxTokenSource } from "@/lib/sandbox-token"
 import {
@@ -115,6 +115,8 @@ import { PinThreadDialog } from "./pin-thread-dialog"
 import { CanvasCommentBox } from "./canvas-comment-box"
 import { type ScreenRect } from "./canvas-comment-place"
 import { useDesignAgents } from "./design-agent-pref"
+import { DESIGN_CHAT_PANEL, DESIGN_SIDE_PANEL, usePanelWidth } from "./panel-resize"
+import { ResizeHandle } from "./resize-handle"
 import { boardForComment, commentRoute } from "./design-comments"
 import { sanitizeSelection, widenSelection, pinNumber, type SelectionState } from "./design-selection"
 import {
@@ -324,13 +326,21 @@ export function DesignSurfacePage({
   const closeCommentBox = useCallback(() => setCommentBoxOpen(false), [])
   const [threadCommentId, setThreadCommentId] = useState<number | null>(null)
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
+  // #1083: drag-to-resize side panels, remembered per user.
+  const panelRowRef = useRef<HTMLDivElement>(null)
+  const [chatWidth, setChatWidth] = usePanelWidth(DESIGN_CHAT_PANEL)
+  const [sideWidth, setSideWidth] = usePanelWidth(DESIGN_SIDE_PANEL)
+  const rowWidth = useCallback(() => panelRowRef.current?.clientWidth ?? 0, [])
+  // The canvas <main> only exists once a project is resolved (the page shows an
+  // empty state before that), so the observer re-subscribes when it appears.
+  const hasCanvas = projectId !== null
   useEffect(() => {
     const el = canvasContainerRef.current
     if (!el) return
     const ro = new ResizeObserver(() => setCanvasSize({ width: el.clientWidth, height: el.clientHeight }))
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [hasCanvas])
   // Which pages are open on the canvas — one ROW per open route. Seeded to
   // every route once per project (see the hydration effect below); after that,
   // purely user-driven (PagesPanel / row close button).
@@ -1278,16 +1288,26 @@ export function DesignSurfacePage({
         </div>
       </header>
 
-      <div className="relative flex min-h-0 flex-1">
+      <div ref={panelRowRef} className="relative flex min-h-0 flex-1">
         {/* LEFT: the design chat rail — the reusable chat, filtered to design.
             Beside the canvas on wide screens; an overlay below `lg`. */}
         <aside
           className={cn(
             "min-h-0 flex-col border-r bg-background",
-            "absolute inset-y-0 left-0 z-30 w-[min(380px,100%)] shadow-2xl lg:static lg:z-auto lg:w-[380px] lg:shrink-0 lg:shadow-none",
+            "absolute inset-y-0 left-0 z-30 w-[min(380px,100%)] shadow-2xl lg:relative lg:z-auto lg:w-(--panel-w) lg:shrink-0 lg:shadow-none",
             chatOpen ? "flex" : "hidden",
           )}
+          style={{ "--panel-w": `${chatWidth}px` } as CSSProperties}
         >
+          <ResizeHandle
+            edge="right"
+            width={chatWidth}
+            spec={DESIGN_CHAT_PANEL}
+            otherWidth={panelOpen ? sideWidth : 0}
+            rowWidth={rowWidth}
+            onChange={setChatWidth}
+            label="Resize the design chat"
+          />
           {/* #509: an overlay needs its own way out — the toolbar toggle can
               be scrolled out of view on a phone. */}
           <div className="flex shrink-0 items-center justify-between border-b px-3 py-1 lg:hidden">
@@ -1425,10 +1445,20 @@ export function DesignSurfacePage({
         <aside
           className={cn(
             "min-h-0 flex-col border-l bg-background",
-            "absolute inset-y-0 right-0 z-30 w-[min(380px,100%)] shadow-2xl lg:static lg:z-auto lg:w-[380px] lg:shrink-0 lg:shadow-none",
+            "absolute inset-y-0 right-0 z-30 w-[min(380px,100%)] shadow-2xl lg:relative lg:z-auto lg:w-(--panel-w) lg:shrink-0 lg:shadow-none",
             panelOpen ? "flex" : "hidden",
           )}
+          style={{ "--panel-w": `${sideWidth}px` } as CSSProperties}
         >
+          <ResizeHandle
+            edge="left"
+            width={sideWidth}
+            spec={DESIGN_SIDE_PANEL}
+            otherWidth={chatOpen ? chatWidth : 0}
+            rowWidth={rowWidth}
+            onChange={setSideWidth}
+            label="Resize the side panel"
+          />
           <div className="flex shrink-0 justify-end border-b px-2 py-1 lg:hidden">
             <Button variant="ghost" size="icon-sm" aria-label="Close side panel" onClick={() => togglePanel("panel")}>
               <XIcon className="size-4" />

@@ -82,3 +82,39 @@ describe("threadReplies", () => {
     expect(threadReplies([m(10), m(11), m(12)], 10).map((x) => x.id)).toEqual([11, 12])
   })
 })
+
+describe("parseDesignReview", () => {
+  it("reads a dispatch body back into its comments", async () => {
+    const { parseDesignReview } = await import("@/lib/design-review-message")
+    const body =
+      "[design-review] 1 comment(s) from leakprobe on the Design Surface.\n" +
+      "For each: read the target, edit that file, then design_resolve_comment with a short note.\n" +
+      "Call design_screenshot on the affected route BEFORE and AFTER your edits and compare.\n" +
+      "\n--- design comment cm_000f ---\n" +
+      JSON.stringify({
+        commentId: "cm_000f",
+        instruction: "Make this heading smaller",
+        target: { route: "/components-demo", elementPath: "main > h1", src: "pages/components-demo.html:4", scope: "instance" },
+      }) +
+      "\n"
+    const review = parseDesignReview(body)
+    expect(review?.from).toBe("leakprobe")
+    expect(review?.items).toEqual([
+      {
+        commentId: "cm_000f",
+        id: 15,
+        instruction: "Make this heading smaller",
+        route: "/components-demo",
+        elementPath: "main > h1",
+        src: "pages/components-demo.html:4",
+        scope: "instance",
+      },
+    ])
+  })
+
+  it("leaves ordinary messages alone", async () => {
+    const { parseDesignReview } = await import("@/lib/design-review-message")
+    expect(parseDesignReview("hello [design-review] later")).toBeNull()
+    expect(parseDesignReview("[design-review] 1 comment(s) from x on the Design Surface.\nno blocks")).toBeNull()
+  })
+})

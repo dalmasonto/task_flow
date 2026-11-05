@@ -3,6 +3,8 @@ import { QuestionCard } from "@/components/chat/structured-question"
 import { Button } from "@/components/ui/button"
 import { CheckCheckIcon, CheckIcon, CopyIcon, CrosshairIcon, FileIcon, ImageIcon, PencilIcon, ReplyIcon, RotateCcwIcon, XIcon } from "lucide-react"
 import { MarkdownRenderer } from "@/components/markdown-renderer"
+import { parseDesignReview } from "@/lib/design-review-message"
+import { DesignReviewCard } from "./design-review-card"
 import { cn } from "@/lib/utils"
 import { formatBytes } from "@/lib/attachment-kind"
 import { formatMessageTime } from "@/lib/live-mappers"
@@ -369,10 +371,11 @@ export function AgentChatBubble({
               </div>
             ) : null}
             <div ref={renderedRef}>
-              <MarkdownRenderer
-                content={message.body}
-                compact
-              />
+              {(() => {
+                // #1060: a design-comment hand-off reads as cards, not JSON.
+                const review = parseDesignReview(message.body)
+                return review ? <DesignReviewCard review={review} /> : <MarkdownRenderer content={message.body} compact />
+              })()}
             </div>
           </>
         )}
