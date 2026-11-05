@@ -8,7 +8,8 @@ import {
   ChevronDownIcon,
   ColumnsIcon,
   KanbanSquareIcon,
-  CrosshairIcon,
+  MessageSquarePlusIcon,
+  SendIcon,
   DownloadIcon,
   HandIcon,
   LayoutGridIcon,
@@ -50,6 +51,7 @@ import { setCanvasFrameMode, type CanvasFrameMode } from "@/lib/design-frames"
 import { flowPositions, type FlowDoc } from "./flow/flow-layout"
 import {
   fetchDesignComments,
+  dispatchDesignComments,
   fetchDesignManifest,
   fetchDesignTrash,
   fetchLayout,
@@ -82,6 +84,7 @@ import {
   artboardKey,
   boardsForView,
   deviceById,
+  boardContentOrigin,
   type Artboard,
   type DeviceGroup,
   boardWidth,
@@ -107,6 +110,11 @@ import {
 import { fitTransform } from "./canvas-view"
 import { toolForKey, type CanvasTool } from "./canvas-tools"
 import { CommentPins, DesignInspector } from "./design-inspector"
+import { CommentsTab } from "./comments-tab"
+import { PinThreadDialog } from "./pin-thread-dialog"
+import { CanvasCommentBox } from "./canvas-comment-box"
+import { type ScreenRect } from "./canvas-comment-place"
+import { useDesignAgents } from "./design-agent-pref"
 import { boardForComment, commentRoute } from "./design-comments"
 import { sanitizeSelection, widenSelection, pinNumber, type SelectionState } from "./design-selection"
 import {
@@ -309,6 +317,20 @@ export function DesignSurfacePage({
   // index (see `selection-list`), and this line is the only place it is read.
   const selection = selections.active >= 0 ? (selections.list[selections.active] ?? null) : null
   const canvasContainerRef = useRef<HTMLDivElement>(null)
+  // #1060: one-step commenting. The box opens at the picked element; the pin
+  // dialog shows a comment's thread; the default agent is the last one used.
+  const { agents: designAgents, agentId: designAgentId, setAgentId: setDesignAgentId } = useDesignAgents(projectId)
+  const [commentBoxOpen, setCommentBoxOpen] = useState(false)
+  const closeCommentBox = useCallback(() => setCommentBoxOpen(false), [])
+  const [threadCommentId, setThreadCommentId] = useState<number | null>(null)
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
+  useEffect(() => {
+    const el = canvasContainerRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setCanvasSize({ width: el.clientWidth, height: el.clientHeight }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   // Which pages are open on the canvas — one ROW per open route. Seeded to
   // every route once per project (see the hydration effect below); after that,
   // purely user-driven (PagesPanel / row close button).
@@ -862,6 +884,7 @@ export function DesignSurfacePage({
       // row instead of adding a twin (`addSelection` decides which).
       setSelections((current) => addSelection(current.list, { ...clean, boardKey: board.key }))
       setPicking(false)
+      setCommentBoxOpen(true)
     },
     [],
   )
@@ -870,6 +893,32 @@ export function DesignSurfacePage({
     if (!selection) return null
     return { rect: selection.rect, boardKey: selection.boardKey }
   }, [selection])
+
+  // The picked element in the canvas container's pixels (screen space), for the
+  // comment box. Null when it is scrolled out of view, which closes the box.
+  const commentAnchor = useMemo<ScreenRect | null>(() => {
+    if (!selection) return null
+    const board = artboards.find((b) => b.key === selection.boardKey)
+    if (!board) return null
+    const origin = boardContentOrigin(deviceById(board.deviceId))
+    const k = transform.scale
+    const rect = {
+      left: transform.x + (board.x + origin.x + selection.rect.x) * k,
+      top: transform.y + (board.y + origin.y + selection.rect.y) * k,
+      width: selection.rect.w * k,
+      height: selection.rect.h * k,
+    }
+    const outside =
+      rect.left + rect.width < 0 || rect.top + rect.height < 0 || rect.left > canvasSize.width || rect.top > canvasSize.height
+    return outside ? null : rect
+  }, [selection, artboards, transform, canvasSize])
+
+  const openComments = useMemo(() => comments.filter((c) => c.status === "open"), [comments])
+  const sendBatch = useCallback(async () => {
+    if (!projectId || !designAgentId || openComments.length === 0) return
+    await dispatchDesignComments(projectId, openComments.map((c) => c.id), designAgentId).catch(() => null)
+    refreshComments()
+  }, [projectId, designAgentId, openComments, refreshComments])
 
   // Re-anchor the ACTIVE selection to a breadcrumb crumb (`widenSelection`
   // decides what that means; index 0 is the outermost ancestor). The board is
@@ -953,6 +1002,9 @@ export function DesignSurfacePage({
         boards={artboards}
         selectedPinId={null}
         onSelectPin={(comment) => {
+          // #1060: a pin opens its thread; the canvas still goes to it and
+          // flashes the element, so the dialog's subject is visible behind it.
+          setThreadCommentId(comment.id)
           // Zoom to the pin's artboard and flash the element inside the frame.
           const board = boardForComment(artboards, comment)
           if (board) {
@@ -1151,6 +1203,16 @@ export function DesignSurfacePage({
           >
             <HandIcon className="size-4" />
           </Button>
+          <Button
+            variant={picking ? "default" : "ghost"}
+            size="sm"
+            title="Comment on an element (C)"
+            aria-pressed={picking}
+            onClick={() => setPicking((p) => !p)}
+          >
+            <MessageSquarePlusIcon className="size-4" />
+            Comment
+          </Button>
         </div>
 
         <div className="ml-auto flex items-center gap-2">
@@ -1190,14 +1252,19 @@ export function DesignSurfacePage({
             Compare
           </Button>
           <ThemeSwitcher themes={themeOptions} value={activeTheme} onChange={setTheme} />
-          <Button
-            variant={picking ? "default" : "outline"}
-            size="sm"
-            onClick={() => setPicking((p) => !p)}
-          >
-            <CrosshairIcon className="size-4" />
-            {picking ? "Picking…" : "Pick"}
-          </Button>
+          {openComments.length > 0 && designAgentId ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 border-amber-400/60 bg-amber-50 dark:bg-amber-950/30"
+              title={`Send every open comment to ${designAgents.find((a) => a.id === designAgentId)?.display_name ?? "the agent"}`}
+              onClick={() => void sendBatch()}
+            >
+              <span className="tabular-nums">{openComments.length} queued</span>
+              <SendIcon className="size-3.5" />
+              Send
+            </Button>
+          ) : null}
           <Button
             variant={panelOpen ? "secondary" : "ghost"}
             size="icon"
@@ -1330,6 +1397,25 @@ export function DesignSurfacePage({
               onApplied={() => contentEpochGate.fileChanged()}
             />
           ) : null}
+          {commentBoxOpen && selection && projectId ? (
+            <CanvasCommentBox
+              key={`${selection.route}|${selection.elementPath}`}
+              projectId={projectId}
+              selection={selection}
+              anchor={commentAnchor}
+              container={canvasSize}
+              manifest={manifest}
+              agents={designAgents}
+              agentId={designAgentId}
+              onAgentChange={setDesignAgentId}
+              onClose={closeCommentBox}
+              onDone={(_comment, sent) => {
+                if (sent && designAgentId) setDesignAgentId(designAgentId)
+                setCommentBoxOpen(false)
+                refreshComments()
+              }}
+            />
+          ) : null}
         </main>
 
         {/* RIGHT: Inspect / Components / Tokens / Pages — one panel, four
@@ -1355,19 +1441,18 @@ export function DesignSurfacePage({
           >
             <TabsList>
               <TabsTrigger value="inspect">Inspect</TabsTrigger>
-              <TabsTrigger value="components">
-                Components{manifest ? ` (${manifest.components.length})` : ""}
+              <TabsTrigger value="comments">
+                Comments{openComments.length ? ` (${openComments.length})` : ""}
               </TabsTrigger>
-              <TabsTrigger value="tokens">Tokens</TabsTrigger>
               <TabsTrigger value="pages">Pages</TabsTrigger>
+              <TabsTrigger value="tokens">Tokens</TabsTrigger>
+              <TabsTrigger value="components">Components</TabsTrigger>
             </TabsList>
 
             <TabsContent value="inspect">
               <DesignInspector
                 selections={selections.list}
                 activeIndex={selections.active}
-                manifest={manifest}
-                projectId={projectId}
                 labelFor={labelFor}
                 // The live list (SSE + a refetch on create). ONE list for the
                 // panel: the per-row "already commented" badges are counted from
@@ -1378,10 +1463,24 @@ export function DesignSurfacePage({
                 onActivate={handleActivateSelection}
                 onRemove={handleRemoveSelection}
                 onClear={handleClearSelections}
-                onCommentsChanged={refreshComments}
                 onWiden={handleWiden}
-                onFocusComment={focusComment}
+                onComment={() => setCommentBoxOpen(true)}
               />
+            </TabsContent>
+
+            <TabsContent value="comments" className="min-h-0 overflow-y-auto">
+              {projectId ? (
+                <CommentsTab
+                  projectId={projectId}
+                  comments={comments}
+                  agents={designAgents}
+                  agentId={designAgentId}
+                  onAgentUsed={setDesignAgentId}
+                  onChanged={refreshComments}
+                  onFocus={focusComment}
+                  onOpenThread={(c) => setThreadCommentId(c.id)}
+                />
+              ) : null}
             </TabsContent>
 
             <TabsContent value="components">
@@ -1429,6 +1528,22 @@ export function DesignSurfacePage({
         </aside>
       </div>
 
+      {threadCommentId !== null && projectId ? (
+        <PinThreadDialog
+          key={threadCommentId}
+          projectId={projectId}
+          comment={comments.find((c) => c.id === threadCommentId) ?? null}
+          agents={designAgents}
+          agentId={designAgentId}
+          onAgentUsed={setDesignAgentId}
+          onClose={() => setThreadCommentId(null)}
+          onChanged={refreshComments}
+          onShowPin={(c) => {
+            setThreadCommentId(null)
+            focusComment(c)
+          }}
+        />
+      ) : null}
       {paletteOpen ? (
         <CommandPalette onClose={() => setPaletteOpen(false)} items={paletteItems} />
       ) : null}

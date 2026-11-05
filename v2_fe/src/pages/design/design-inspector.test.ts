@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 import { readJson } from "@/lib/auth-api"
 import type { DesignComment } from "@/lib/design-api"
 import { sanitizeSelection, type SelectionState } from "./design-selection"
+import { CommentsTab } from "./comments-tab"
 import { DesignInspector } from "./design-inspector"
 
 // What the selection LIST draws — the two things the user asked for by name:
@@ -78,16 +79,13 @@ const render = (props: {
     createElement(DesignInspector, {
       selections: props.selections ?? [],
       activeIndex: props.activeIndex ?? -1,
-      manifest: null,
-      projectId: 1,
       labelFor,
       comments: props.comments ?? [],
       onActivate: () => {},
       onRemove: () => {},
       onClear: () => {},
-      onCommentsChanged: () => {},
       onWiden: () => {},
-      onFocusComment: () => {},
+      onComment: () => {},
     }),
   )
 
@@ -104,10 +102,11 @@ const pagePairs = (html: string) =>
     (m) => [m[1], m[2]] as const,
   )
 
-/// Which selection the form is editing, read off the scope radios' group name
-/// (`scope-<route>-<elementPath>`) — the form's own identifier for one
-/// selection, which no row draws. `null` when no form rendered.
-const formTarget = (html: string) => html.match(/name="scope-([^"]*)"/)?.[1] ?? null
+/// Which selection the Comment button opens the box for, read off its
+/// `data-comment-target` (`<route>-<elementPath>`), which no row draws. Since
+/// #1060 the comment is written in the box on the canvas; this button is the
+/// panel's way into it. `null` when no button rendered.
+const formTarget = (html: string) => html.match(/data-comment-target="([^"]*)"/)?.[1] ?? null
 
 /// Every badge's count, in document order, read off the badge's own title —
 /// its user-facing text rather than a class string, so a restyle does not fail
@@ -137,9 +136,8 @@ describe("DesignInspector — the selection list", () => {
     // The form edits the ACTIVE row — the second one here. What has to change
     // to fail: rendering the form from `selections[0]`, or from anything that
     // is not the active row, and the human comments on a component they did not
-    // pick. (The two radios are one form's scope pair; a second form would make
-    // this four.)
-    expect(html.match(/name="scope-/g) ?? []).toHaveLength(2)
+    // pick. (Exactly one Comment button; a second would mean two targets.)
+    expect(html.match(/data-comment-target=/g) ?? []).toHaveLength(1)
     expect(formTarget(html)).toContain("/settings")
     expect(formTarget(html)).not.toContain("/pricing")
   })
@@ -180,33 +178,32 @@ describe("DesignInspector — the selection list", () => {
     expect(badges(html)).toEqual(["2", "1"])
   })
 
-  it("draws the Comments list from the SAME list the badges count, not a second fetch", async () => {
-    // One question — "which of these have I already commented on?" — and until
-    // now it had two answers: the badge counted the page's LIVE list (SSE + a
-    // refetch on create), while the list below fetched its own copy once per
-    // project and never refreshed. Commenting therefore raised a badge over a
-    // list that still showed nothing, and the human cannot tell "not mapped yet"
-    // from "not loaded yet" — so they comment a second time. The row's badge and
-    // the list it sits above have to be the same list.
-    //
-    // SSR is what makes this provable here, and it is why this case can be a
-    // test at all: the section's own fetch lives in an effect and effects do not
-    // run under `renderToStaticMarkup`, so a Comments title in this markup can
-    // only have come from the prop it was handed.
-    const html = render({
-      selections: [PRICING, SETTINGS],
-      activeIndex: 0,
-      comments: await comments([
+  it("counts the Comments tab from the SAME live list the badges count (#1060)", async () => {
+    // The comment list moved out of the Inspector into its own tab, but the
+    // rule it was tested for still holds: one question ("which have I already
+    // commented on?") has one answer — the page's live list, handed down as a
+    // prop. The tab fetches nothing; its counts can only come from that prop.
+    const list = (
+      await comments([
         { id: 1, route: "/pricing", path: "nav:nth-child(3)" },
         { id: 2, route: "/settings", path: "nav:nth-child(3)" },
-      ]),
-    })
-
-    // What has to change to fail: not passing the list down (the section renders
-    // nothing at all — its `Comments (…)` title is drawn by the section and
-    // nowhere else), or drawing it from a different list (the count is this
-    // list's).
-    expect(html).toContain("Comments (2)")
+      ])
+    ).map((c) => ({ ...c, status: "open" as const }))
+    const html = renderToStaticMarkup(
+      createElement(CommentsTab, {
+        projectId: 1,
+        comments: list,
+        agents: [{ id: 7, display_name: "Claude (main)" }],
+        agentId: 7,
+        onAgentUsed: () => {},
+        onChanged: () => {},
+        onFocus: () => {},
+        onOpenThread: () => {},
+      }),
+    )
+    expect(html).toContain("Open 2")
+    // Each open comment can go straight to the default agent: one click.
+    expect(html.match(/Send to Claude \(main\)/g)?.length).toBe(2)
   })
 
   it("draws the empty state, and no rows, when nothing is selected", () => {

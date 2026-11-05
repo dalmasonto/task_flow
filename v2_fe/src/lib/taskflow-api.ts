@@ -628,6 +628,20 @@ export async function fetchChannelMessages(channelId: number, page = 1): Promise
   return { rows: res.results, count: res.count, pageSize: res.page_size, totalPages: res.total_pages }
 }
 
+/// #1060: a message and the replies to it, oldest first — the conversation a
+/// design comment's pin opens (`thread_id` is the hand-off message's id).
+export async function fetchMessageThread(rootId: number): Promise<TaskflowAgentMessage[]> {
+  const [root, replies] = await Promise.all([
+    taskflowApi.get(taskflowTables.agentMessages, rootId),
+    taskflowApi
+      .from(taskflowTables.agentMessages)
+      .filter({ reply_to: rootId })
+      .orderBy("created_at", "id")
+      .list(),
+  ])
+  return [root as TaskflowAgentMessage, ...replies.results]
+}
+
 /// #56: every distinct `action` in a project's activity feed.
 ///
 /// The tool filter is applied server-side, so the rows it returns depend on the

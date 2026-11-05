@@ -6,26 +6,16 @@
 /// hostile input. Render as text only; never inject received HTML into the
 /// chrome.
 
-import { useEffect, useMemo, useState } from "react"
+import { useMemo } from "react"
+import { MessageSquarePlusIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Textarea } from "@/components/ui/textarea"
 import { boardContentOrigin, deviceById, type Artboard } from "@/lib/design-devices"
-import {
-  type DesignComment,
-  type DesignManifest,
-  type DesignAgent,
-  createDesignComment,
-  updateDesignComment,
-  fetchDesignComments,
-  fetchDesignAgents,
-  dispatchDesignComments,
-  type CommentScope,
-} from "@/lib/design-api"
+import { type DesignComment } from "@/lib/design-api"
 import { type SelectionState, pinNumber } from "./design-selection"
 import { commentsForSelection, selectionName } from "./selection-list"
-import { boardsForComment, commentResolutionNote, commentRoute } from "./design-comments"
+import { boardsForComment } from "./design-comments"
+import { pinTone } from "./comment-ui"
 
 // ---------------------------------------------------------------------------
 // Inspector (right panel)
@@ -34,23 +24,18 @@ import { boardsForComment, commentResolutionNote, commentRoute } from "./design-
 export function DesignInspector({
   selections,
   activeIndex,
-  manifest,
-  projectId,
   labelFor,
   comments,
   onActivate,
   onRemove,
   onClear,
-  onCommentsChanged,
   onWiden,
-  onFocusComment,
+  onComment,
 }: {
   /** Every selection made on the canvas, in the order they were picked. */
   selections: SelectionState[]
   /** Which of them the form below edits — an index into `selections`. */
   activeIndex: number
-  manifest: DesignManifest | null
-  projectId: number
   /** A page's display name, resolved by the CALLER through `pageLabel` (the
    *  same resolver the canvas and the comment rows use, so a renamed page
    *  cannot read one way here and another way everywhere else). */
@@ -64,14 +49,6 @@ export function DesignInspector({
   onRemove: (index: number) => void
   /** Drop every selection (the panel's ✕). */
   onClear: () => void
-  /** The project's comments changed — one was created, dismissed or dispatched.
-   *  The caller refetches the live list it hands back in as `comments`. ONE
-   *  callback rather than a separate one per cause, because the badge above and
-   *  the list below answer ONE question ("which of these have I already
-   *  commented on?") and two ways to answer it is how a badge ends up counting a
-   *  comment the list has not drawn yet — read as "not mapped yet" when it means
-   *  "not loaded yet", so the human comments twice. */
-  onCommentsChanged: () => void
   /** Re-anchor the ACTIVE selection to the crumb at this index (see
    *  `widenSelection`). REQUIRED, and so is `onFocusComment` below: both were
    *  optional, and an optional handler is exactly how a caller ends up with a
@@ -81,10 +58,8 @@ export function DesignInspector({
    *  compiler can hold a line no runtime check can: the panel cannot tell a
    *  forgotten handler from a deliberate no-op. */
   onWiden: (index: number) => void
-  /** Take the canvas to where a comment was captured. Required for the reason
-   *  above; the section below still draws a plain label if a caller ever hands
-   *  it none, but this panel always has one. */
-  onFocusComment: (comment: DesignComment) => void
+  /** Open the on-canvas comment box for the active selection (#1060). */
+  onComment: () => void
 }) {
   // `-1` is the empty list's active index, so this read is the one place that
   // convention is resolved: no index, no active row, no form.
@@ -97,12 +72,6 @@ export function DesignInspector({
           Hit <code>C</code> and click any element to select it — pick as many as
           you like, on as many pages. Each one gets its own comment.
         </p>
-        <CommentsListSection
-          projectId={projectId}
-          comments={comments}
-          onChanged={onCommentsChanged}
-          onFocus={onFocusComment}
-        />
       </div>
     )
   }
@@ -111,7 +80,6 @@ export function DesignInspector({
   // scope/body state — no setState-in-effect reset dance. Which selection that
   // is follows the ACTIVE row, so switching rows in the list above re-targets
   // the form the same way picking a new element does.
-  const formKey = `${active.route}|${active.elementPath}|${active.component ?? ""}`
   const crumbs = active.ancestors.length ? active.ancestors : [active.tag]
   return (
     <div className="flex h-full flex-col overflow-y-auto">
@@ -168,16 +136,19 @@ export function DesignInspector({
         })}
       </nav>
 
-      <CommentForm
-        key={formKey}
-        selection={active}
-        manifest={manifest}
-        projectId={projectId}
-        // The comment itself is the caller's to insert if it wants it; today it
-        // refetches, which is also what the list below needs on a dismiss or a
-        // dispatch — one refresh, one list.
-        onCreated={() => onCommentsChanged()}
-      />
+      {/* #1060: the comment is written in the box on the canvas, at the
+          element; this button reopens it for the active selection. */}
+      <div className="px-3 pb-1">
+        <Button
+          size="sm"
+          className="w-full gap-1.5"
+          onClick={onComment}
+          data-comment-target={`${active.route}-${active.elementPath}`}
+        >
+          <MessageSquarePlusIcon className="size-4" />
+          Comment on this element
+        </Button>
+      </div>
 
       {active.snippet ? (
         <details className="mx-3 mt-3 rounded-lg border">
@@ -190,12 +161,6 @@ export function DesignInspector({
         </details>
       ) : null}
 
-      <CommentsListSection
-        projectId={projectId}
-        comments={comments}
-        onChanged={onCommentsChanged}
-        onFocus={onFocusComment}
-      />
     </div>
   )
 }
@@ -307,140 +272,6 @@ function SelectionRows({
   )
 }
 
-/// The scope question (§9.5.4) + comment composer. The default is `instance`
-/// — the reversible choice; blast radius is visible before the action.
-function CommentForm({
-  selection,
-  manifest,
-  projectId,
-  onCreated,
-}: {
-  selection: SelectionState
-  manifest: DesignManifest | null
-  projectId: number
-  onCreated: (comment: DesignComment) => void
-}) {
-  const [scope, setScope] = useState<CommentScope>("instance")
-  const [body, setBody] = useState("")
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const groupName = `scope-${selection.route}-${selection.elementPath}`
-
-  // The blast radius, visible BEFORE the action.
-  const usage = useMemo(
-    () =>
-      selection.component
-        ? manifest?.components.find((c) => c.name === selection.component) ?? null
-        : null,
-    [manifest, selection],
-  )
-  const usedOnCount = scope === "component" ? (usage?.usedOn.length ?? 0) : 1
-
-  const submit = async () => {
-    const trimmed = body.trim()
-    if (!trimmed || submitting) return
-    setSubmitting(true)
-    setError(null)
-    try {
-      const comment = await createDesignComment(projectId, {
-        page_path: selection.route,
-        component_name: selection.component,
-        element_path: selection.elementPath,
-        src_ref: selection.srcRef,
-        viewport: selection.viewport,
-        rect: selection.rect,
-        snippet: selection.snippet,
-        body: trimmed,
-        scope,
-      })
-      onCreated(comment)
-      setBody("")
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the comment.")
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  return (
-    <>
-      <div className="mx-3 rounded-lg border bg-card p-3">
-        <p className="text-xs text-muted-foreground">
-          <span className="text-[11px] text-foreground">{selection.tag}</span>
-          {selection.component ? (
-            <>
-              {" · inside "}
-              <span className="text-[11px] text-foreground">{selection.component}</span>
-            </>
-          ) : null}
-        </p>
-        {usage && usage.usedOn.length > 1 ? (
-          <p className="mt-1 text-[11px] text-muted-foreground">Used on {usage.usedOn.length} pages</p>
-        ) : null}
-        <label className="mt-2 flex cursor-pointer items-start gap-2 text-xs">
-          <input
-            type="radio"
-            name={groupName}
-            checked={scope === "component"}
-            onChange={() => setScope("component")}
-            disabled={!usage}
-          />
-          <span>
-            Change everywhere
-            <span className="ml-1 text-muted-foreground">
-              ({usage ? `${usage.usedOn.length} pages · edits ${usage.name}` : "no component"})
-            </span>
-          </span>
-        </label>
-        <label className="mt-1.5 flex cursor-pointer items-start gap-2 text-xs">
-          <input
-            type="radio"
-            name={groupName}
-            checked={scope === "instance"}
-            onChange={() => setScope("instance")}
-          />
-          <span>
-            Change on this page only
-            <span className="ml-1 text-muted-foreground">(expressed as attributes)</span>
-          </span>
-        </label>
-      </div>
-
-      <div className="mx-3 mt-3 flex flex-col gap-2">
-        <Textarea
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-              e.preventDefault()
-              void submit()
-            }
-          }}
-          placeholder={
-            scope === "component"
-              ? `What should change about ${selection.component} everywhere?`
-              : "What should change here?"
-          }
-          rows={4}
-          className="field-sizing-fixed resize-none"
-        />
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] text-muted-foreground">
-            Affects {usedOnCount} page{usedOnCount === 1 ? "" : "s"}
-          </span>
-          <Button size="sm" disabled={!body.trim() || submitting} onClick={() => void submit()}>
-            Comment
-            <span className="ml-1 hidden rounded border px-1 font-mono text-[10px] opacity-70 sm:inline">
-              ⌘⏎
-            </span>
-          </Button>
-        </div>
-      </div>
-    </>
-  )
-}
-
 export function PanelTitle({ children, onClose }: { children: React.ReactNode; onClose?: () => void }) {
   return (
     <div className="flex shrink-0 items-center justify-between border-b px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -453,188 +284,6 @@ export function PanelTitle({ children, onClose }: { children: React.ReactNode; o
           ✕
         </button>
       ) : null}
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Comments list (right panel bottom / grouped by route)
-// ---------------------------------------------------------------------------
-
-export function CommentsListSection({
-  projectId,
-  comments: controlledComments,
-  onChanged,
-  onFocus,
-}: {
-  projectId: number
-  /** Controlled list from the page (live via SSE); fetched when omitted — and
-   *  the "when omitted" half has NO CALLER today: both call sites in this file
-   *  pass `comments`, and so does the only thing that renders `DesignInspector`
-   *  (`DesignSurfacePage`), where the prop is required. The self-fetch below is
-   *  a fallback that nothing takes, kept rather than deleted because a
-   *  controllable list is the component's contract; it is described here so it
-   *  is not read as a live second source of comments, which would be the wrong
-   *  thing to reason from. */
-  comments?: DesignComment[]
-  onChanged?: () => void
-  onFocus?: (comment: DesignComment) => void
-}) {
-  const [localComments, setLocalComments] = useState<DesignComment[] | null>(null)
-  const [selectedIds, setSelectedIds] = useState<number[]>([])
-  const [agents, setAgents] = useState<DesignAgent[]>([])
-  const [agentId, setAgentId] = useState<number | null>(null)
-  const [dispatching, setDispatching] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
-
-  // The uncontrolled fallback — unreachable as the panel is wired (see the
-  // `comments` prop's note): every caller passes the list. Kept because the
-  // contract is "controlled or it fetches its own", and the effect is guarded
-  // rather than removed so a future caller that omits `comments` still works.
-  useEffect(() => {
-    if (!projectId || controlledComments) return
-    let cancelled = false
-    fetchDesignComments(projectId)
-      .then((rows) => !cancelled && setLocalComments(rows))
-      .catch(() => null)
-    return () => {
-      cancelled = true
-    }
-  }, [projectId, controlledComments])
-
-  useEffect(() => {
-    if (!projectId) return
-    let cancelled = false
-    fetchDesignAgents(projectId)
-      .then((rows) => {
-        if (cancelled) return
-        setAgents(rows)
-        setAgentId((cur) => cur ?? rows[0]?.id ?? null)
-      })
-      .catch(() => null)
-    return () => {
-      cancelled = true
-    }
-  }, [projectId])
-
-  const list = controlledComments ?? localComments
-  if (!list?.length) return null
-
-  const openOnes = list.filter((c) => c.status === "open")
-  const toggle = (id: number) =>
-    setSelectedIds((sel) => (sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]))
-
-  const sendToAgent = async () => {
-    if (!selectedIds.length || !agentId || dispatching) return
-    setDispatching(true)
-    setNotice(null)
-    try {
-      await dispatchDesignComments(projectId, selectedIds, agentId)
-      setSelectedIds([])
-      setNotice(`Sent ${selectedIds.length} comment(s) to the agent.`)
-      onChanged?.()
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Dispatch failed.")
-    } finally {
-      setDispatching(false)
-    }
-  }
-
-  return (
-    <div className="mt-4 border-t">
-      <PanelTitle>Comments ({list.length})</PanelTitle>
-      <div className="space-y-2 p-3">
-        {list.map((c) => {
-          const note = commentResolutionNote(c)
-          return (
-            <div key={c.id} className="rounded-lg border p-2 text-xs">
-              <div className="flex items-center gap-1.5">
-                {c.status === "open" ? (
-                  <Checkbox
-                    className="relative size-4.5 after:absolute after:-inset-1"
-                    checked={selectedIds.includes(c.id)}
-                    onCheckedChange={() => toggle(c.id)}
-                    title="Select for dispatch"
-                  />
-                ) : null}
-                <span
-                  className={cn(
-                    "inline-block rounded-full px-1.5 py-0.5 text-[10px] font-medium",
-                    c.status === "open" && "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
-                    c.status === "sent" && "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300",
-                    c.status === "addressed" &&
-                      "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300",
-                    c.status === "dismissed" && "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
-                  )}
-                >
-                  {c.status}
-                </span>
-                {/* The label is a control only when a caller wired one: an
-                    unhandled button is indistinguishable from a broken one. */}
-                {onFocus ? (
-                  <button
-                    type="button"
-                    className="font-mono text-[10px] text-muted-foreground hover:text-foreground"
-                    title={`Show ${commentRoute(c)} on the canvas`}
-                    onClick={() => onFocus(c)}
-                  >
-                    {commentRoute(c)}
-                  </button>
-                ) : (
-                  <span className="font-mono text-[10px] text-muted-foreground">{commentRoute(c)}</span>
-                )}
-                {c.orphaned ? <span className="ml-auto text-[10px] text-destructive">orphaned</span> : null}
-              </div>
-              <p className="mt-1 line-clamp-3 whitespace-pre-line">{c.body}</p>
-              {note ? (
-                <p className="mt-1 rounded bg-muted/60 p-1.5 text-[11px] italic">{note}</p>
-              ) : null}
-              {c.status === "open" ? (
-                <div className="mt-1.5 flex gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-6 px-2 text-[11px]"
-                    onClick={async () => {
-                      await updateDesignComment(projectId, c.id, { status: "dismissed" }).catch(() => null)
-                      onChanged?.()
-                    }}
-                  >
-                    Dismiss
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          )
-        })}
-
-        {/* Dispatch bar — visible whenever there is something open to send. */}
-        {openOnes.length > 0 ? (
-          <div className="flex items-center gap-1.5 rounded-lg border bg-card p-2">
-            <select
-              className="h-7 flex-1 rounded border bg-transparent px-1 text-xs"
-              value={agentId ?? ""}
-              onChange={(e) => setAgentId(e.target.value ? Number(e.target.value) : null)}
-            >
-              {agents.length === 0 ? <option value="">No agents linked</option> : null}
-              {agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.display_name}
-                </option>
-              ))}
-            </select>
-            <Button
-              size="sm"
-              disabled={!selectedIds.length || !agentId || dispatching}
-              onClick={() => void sendToAgent()}
-              title="Send selected comments into the agent's tmux session"
-            >
-              Send to agent ({selectedIds.length})
-            </Button>
-          </div>
-        ) : null}
-        {notice ? <p className="text-[11px] text-muted-foreground">{notice}</p> : null}
-      </div>
     </div>
   )
 }
@@ -682,15 +331,9 @@ export function CommentPins({
             }}
             title={comment.body}
             className={cn(
-              "absolute z-20 flex size-7 -translate-x-1/2 -translate-y-full items-center justify-center rounded-full rounded-bl-none text-[11px] font-bold text-white shadow-md transition-all duration-[120ms] ease-out hover:scale-110",
-              comment.status === "addressed"
-                ? "bg-emerald-600"
-                : comment.status === "sent"
-                  ? "bg-blue-600"
-                  : comment.orphaned
-                    ? "bg-zinc-500"
-                    : "bg-accent",
-              selectedPinId === comment.id && "ring-2 ring-white ring-offset-2 ring-offset-accent",
+              "absolute z-20 flex size-7 -translate-x-1/2 -translate-y-full items-center justify-center rounded-full rounded-bl-none text-[11px] font-bold shadow-md transition-all duration-[120ms] ease-out hover:scale-110",
+              pinTone(comment),
+              selectedPinId === comment.id && "ring-2 ring-ring ring-offset-2 ring-offset-background",
             )}
             style={{
               // The anchor is in the PAGE's px: offset by where the page sits

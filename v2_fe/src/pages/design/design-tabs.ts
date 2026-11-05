@@ -2,8 +2,9 @@
 /// the design-phase2 tabs/tokens work). Kept out of `DesignSurfacePage.tsx` so
 /// it can be unit-tested without pulling in the page's React tree.
 
-/// The four right-panel tabs, in display order.
-export type DesignTab = "inspect" | "components" | "tokens" | "pages"
+/// The right-panel tabs. Display order (#1060): Inspect, Comments, Pages,
+/// Tokens, Components.
+export type DesignTab = "inspect" | "comments" | "pages" | "tokens" | "components"
 
 /// The auto-focus rule: a newly-appeared selection (an element picked on the
 /// canvas) jumps the panel to Inspect so the human sees what they clicked.
