@@ -9,6 +9,7 @@ import {
   ColumnsIcon,
   KanbanSquareIcon,
   MessageSquarePlusIcon,
+  MoreHorizontalIcon,
   SendIcon,
   DownloadIcon,
   HandIcon,
@@ -34,6 +35,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -1234,33 +1236,45 @@ export function DesignSurfacePage({
               Board
             </Button>
           ) : null}
-          <Button
-            variant="outline"
-            size="sm"
-            title="Export the screens as a PDF, images or HTML"
-            disabled={!manifest || manifest.routes.length === 0}
-            onClick={() => setExportOpen(true)}
-          >
-            <DownloadIcon className="size-4" />
-            Export
-          </Button>
-          <Button variant="outline" size="sm" onClick={responsiveReview}>
-            Responsive review
-          </Button>
-          {/* #523: render unsaved token variants beside the artboard — the
-              operator's door onto the same grid agents get from
-              `design_compare`. */}
-          <Button
-            variant={compareOpen ? "secondary" : "outline"}
-            size="sm"
-            title="Compare token variants across screens and themes"
-            aria-pressed={compareOpen}
-            disabled={!manifest || manifest.routes.length === 0}
-            onClick={() => setCompareOpen((open) => !open)}
-          >
-            <ColumnsIcon className="size-4" />
-            Compare
-          </Button>
+          {/* #1060: the less frequent actions share one menu, so the bar fits
+              at laptop widths instead of scrolling them off-screen. */}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant={compareOpen ? "secondary" : "outline"}
+                  size="icon"
+                  aria-label="More: Export, Compare, Responsive review"
+                  title="Export, Compare, Responsive review"
+                />
+              }
+            >
+              <MoreHorizontalIcon className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem
+                disabled={!manifest || manifest.routes.length === 0}
+                onClick={() => setExportOpen(true)}
+              >
+                <DownloadIcon className="size-4" />
+                Export as PDF, images or HTML
+              </DropdownMenuItem>
+              {/* #523: render unsaved token variants beside the artboard —
+                  the operator's door onto the same grid agents get from
+                  `design_compare`. */}
+              <DropdownMenuItem
+                disabled={!manifest || manifest.routes.length === 0}
+                onClick={() => setCompareOpen((open) => !open)}
+              >
+                <ColumnsIcon className="size-4" />
+                {compareOpen ? "Close Compare" : "Compare token variants"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={responsiveReview}>
+                <SmartphoneIcon className="size-4" />
+                Responsive review
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <ThemeSwitcher themes={themeOptions} value={activeTheme} onChange={setTheme} />
           {openComments.length > 0 && designAgentId ? (
             <Button
@@ -1469,14 +1483,16 @@ export function DesignSurfacePage({
             onValueChange={(value) => setRightTab(value as DesignTab)}
             className="h-full min-h-0"
           >
-            <TabsList>
-              <TabsTrigger value="inspect">Inspect</TabsTrigger>
-              <TabsTrigger value="comments">
+            {/* Five tabs in a 380 px panel: the strip scrolls sideways rather
+                than clipping the last one. */}
+            <TabsList className="overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0">
+              <TabsTrigger className="px-1.5 tracking-normal" value="inspect">Inspect</TabsTrigger>
+              <TabsTrigger className="px-1.5 tracking-normal" value="comments">
                 Comments{openComments.length ? ` (${openComments.length})` : ""}
               </TabsTrigger>
-              <TabsTrigger value="pages">Pages</TabsTrigger>
-              <TabsTrigger value="tokens">Tokens</TabsTrigger>
-              <TabsTrigger value="components">Components</TabsTrigger>
+              <TabsTrigger className="px-1.5 tracking-normal" value="pages">Pages</TabsTrigger>
+              <TabsTrigger className="px-1.5 tracking-normal" value="tokens">Tokens</TabsTrigger>
+              <TabsTrigger className="px-1.5 tracking-normal" value="components">Components</TabsTrigger>
             </TabsList>
 
             <TabsContent value="inspect">
