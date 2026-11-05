@@ -1,7 +1,9 @@
 import { API_BASE_URL } from "@/lib/auth-api"
-import { BookOpenIcon, BotIcon, CheckCircle2Icon, ClipboardCheckIcon, CopyIcon, FileJsonIcon, FileTextIcon, GitBranchIcon, KeyRoundIcon, LockIcon, PencilIcon, RotateCcwIcon, ShieldCheckIcon, TerminalIcon, Trash2Icon } from "lucide-react"
+import { BookOpenIcon, BotIcon, CheckCircle2Icon, FileJsonIcon, FileTextIcon, GitBranchIcon, KeyRoundIcon, LockIcon, PencilIcon, RotateCcwIcon, ShieldCheckIcon, TerminalIcon, Trash2Icon } from "lucide-react"
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/copy-button"
+import { LaunchCommandDialog, LaunchCommandPanel } from "@/components/launch-command-panel"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { GithubNeedsConnectError, addGithubProjectRepo, deleteAgent, fetchGithubProjectStatus, linkAgent, setAgentInstructions, setGithubAutoMirror, setProjectAgentInstructions, setGithubPostAsMe, removeGithubProjectRepo, setDefaultGithubProjectRepo, type GithubProjectStatus, type LinkAgentResult, type TaskflowWorkspace, type UpdateAgentInput, updateAgent } from "@/lib/taskflow-api"
 import { Input } from "@/components/ui/input"
@@ -14,7 +16,7 @@ import { PageShell } from "@/components/layout"
 import { cn } from "@/lib/utils"
 import { type Project } from "@/lib/workspace-view"
 import { formatLiveDate, isSessionLive, liveId } from "@/lib/live-mappers"
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 import { PROFILE_PATTERN, profileOf, suggestProfile } from "@/lib/agent-profile"
 import { AgentEditSheet, CapabilityGrid, PresetPicker, ProviderMark, ProviderPicker, type AgentEditDraft } from "@/components/agent-policy"
@@ -535,33 +537,6 @@ function CommandLine({ command }: { command: string }) {
 
 /// Copies `value` to the clipboard and briefly flips to a "Copied" state so the
 /// user gets feedback. Falls back silently if the Clipboard API is unavailable.
-export function CopyButton({ value, label = "Copy", className }: { value: string; label?: string; className?: string }) {
-  const [copied, setCopied] = useState(false)
-  // #44: keep the reset timer in a ref so rapid re-clicks don't stack timers and
-  // a timer never fires setCopied on an unmounted component.
-  const resetTimer = useRef<number | null>(null)
-  useEffect(() => () => {
-    if (resetTimer.current !== null) window.clearTimeout(resetTimer.current)
-  }, [])
-
-  const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      if (resetTimer.current !== null) window.clearTimeout(resetTimer.current)
-      resetTimer.current = window.setTimeout(() => setCopied(false), 1800)
-    } catch {
-      setCopied(false)
-    }
-  }, [value])
-
-  return (
-    <Button type="button" variant="outline" size="sm" className={className} onClick={handleCopy}>
-      {copied ? <ClipboardCheckIcon /> : <CopyIcon />}
-      {copied ? "Copied" : label}
-    </Button>
-  )
-}
 
 
 /// Steps 2 and 3: mint a credential, then save it. The key is shown ONCE, so the
@@ -763,11 +738,17 @@ export function LinkAgentCard({
             </TabsContent>
           </Tabs>
 
-          <p className="text-xs leading-5 text-muted-foreground">
-            With several profiles in one file, start each agent with{" "}
-            <code className="rounded bg-muted px-1 py-0.5">TASKFLOW_PROFILE={result.profile}</code>, or it will ask which
-            one it is on first use.
-          </p>
+          <div className="grid gap-2 border-t pt-3">
+            <StepTitle n={4} icon={<TerminalIcon className="size-4 text-primary" />}>
+              Start it
+            </StepTitle>
+            <LaunchCommandPanel
+              agentId={result.agent_id}
+              profile={result.profile}
+              projectId={result.project}
+              provider={provider}
+            />
+          </div>
           <Button type="button" variant="outline" size="sm" onClick={handleReset}>
             <RotateCcwIcon />
             Link another agent
@@ -915,6 +896,7 @@ export function AgentsList({
   const [toDelete, setToDelete] = useState<TaskflowWorkspace["agents"][number] | null>(null)
   const [editing, setEditing] = useState<TaskflowWorkspace["agents"][number] | null>(null)
   const [editingAgent, setEditingAgent] = useState<TaskflowWorkspace["agents"][number] | null>(null)
+  const [launching, setLaunching] = useState<TaskflowWorkspace["agents"][number] | null>(null)
   const policyOfAgent = (agentId: number): AgentPolicy => {
     const active = credentials.find((c) => c.agent === agentId && c.status === "active")
     return active ? { denied: deniedCapabilitiesOf(active), granted: agentScopesOf(active) } : { denied: [], granted: [] }
@@ -1012,6 +994,19 @@ export function AgentsList({
                     </span>
                   ) : null}
                 </div>
+                {profile ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground"
+                    title={`The command that starts ${agent.display_name}`}
+                    onClick={() => setLaunching(agent)}
+                  >
+                    <TerminalIcon />
+                    Run
+                  </Button>
+                ) : null}
                 {onUpdate ? (
                   <Button
                     type="button"
@@ -1067,6 +1062,27 @@ export function AgentsList({
           onConfirm={async () => {
             if (toDelete) await onDelete(toDelete.id)
           }}
+        />
+      ) : null}
+      {launching ? (
+        <LaunchCommandDialog
+          key={launching.id}
+          open
+          onOpenChange={(open) => {
+            if (!open) setLaunching(null)
+          }}
+          agentName={launching.display_name}
+          agentId={launching.id}
+          profile={profileOf(launching.identifier)}
+          projectId={launching.project}
+          provider={launching.provider}
+          // Where it last ran (its newest session's folder), else the root it was
+          // linked with — so the command starts in the repo with .taskflow.json.
+          cwd={
+            sessions
+              .filter((s) => s.agent === launching.id && s.cwd)
+              .sort((a, b) => (b.last_seen_at ?? "").localeCompare(a.last_seen_at ?? ""))[0]?.cwd ?? launching.project_root
+          }
         />
       ) : null}
       {onUpdate && editingAgent ? (

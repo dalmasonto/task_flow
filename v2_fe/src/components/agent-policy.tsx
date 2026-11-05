@@ -207,7 +207,7 @@ export function AgentEditSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       {/* z-[70]: above the app-wide floating Chat button and session pill (z-[60]), which otherwise cover the footer's Save. */}
-      <SheetContent side="right" className="z-[70] w-full gap-0 sm:max-w-md">
+      <SheetContent side="right" className="z-[70] gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md">
         <SheetHeader className="border-b">
           <SheetTitle>Edit agent</SheetTitle>
           <SheetDescription>
