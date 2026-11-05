@@ -332,6 +332,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "taskflow-agents",
+ "taskflow-db",
  "taskflow-design",
  "taskflow-github",
  "taskflow-projects",
@@ -3588,6 +3589,26 @@ dependencies = [
  "umbral-realtime",
  "umbral-testing",
  "uuid",
+]
+
+[[package]]
+name = "taskflow-db"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "http",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "taskflow-agents",
+ "taskflow-projects",
+ "taskflow-tasks",
+ "tokio",
+ "umbral",
+ "umbral-auth",
+ "umbral-realtime",
+ "umbral-testing",
 ]
 
 [[package]]
