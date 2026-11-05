@@ -4,7 +4,20 @@
 //! authority. One profile can run under any CLI, so nothing here gates a call.
 
 /// Canonical provider ids, in the order the dashboard offers them.
-pub const PROVIDERS: &[&str] = &["claude-code", "codex", "gemini", "opencode", "other"];
+/// The dashboard's model cards map onto these (e.g. "DeepSeek via opencode" is
+/// `opencode` + model `deepseek`); keep `v2_fe/src/lib/agent-providers.ts` in step.
+pub const PROVIDERS: &[&str] = &[
+    "claude-code",
+    "codex",
+    "gemini",
+    "opencode",
+    "qwen-code",
+    "cursor",
+    "copilot",
+    "vibe",
+    "ollama",
+    "other",
+];
 
 /// Normalize a requested provider: trimmed, lowercased, checked against
 /// [`PROVIDERS`]. Empty means "unset" (`Ok(None)`, read as `other`). `Err`
@@ -41,7 +54,7 @@ mod tests {
     fn provider_is_canonicalised_and_checked() {
         assert_eq!(normalize_provider(" Codex "), Ok(Some("codex".into())));
         assert_eq!(normalize_provider(""), Ok(None));
-        assert_eq!(normalize_provider("cursor"), Err("cursor".into()));
+        assert_eq!(normalize_provider("aider"), Err("aider".into()));
     }
 
     #[test]

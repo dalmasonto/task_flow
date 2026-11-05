@@ -2,61 +2,105 @@
 /// and the Edit-agent sheet, so the two can never offer different choices.
 
 import { useState } from "react"
-import { ShieldCheckIcon } from "lucide-react"
+import { BoxIcon, CircleCheckIcon, ShieldCheckIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { AGENT_CAPABILITIES, AGENT_PRESETS, presetOf, type AgentPolicy } from "@/lib/agent-scopes"
-import { AGENT_PROVIDERS, providerOf, type AgentProviderId } from "@/lib/agent-providers"
+import { AGENT_KINDS, kindOf, type AgentProviderId } from "@/lib/agent-providers"
 import { cn } from "@/lib/utils"
 
 const CHIP =
   "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
 const CHIP_ON = "border-primary bg-primary/10 text-primary hover:bg-primary/15"
 
-export function ProviderMark({ provider, className }: { provider: string | null | undefined; className?: string }) {
-  const p = providerOf(provider)
+/// The model's logo in a rounded square — the design's `tf-avatar`, with the
+/// SVGs served from /public/models instead of a CDN. No logo: a dashed box.
+export function ModelLogo({
+  provider,
+  model,
+  size = "md",
+  className,
+}: {
+  provider: string | null | undefined
+  model?: string | null
+  size?: "sm" | "md"
+  className?: string
+}) {
+  const kind = kindOf(provider, model)
+  const box = size === "sm" ? "size-6" : "size-8"
+  const img = size === "sm" ? "size-3.5" : "size-[1.125rem]"
   return (
     <span
       className={cn(
-        "inline-flex size-5 items-center justify-center rounded bg-muted font-mono text-[9px] font-semibold text-muted-foreground",
+        "inline-flex shrink-0 items-center justify-center rounded-md border bg-card",
+        !kind.logo && "border-dashed",
+        box,
         className
       )}
-      title={p.label}
-      aria-label={p.label}
+      role="img"
+      aria-label={`${kind.label} (${kind.how})`}
+      title={`${kind.label} · ${kind.how}`}
     >
-      {p.mark}
+      {kind.logo ? (
+        <img src={`/models/${kind.logo}.svg`} alt="" className={cn(img, kind.mono && "dark:invert")} decoding="async" />
+      ) : (
+        <BoxIcon className={cn(img, "text-muted-foreground")} />
+      )}
     </span>
   )
 }
 
-/// Which CLI the agent runs under: one row of chips (five options fit; a select
-/// would hide them behind a click).
-export function ProviderPicker({
-  value,
+/// The design's model picker: radio cards with the real logo and how the model
+/// connects, so nobody picks one they cannot run. Picking a card sets BOTH the
+/// provider (the CLI) and, for opencode-hosted models, the model.
+export function ModelPicker({
+  provider,
+  model,
   onChange,
   disabled,
+  className,
 }: {
-  value: AgentProviderId
-  onChange: (next: AgentProviderId) => void
+  provider: AgentProviderId
+  model: string
+  onChange: (next: { provider: AgentProviderId; model: string }) => void
   disabled?: boolean
+  className?: string
 }) {
+  const selected = kindOf(provider, model).key
   return (
-    <div role="radiogroup" aria-label="Provider" className="flex flex-wrap gap-1.5">
-      {AGENT_PROVIDERS.map((p) => (
-        <button
-          key={p.id}
-          type="button"
-          role="radio"
-          aria-checked={value === p.id}
-          disabled={disabled}
-          className={cn(CHIP, value === p.id && CHIP_ON)}
-          onClick={() => onChange(p.id)}
-        >
-          <ProviderMark provider={p.id} className={value === p.id ? "bg-primary/15 text-primary" : undefined} />
-          {p.label}
-        </button>
-      ))}
+    <div role="radiogroup" aria-label="Model" className={cn("grid grid-cols-2 gap-2 xl:grid-cols-3", className)}>
+      {AGENT_KINDS.map((kind) => {
+        const on = kind.key === selected
+        return (
+          <button
+            key={kind.key}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={disabled}
+            onClick={() =>
+              // A branded card writes its model; the provider's own card keeps a
+              // model the human typed, unless it was another card's brand.
+              onChange({
+                provider: kind.provider,
+                model: kind.model ?? (AGENT_KINDS.some((k) => k.model && k.model === model.toLowerCase()) ? "" : model),
+              })
+            }
+            className={cn(
+              "relative flex min-w-0 items-center gap-3 rounded-lg border p-3 pr-7 text-left transition-colors disabled:opacity-50",
+              on ? "border-primary bg-primary/5 ring-1 ring-primary" : cn("bg-card hover:bg-accent/50", !kind.logo && "border-dashed")
+            )}
+          >
+            <ModelLogo provider={kind.provider} model={kind.model} />
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-medium">{kind.label}</span>
+              <span className="block text-xs leading-snug text-muted-foreground">{kind.how}</span>
+            </span>
+            {on ? <CircleCheckIcon className="absolute top-2 right-2 size-4 text-primary" /> : null}
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -237,15 +281,17 @@ export function AgentEditSheet({
               />
             </label>
             <div className="grid gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">Runs under</span>
-              <ProviderPicker
-                value={draft.provider}
+              <span className="text-xs font-medium text-muted-foreground">Model</span>
+              <ModelPicker
+                className="sm:grid-cols-2 xl:grid-cols-2"
+                provider={draft.provider}
+                model={draft.model}
                 disabled={pending}
-                onChange={(provider) => setDraft({ ...draft, provider })}
+                onChange={(next) => setDraft({ ...draft, ...next })}
               />
             </div>
             <label className="grid gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">Model (optional)</span>
+              <span className="text-xs font-medium text-muted-foreground">Exact model (optional)</span>
               <Input
                 value={draft.model}
                 maxLength={80}

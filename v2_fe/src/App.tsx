@@ -53,6 +53,7 @@ import { DesignSurfacePage } from "@/pages/design/DesignSurfacePage"
 import { ToolboxPage } from "@/pages/toolbox"
 import { AgentsConversationEmpty, AgentsConversationRoute, AgentsPage } from "@/pages/agents"
 import { ApiBasePage } from "@/pages/api-base"
+import { AgentNewPage } from "@/pages/agent-new"
 import { AuthGateScreen, AuthPage } from "@/pages/auth"
 import { TaskRefNotice } from "@/components/board"
 import { TaskBoard } from "@/components/task-board"
@@ -2527,6 +2528,21 @@ function App() {
                   // without leaving the design page.
                   onOpenBoard={() => setBoardDialogOpen(true)}
                 />
+              }
+            />
+            <Route
+              path="/dashboard/api/new"
+              element={
+                activeProject ? (
+                  <AgentNewPage
+                    project={activeProject}
+                    workspace={activeLiveWorkspace}
+                    currentUser={currentUser}
+                    onWorkspaceUpdate={applyWorkspaceUpdate}
+                  />
+                ) : (
+                  <NoProjectEmptyState onNewProject={() => setDialogMode("new-project")} syncing={isLiveSyncing} />
+                )
               }
             />
             <Route

@@ -28,6 +28,12 @@ export const PROVIDER_FLAGS: Record<AgentProviderId, ProviderFlags> = {
   codex: { skipPermissions: "--dangerously-bypass-approvals-and-sandbox", continueLast: "resume --last", resumeById: "resume {id}" },
   gemini: { skipPermissions: "--yolo", continueLast: "--resume latest", resumeById: "--resume {id}" },
   opencode: { continueLast: "--continue", resumeById: "--session {id}" },
+  // Not installed where these were checked: no flags offered rather than guessed.
+  "qwen-code": {},
+  cursor: {},
+  copilot: {},
+  vibe: {},
+  ollama: {},
   other: {},
 }
 

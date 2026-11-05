@@ -67,11 +67,11 @@ async fn link_stores_provider_and_model() {
         .post_as(
             owner,
             "/api/taskflow/agents/link",
-            json!({ "project": project, "display_name": "X", "profile": "x", "provider": "cursor" }),
+            json!({ "project": project, "display_name": "X", "profile": "x", "provider": "aider" }),
         )
         .await;
     assert_eq!(resp.status(), 400);
-    assert_eq!(body_of(&resp).await["provider"], "cursor", "the refusal names the value");
+    assert_eq!(body_of(&resp).await["provider"], "aider", "the refusal names the value");
 }
 
 #[tokio::test]
@@ -172,7 +172,7 @@ async fn invalid_values_are_400s_that_name_them() {
     let cases = [
         (json!({ "scopes": ["root"] }), "scope", "root"),
         (json!({ "denied_scopes": ["agents:manage"] }), "capability", "agents:manage"),
-        (json!({ "provider": "cursor" }), "provider", "cursor"),
+        (json!({ "provider": "aider" }), "provider", "aider"),
     ];
     for (body, field, value) in cases {
         let resp = app.patch_as(owner, &path(agent), body.clone()).await;
