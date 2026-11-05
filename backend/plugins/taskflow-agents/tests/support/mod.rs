@@ -324,6 +324,28 @@ impl TestApp {
         }
     }
 
+    /// PATCH JSON as a human user (bearer token). The test client has no typed
+    /// PATCH helper, so this sends a raw request with a JSON content type.
+    pub async fn patch_as(&self, user_id: i64, path: &str, body: Value) -> TestResponse {
+        let token = self
+            .tokens
+            .lock()
+            .expect("tokens poisoned")
+            .get(&user_id)
+            .cloned()
+            .unwrap_or_else(|| panic!("no bearer token seeded for user {user_id}"));
+        self.client.set_default_header(
+            AUTHORIZATION,
+            HeaderValue::from_str(&format!("Bearer {token}")).expect("bearer header"),
+        );
+        self.client
+            .set_default_header(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        let bytes = serde_json::to_vec(&body).expect("serialize body");
+        TestResponse {
+            inner: self.client.send(http::Method::PATCH, path, Body::from(bytes)).await,
+        }
+    }
+
     /// PUT JSON authenticated as an AGENT (`Authorization: Agent <key>`). Used to
     /// prove an agent cannot write through a human-only route.
     pub async fn put_as_agent(&self, key: &str, path: &str, body: Value) -> TestResponse {

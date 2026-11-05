@@ -149,3 +149,54 @@ export function mayGrantAgentScopes(
   if (isSuperuser) return true
   return me?.status === "active" && (me.role === "owner" || me.role === "admin")
 }
+
+/// #1078: one-click permission presets for the link form and the edit sheet.
+/// A preset is just a (denied, granted) pair; "custom" is whatever no preset
+/// matches. The checkbox grid stays the source of truth — picking a preset only
+/// fills it in.
+export type AgentPolicy = { denied: string[]; granted: string[] }
+export type AgentPresetId = "builder" | "reviewer" | "lead" | "read-only" | "custom"
+
+export const AGENT_PRESETS: { id: Exclude<AgentPresetId, "custom">; label: string; description: string; policy: AgentPolicy }[] = [
+  {
+    id: "builder",
+    label: "Builder",
+    description: "Everything an agent normally does.",
+    policy: { denied: [], granted: [] },
+  },
+  {
+    id: "reviewer",
+    label: "Reviewer",
+    description: "Reviews, tasks and chat. Cannot change design or the toolbox.",
+    policy: { denied: ["design:write", "toolbox:write"], granted: [] },
+  },
+  {
+    id: "lead",
+    label: "Lead",
+    description: "Everything, plus creating and managing other agents.",
+    policy: { denied: [], granted: [AGENT_SCOPE_MANAGE] },
+  },
+  {
+    id: "read-only",
+    label: "Read-only",
+    description: "Reads everything, changes nothing.",
+    policy: { denied: [...DEFAULT_ON], granted: [] },
+  },
+]
+
+function sameSet(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id))
+}
+
+/// Which preset a policy is, or "custom".
+export function presetOf(policy: AgentPolicy): AgentPresetId {
+  return AGENT_PRESETS.find((p) => sameSet(p.policy.denied, policy.denied) && sameSet(p.policy.granted, policy.granted))?.id ?? "custom"
+}
+
+/// One short chip for a roster row: the preset's name, or "n of m on".
+export function policySummary(policy: AgentPolicy): string {
+  const preset = presetOf(policy)
+  if (preset !== "custom") return AGENT_PRESETS.find((p) => p.id === preset)!.label
+  const on = DEFAULT_ON.filter((id) => !policy.denied.includes(id)).length + policy.granted.length
+  return `${on} of ${AGENT_CAPABILITIES.length} permissions`
+}

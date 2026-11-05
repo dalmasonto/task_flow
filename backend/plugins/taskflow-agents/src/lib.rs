@@ -23,6 +23,7 @@ pub mod agent_auth;
 pub mod models;
 // #525: posting from inside another tool (deliver), one membership rule.
 pub mod posting;
+pub mod providers;
 pub mod questions;
 // #605: credential scopes — the allowlist and the canonical stored form.
 pub mod scopes;

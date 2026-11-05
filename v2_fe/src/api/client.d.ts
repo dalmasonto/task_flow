@@ -282,6 +282,8 @@ export interface TaskflowAgent {
   last_seen_at: string | null;
   instructions_markdown: string | null;
   instructions_updated_at: string | null;
+  provider: string | null;
+  model: string | null;
   created_at: string | null;
 }
 
@@ -1588,6 +1590,20 @@ export interface TaskflowAgentFilters {
   "instructions_updated_at__lt"?: string;
   "instructions_updated_at__in"?: string[];
   "instructions_updated_at__isnull"?: boolean;
+  "provider"?: string;
+  "provider__ne"?: string;
+  "provider__contains"?: string;
+  "provider__icontains"?: string;
+  "provider__startswith"?: string;
+  "provider__in"?: string[];
+  "provider__isnull"?: boolean;
+  "model"?: string;
+  "model__ne"?: string;
+  "model__contains"?: string;
+  "model__icontains"?: string;
+  "model__startswith"?: string;
+  "model__in"?: string[];
+  "model__isnull"?: boolean;
   "created_at"?: string;
   "created_at__ne"?: string;
   "created_at__gte"?: string;
@@ -1597,7 +1613,7 @@ export interface TaskflowAgentFilters {
   "created_at__in"?: string[];
   "created_at__isnull"?: boolean;
 }
-export type TaskflowAgentOrdering = "id" | "-id" | "project" | "-project" | "display_name" | "-display_name" | "identifier" | "-identifier" | "fingerprint" | "-fingerprint" | "project_root" | "-project_root" | "taskflow_file_path" | "-taskflow_file_path" | "runtime" | "-runtime" | "version" | "-version" | "status" | "-status" | "linked_by" | "-linked_by" | "linked_user_label" | "-linked_user_label" | "last_seen_at" | "-last_seen_at" | "instructions_markdown" | "-instructions_markdown" | "instructions_updated_at" | "-instructions_updated_at" | "created_at" | "-created_at";
+export type TaskflowAgentOrdering = "id" | "-id" | "project" | "-project" | "display_name" | "-display_name" | "identifier" | "-identifier" | "fingerprint" | "-fingerprint" | "project_root" | "-project_root" | "taskflow_file_path" | "-taskflow_file_path" | "runtime" | "-runtime" | "version" | "-version" | "status" | "-status" | "linked_by" | "-linked_by" | "linked_user_label" | "-linked_user_label" | "last_seen_at" | "-last_seen_at" | "instructions_markdown" | "-instructions_markdown" | "instructions_updated_at" | "-instructions_updated_at" | "provider" | "-provider" | "model" | "-model" | "created_at" | "-created_at";
 /** Body for creating a `taskflow_agent`. Server-managed columns (id, auto-timestamps, privileged, no-form) are omitted. */
 export interface TaskflowAgentCreate {
   project: number;

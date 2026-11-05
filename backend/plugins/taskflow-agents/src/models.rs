@@ -145,6 +145,17 @@ pub struct TaskflowAgent {
     /// reconnect to tell the agent to re-read. Server-stamped.
     #[umbral(privileged)]
     pub instructions_updated_at: Option<DateTime<Utc>>,
+    /// #1078: which coding-agent CLI this identity is usually run under
+    /// (`crate::providers::PROVIDERS`: claude-code, codex, gemini, opencode,
+    /// other). Display + launch-command building ONLY — never identity or
+    /// authority: one profile can run under any CLI. `None` reads as "other".
+    /// `privileged`: the only writers are link (at mint) and the gated
+    /// `PATCH /api/taskflow/agents/{agent}`; auto-REST update strips it.
+    #[umbral(privileged, string, max_length = 32)]
+    pub provider: Option<String>,
+    /// #1078: free-text model label (e.g. `opus-5.5`, `gpt-5-codex`), display only.
+    #[umbral(privileged, string, max_length = 80)]
+    pub model: Option<String>,
     #[umbral(noedit, auto_now_add)]
     pub created_at: Option<DateTime<Utc>>,
 }

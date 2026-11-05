@@ -1348,6 +1348,12 @@ pub struct LinkAgentInput {
     /// owner/admin rule as `scopes` — resting a capability is authority too.
     #[serde(default)]
     pub denied_scopes: Option<Vec<String>>,
+    /// #1078: which CLI this identity usually runs under (display only).
+    #[serde(default)]
+    pub provider: Option<String>,
+    /// #1078: free-text model label (display only).
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// `POST /api/taskflow/agents/link` (human-authed) — mint an agent identity.
@@ -1419,6 +1425,10 @@ pub async fn link_agent(
                 .into_response());
         }
     };
+    let (provider, model) = match labels_from_input(input.provider.as_deref(), input.model.as_deref()) {
+        Ok(labels) => labels,
+        Err(response) => return Ok(response),
+    };
     if (scopes.is_some() || denied_scopes.is_some())
         && !matches!(
             caller_member.role,
@@ -1454,8 +1464,33 @@ pub async fn link_agent(
         denied_scopes,
         issued_by: Some(user_id),
         created_by_label: Some(linked_user_label),
+        provider,
+        model,
     })
     .await
+}
+
+/// #1078: validate the optional provider / model labels of a link or PATCH.
+/// `Err` is the ready-made 400 naming the refused field and value.
+fn labels_from_input(
+    provider: Option<&str>,
+    model: Option<&str>,
+) -> Result<(Option<String>, Option<String>), Response> {
+    let provider = crate::providers::normalize_provider(provider.unwrap_or("")).map_err(|value| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "unknown_provider", "provider": value, "allowed": crate::providers::PROVIDERS })),
+        )
+            .into_response()
+    })?;
+    let model = crate::providers::normalize_model(model.unwrap_or("")).map_err(|value| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "invalid_model", "model": value })),
+        )
+            .into_response()
+    })?;
+    Ok((provider, model))
 }
 
 /// Everything either mint path fixes BEFORE the shared core runs: whose agent
@@ -1482,6 +1517,11 @@ struct AgentMintSpec {
     /// agent, which is what the "linked by …" line in the dashboard shows.
     issued_by: Option<i64>,
     created_by_label: Option<String>,
+    /// #1078: canonical provider id (`providers::normalize_provider`) and model
+    /// label. Applied only when this call CREATES the agent; a re-link keeps
+    /// what the identity already has (edit it through the PATCH instead).
+    provider: Option<String>,
+    model: Option<String>,
 }
 
 /// The shared body of both mint paths — see [`link_agent`] for the contract.
@@ -1498,6 +1538,8 @@ async fn mint_agent_core(spec: AgentMintSpec) -> Result<Response, StatusCode> {
         denied_scopes,
         issued_by,
         created_by_label,
+        provider,
+        model,
     } = spec;
 
     // Stable identity: the same (project, display_name, profile) always maps to
@@ -1528,6 +1570,8 @@ async fn mint_agent_core(spec: AgentMintSpec) -> Result<Response, StatusCode> {
     let tx_instructions = instructions.clone();
     let tx_scopes = scopes.clone();
     let tx_denied = denied_scopes.clone();
+    let tx_provider = provider.clone();
+    let tx_model = model.clone();
 
     let (agent_id, created) = umbral::transaction(move |tx| {
         Box::pin(async move {
@@ -1552,6 +1596,8 @@ async fn mint_agent_core(spec: AgentMintSpec) -> Result<Response, StatusCode> {
                             linked_user_label: created_by_label.clone(),
                             instructions_markdown: tx_instructions.clone(),
                             instructions_updated_at: stamped,
+                            provider: tx_provider.clone(),
+                            model: tx_model.clone(),
                             last_seen_at: None,
                             created_at: None,
                         })
@@ -1620,6 +1666,10 @@ async fn mint_agent_core(spec: AgentMintSpec) -> Result<Response, StatusCode> {
             "project": project_id,
             "profile": profile,
             "instructions_applied": created && instructions.is_some(),
+            // #1078: the labels this call stored — only a CREATE applies them; a
+            // re-link keeps the identity's own (edit those through the PATCH).
+            "provider": if created { provider.clone() } else { None },
+            "model": if created { model.clone() } else { None },
             "scopes": crate::scopes::parse_scopes(scopes.as_deref()),
             "denied_scopes": crate::scopes::parse_denied(denied_scopes.as_deref()),
             "capabilities": crate::scopes::effective_capabilities(
@@ -1668,6 +1718,11 @@ pub struct AgentCreateAgentInput {
     pub version: Option<String>,
     #[serde(default)]
     pub instructions_markdown: Option<String>,
+    /// #1078: display labels, same rules as on [`LinkAgentInput`].
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// `POST /api/taskflow/agents/agent/agents` (agent-authed) — #605: an agent that
@@ -1696,6 +1751,10 @@ pub async fn create_agent_as_agent(
     if display_name.is_empty() || profile.is_empty() {
         return Err(StatusCode::BAD_REQUEST.into());
     }
+    let (provider, model) = match labels_from_input(input.provider.as_deref(), input.model.as_deref()) {
+        Ok(labels) => labels,
+        Err(response) => return Ok(response),
+    };
 
     mint_agent_core(AgentMintSpec {
         project_id: identity.project_id,
@@ -1711,6 +1770,8 @@ pub async fn create_agent_as_agent(
         denied_scopes: None,
         issued_by: None,
         created_by_label: Some(identity.display_name.clone()),
+        provider,
+        model,
     })
     .await
     .map_err(Into::into)
@@ -5664,6 +5725,175 @@ pub async fn set_agent_instructions(
         .ok_or(StatusCode::NOT_FOUND)?;
     authorize_agent_manager(&identity, &agent).await?;
     apply_agent_instructions(agent, input.markdown).await
+}
+
+/// The body of `PATCH /api/taskflow/agents/{agent}` (#1078). Every key is
+/// optional; an ABSENT key leaves that field alone.
+///
+/// - `provider` / `model`: an empty string clears the label.
+/// - `scopes` / `denied_scopes`: the WHOLE new list for that column (an empty
+///   list clears it). Either one present makes this a permission change.
+#[derive(Debug, Default, Deserialize)]
+pub struct UpdateAgentInput {
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub scopes: Option<Vec<String>>,
+    #[serde(default)]
+    pub denied_scopes: Option<Vec<String>>,
+}
+
+/// `PATCH /api/taskflow/agents/{agent}` (human-authed) — #1078: edit an agent
+/// after it was linked, WITHOUT minting a new key.
+///
+/// GATES (all checked before anything is written):
+/// - Labels (`display_name`, `provider`, `model`): [`authorize_agent_manager`] —
+///   a superuser, the project's owner/admin, or the human who linked it. The
+///   same rule as delete and instructions.
+/// - Permissions (`scopes`, `denied_scopes`): owner/admin or superuser ONLY —
+///   the rule `link_agent` applies at mint. The linker alone may not widen or
+///   narrow a key, because a capability is authority over the project.
+///
+/// A permission change is written onto EVERY ACTIVE credential of the agent, so
+/// the key the agent is using right now changes on its very next call (the
+/// capability set is read per request, never cached). Revoked keys are left as
+/// they were. Unknown scopes / capabilities / providers are 400s that name the
+/// value, never silently dropped.
+pub async fn update_agent(
+    CurrentIdentity(identity): CurrentIdentity,
+    Path(agent_id): Path<i64>,
+    Json(input): Json<UpdateAgentInput>,
+) -> Result<Response, StatusCode> {
+    let agent = TaskflowAgent::objects()
+        .filter(taskflow_agent::ID.eq(agent_id))
+        .first()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    authorize_agent_manager(&identity, &agent).await?;
+
+    let bad = |body: serde_json::Value| Ok((StatusCode::BAD_REQUEST, Json(body)).into_response());
+
+    // Labels.
+    let mut agent_values = serde_json::Map::new();
+    if let Some(name) = input.display_name.as_deref() {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 120 {
+            return bad(json!({ "error": "invalid_display_name" }));
+        }
+        agent_values.insert("display_name".into(), json!(name));
+    }
+    if input.provider.is_some() || input.model.is_some() {
+        let (provider, model) = match labels_from_input(input.provider.as_deref(), input.model.as_deref()) {
+            Ok(labels) => labels,
+            Err(response) => return Ok(response),
+        };
+        if input.provider.is_some() {
+            agent_values.insert("provider".into(), json!(provider));
+        }
+        if input.model.is_some() {
+            agent_values.insert("model".into(), json!(model));
+        }
+    }
+
+    // Permissions: validate, then gate, then write.
+    let mut credential_values = serde_json::Map::new();
+    if let Some(requested) = input.scopes.as_deref() {
+        match crate::scopes::normalize_scopes(requested) {
+            Ok(stored) => credential_values.insert("scopes".into(), json!(stored)),
+            Err(offending) => return bad(json!({ "error": "unknown_scope", "scope": offending })),
+        };
+    }
+    if let Some(requested) = input.denied_scopes.as_deref() {
+        match crate::scopes::normalize_denied(requested) {
+            Ok(stored) => credential_values.insert("denied_scopes".into(), json!(stored)),
+            Err(offending) => {
+                return bad(json!({ "error": "unknown_capability", "capability": offending }));
+            }
+        };
+    }
+    if !credential_values.is_empty() && !identity.is_superuser {
+        let user_id: i64 = identity.pk().map_err(|_| StatusCode::BAD_REQUEST)?;
+        let role = TaskflowProjectMember::objects()
+            .filter(
+                taskflow_project_member::PROJECT.eq(agent.project.id())
+                    & taskflow_project_member::USER.eq(user_id)
+                    & taskflow_project_member::STATUS.eq(ACTIVE_MEMBERSHIP),
+            )
+            .first()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .map(|m| m.role);
+        if !matches!(role, Some(TaskflowProjectRole::Owner | TaskflowProjectRole::Admin)) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
+
+    if !agent_values.is_empty() {
+        TaskflowAgent::objects()
+            .filter(taskflow_agent::ID.eq(agent.id))
+            .update_values(agent_values)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    }
+    if !credential_values.is_empty() {
+        use crate::models::taskflow_agent_credential;
+        TaskflowAgentCredential::objects()
+            .filter(
+                taskflow_agent_credential::AGENT.eq(agent.id)
+                    & taskflow_agent_credential::STATUS.eq(crate::agent_auth::ACTIVE_CREDENTIAL),
+            )
+            .update_values(credential_values)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    }
+    // One announce covers both writes: the dashboard re-reads the agent row,
+    // and `agent_json` below carries the credentials' new effective set.
+    announce_agent_saved(agent.id).await;
+
+    let fresh = TaskflowAgent::objects()
+        .filter(taskflow_agent::ID.eq(agent.id))
+        .first()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let (scopes, denied) = active_policy_of(agent.id).await?;
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "agent": fresh,
+            "scopes": scopes,
+            "denied_scopes": denied,
+            "capabilities": crate::scopes::effective_capabilities(&scopes, &denied),
+        })),
+    )
+        .into_response())
+}
+
+/// The policy on an agent's newest ACTIVE credential (what the PATCH just wrote
+/// to all of them). No active key → nothing granted, nothing denied.
+async fn active_policy_of(agent_id: i64) -> Result<(Vec<String>, Vec<String>), StatusCode> {
+    use crate::models::taskflow_agent_credential;
+    let newest = TaskflowAgentCredential::objects()
+        .filter(
+            taskflow_agent_credential::AGENT.eq(agent_id)
+                & taskflow_agent_credential::STATUS.eq(crate::agent_auth::ACTIVE_CREDENTIAL),
+        )
+        .order_by(taskflow_agent_credential::ID.desc())
+        .first()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(match newest {
+        Some(c) => (
+            crate::scopes::parse_scopes(c.scopes.as_deref()),
+            crate::scopes::parse_denied(c.denied_scopes.as_deref()),
+        ),
+        None => (Vec::new(), Vec::new()),
+    })
 }
 
 /// The shared write of both instruction paths (human and agent, #605): replace

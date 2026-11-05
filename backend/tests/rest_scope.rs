@@ -1200,6 +1200,8 @@ async fn a_member_cannot_write_instructions_through_auto_rest() {
             last_seen_at: None,
             instructions_markdown: Some("original role".to_string()),
             instructions_updated_at: None,
+            provider: None,
+            model: None,
             created_at: None,
         })
         .await

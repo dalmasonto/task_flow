@@ -29,7 +29,7 @@ use crate::models::{
 /// The stored value of `TaskflowCredentialStatus::Active`. The status column is
 /// a string at the DB layer, so we compare against this literal — same
 /// convention `send_message` uses for membership status.
-const ACTIVE_CREDENTIAL: &str = "active";
+pub(crate) const ACTIVE_CREDENTIAL: &str = "active";
 
 /// The resolved identity of an agent-authed caller. Every field is derived
 /// server-side from the credential — never accepted from the request — exactly

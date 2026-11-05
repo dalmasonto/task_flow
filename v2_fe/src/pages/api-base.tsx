@@ -1,13 +1,13 @@
 import { API_BASE_URL } from "@/lib/auth-api"
-import { BookOpenIcon, BotIcon, CheckCircle2Icon, ClipboardCheckIcon, CopyIcon, FileJsonIcon, FileTextIcon, GitBranchIcon, KeyRoundIcon, LockIcon, RotateCcwIcon, ShieldCheckIcon, ShieldOffIcon, TerminalIcon, Trash2Icon } from "lucide-react"
+import { BookOpenIcon, BotIcon, CheckCircle2Icon, ClipboardCheckIcon, CopyIcon, FileJsonIcon, FileTextIcon, GitBranchIcon, KeyRoundIcon, LockIcon, PencilIcon, RotateCcwIcon, ShieldCheckIcon, TerminalIcon, Trash2Icon } from "lucide-react"
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { GithubNeedsConnectError, addGithubProjectRepo, deleteAgent, fetchGithubProjectStatus, linkAgent, setAgentInstructions, setGithubAutoMirror, setProjectAgentInstructions, setGithubPostAsMe, removeGithubProjectRepo, setDefaultGithubProjectRepo, type GithubProjectStatus, type LinkAgentResult, type TaskflowWorkspace } from "@/lib/taskflow-api"
+import { GithubNeedsConnectError, addGithubProjectRepo, deleteAgent, fetchGithubProjectStatus, linkAgent, setAgentInstructions, setGithubAutoMirror, setProjectAgentInstructions, setGithubPostAsMe, removeGithubProjectRepo, setDefaultGithubProjectRepo, type GithubProjectStatus, type LinkAgentResult, type TaskflowWorkspace, type UpdateAgentInput, updateAgent } from "@/lib/taskflow-api"
 import { Input } from "@/components/ui/input"
 import { AgentInstructionsDialog, InstructionsEditor } from "@/components/instructions-editor"
 import { agentInstructionsOf, instructionsChanged, instructionsSnippet, latestInstructions, normalizeInstructions, patchAgentInstructions, patchProjectInstructions, type InstructionsBlock } from "@/lib/agent-instructions"
-import { AGENT_CAPABILITIES, agentScopesOf, capabilityLabel, deniedCapabilitiesOf, effectiveCapabilities, mayGrantAgentScopes, scopeLabel } from "@/lib/agent-scopes"
+import { agentScopesOf, deniedCapabilitiesOf, mayGrantAgentScopes, policySummary, type AgentPolicy } from "@/lib/agent-scopes"
 import { type AuthUser } from "@/lib/auth-api"
 import { Link } from "react-router-dom"
 import { PageShell } from "@/components/layout"
@@ -16,7 +16,9 @@ import { type Project } from "@/lib/workspace-view"
 import { formatLiveDate, isSessionLive, liveId } from "@/lib/live-mappers"
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
-import { PROFILE_PATTERN, profileOf } from "@/lib/agent-profile"
+import { PROFILE_PATTERN, profileOf, suggestProfile } from "@/lib/agent-profile"
+import { AgentEditSheet, CapabilityGrid, PresetPicker, ProviderMark, ProviderPicker, type AgentEditDraft } from "@/components/agent-policy"
+import { providerOf, type AgentProviderId } from "@/lib/agent-providers"
 
 /// The install one-liners, as the MCP README and docs give them.
 const INSTALL_SCRIPT = "curl -fsSL https://raw.githubusercontent.com/dalmasonto/task_flow/main/scripts/install.sh | sh"
@@ -186,6 +188,8 @@ export function ApiBasePage({
                   last_seen_at: null,
                   instructions_markdown: instructions.markdown,
                   instructions_updated_at: instructions.updated_at,
+                  provider: linked.provider ?? null,
+                  model: linked.model ?? null,
                   created_at: null,
                 },
                 keyPrefix: linked.key.slice(0, 16),
@@ -214,6 +218,29 @@ export function ApiBasePage({
         onSaveInstructions={async (agentId, markdown) => {
           const saved = await setAgentInstructions(agentId, markdown)
           recordAgentInstructions(agentId, { markdown: saved.markdown, updated_at: saved.updated_at })
+        }}
+        canChangePermissions={canGrantScopes}
+        onUpdate={async (agentId, input) => {
+          const saved = await updateAgent(agentId, input)
+          // #1078: patch both copies the page reads — the shared workspace (the
+          // durable one) and the just-linked list (agents the roster has not
+          // caught up with yet). The key is unchanged; only its policy moved.
+          const scopesText = saved.scopes.length ? JSON.stringify(saved.scopes) : null
+          const deniedText = saved.denied_scopes.length ? JSON.stringify(saved.denied_scopes) : null
+          setJustLinked((current) =>
+            current.map((entry) =>
+              entry.agent.id === agentId ? { ...entry, agent: { ...entry.agent, ...saved.agent }, scopesText, deniedText } : entry
+            )
+          )
+          if (numericProjectId != null) {
+            onWorkspaceUpdate?.(numericProjectId, (current) => ({
+              ...current,
+              agents: current.agents.map((agent) => (agent.id === agentId ? { ...agent, ...saved.agent } : agent)),
+              agentCredentials: current.agentCredentials.map((c) =>
+                c.agent === agentId && c.status === "active" ? { ...c, scopes: scopesText, denied_scopes: deniedText } : c
+              ),
+            }))
+          }
         }}
       />
 
@@ -579,12 +606,18 @@ export function LinkAgentCard({
   /// #700: unchecked default-on capabilities (sent as `denied_scopes`) and
   /// checked default-off ones (sent as `scopes`). Two lists because the backend
   /// keeps two columns; the single checkbox list above is their UI.
-  const [deniedCapabilities, setDeniedCapabilities] = useState<string[]>([])
-  const [grantedScopes, setGrantedScopes] = useState<string[]>([])
+  /// #1078: the permissions as one (denied, granted) pair, set by a preset or
+  /// the full grid under Advanced.
+  const [policy, setPolicy] = useState<AgentPolicy>({ denied: [], granted: [] })
+  const deniedCapabilities = policy.denied
+  const grantedScopes = policy.granted
+  const [provider, setProvider] = useState<AgentProviderId>("claude-code")
+  const [advancedOpen, setAdvancedOpen] = useState(false)
 
-  // The first agent is `main` (the profile the MCP picks by default); later
-  // ones must be named.
-  const suggested = usedProfiles.has("main") ? "" : "main"
+  // #1078: the profile is derived from the name (the first agent is `main`, the
+  // profile the MCP picks by default) and only typed when the human opens
+  // Advanced and overrides it.
+  const suggested = suggestProfile(displayName, new Set(usedProfiles.keys()))
   const effectiveProfile = (profile || suggested).trim()
   const profileProblem = !effectiveProfile
     ? "Name the profile, e.g. reviewer."
@@ -592,24 +625,6 @@ export function LinkAgentCard({
       ? "Lowercase letters, numbers, - and _ only (e.g. main, reviewer)."
       : null
   const profileTakenBy = usedProfiles.get(effectiveProfile)
-
-  const toggleCapability = useCallback((id: string, defaultOn: boolean, checked: boolean) => {
-    // The two lists point in OPPOSITE directions, which is why this is not one
-    // generic "add or remove":
-    //   * a default-on capability is TICKED means allowed, and the stored list
-    //     is what is DENIED — so ticking REMOVES from it;
-    //   * a grant is TICKED means the key has it, and the stored list is the
-    //     grants themselves — so ticking ADDS to it.
-    if (defaultOn) {
-      setDeniedCapabilities((list) =>
-        checked ? list.filter((entry) => entry !== id) : [...new Set([...list, id])]
-      )
-    } else {
-      setGrantedScopes((list) =>
-        checked ? [...new Set([...list, id])] : list.filter((entry) => entry !== id)
-      )
-    }
-  }, [])
 
   const handleSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
@@ -624,6 +639,9 @@ export function LinkAgentCard({
         return
       }
       if (profileProblem) {
+        // The profile field lives under Advanced; open it so the problem is
+        // next to the field that fixes it.
+        setAdvancedOpen(true)
         setError(profileProblem)
         return
       }
@@ -636,6 +654,7 @@ export function LinkAgentCard({
           project: projectId,
           display_name: name,
           profile: effectiveProfile,
+          provider,
           ...(markdown ? { instructions_markdown: markdown } : {}),
           // #605/#700: only send what changed — absent lists mean "no grant,
           // nothing denied", which is the ordinary key.
@@ -666,7 +685,7 @@ export function LinkAgentCard({
         setPending(false)
       }
     },
-    [projectId, displayName, profileProblem, effectiveProfile, projectAgents.length, onLinked, instructions, grantedScopes, deniedCapabilities]
+    [projectId, displayName, profileProblem, effectiveProfile, projectAgents.length, onLinked, instructions, grantedScopes, deniedCapabilities, provider]
   )
 
   const handleReset = useCallback(() => {
@@ -676,8 +695,8 @@ export function LinkAgentCard({
     setProfile("")
     setInstructions("")
     setInstructionsWarning(null)
-    setDeniedCapabilities([])
-    setGrantedScopes([])
+    setPolicy({ denied: [], granted: [] })
+    setAdvancedOpen(false)
   }, [])
 
   // The BACKEND origin, not this page's: an agent runs headless and must not
@@ -763,7 +782,7 @@ export function LinkAgentCard({
             Creates the agent's identity in this project and a key for it.
           </p>
           <label className="grid gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Display name</span>
+            <span className="text-xs font-medium text-muted-foreground">Name</span>
             <Input
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
@@ -771,82 +790,83 @@ export function LinkAgentCard({
               maxLength={80}
               disabled={pending}
             />
-            <span className="text-xs text-muted-foreground">How it appears in chat, on tasks and in activity.</span>
-          </label>
-          <label className="grid gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Profile</span>
-            <Input
-              value={profile}
-              onChange={(event) => setProfile(event.target.value.toLowerCase())}
-              placeholder={suggested || "e.g. reviewer"}
-              maxLength={32}
-              spellCheck={false}
-              autoCapitalize="off"
-              disabled={pending}
-              aria-invalid={profile !== "" && !!profileProblem}
-              className="font-mono"
-            />
-            <span className={cn("text-xs", profile !== "" && profileProblem ? "text-rose-600" : "text-muted-foreground")}>
-              {profile !== "" && profileProblem
-                ? profileProblem
-                : profileTakenBy
-                  ? `Already used by ${profileTakenBy} — pick another name to keep both in one .taskflow.json.`
-                  : "The identity's key inside .taskflow.json. The first agent is usually main."}
+            <span className="text-xs text-muted-foreground">
+              How it appears in chat, on tasks and in activity.
+              {effectiveProfile && !profileProblem ? (
+                <>
+                  {" "}Profile <code className="rounded bg-muted px-1 py-0.5">{effectiveProfile}</code>.
+                </>
+              ) : null}
             </span>
           </label>
           <div className="grid gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Role &amp; instructions (optional)</span>
-            <InstructionsEditor
-              label="Role & instructions"
-              value={instructions}
-              onChange={setInstructions}
-              disabled={pending}
-              showTemplates
-              placeholder={"## Role\nWhat this agent is for, what it owns, and the conventions it follows."}
-            />
-            <span className="text-xs text-muted-foreground">
-              Markdown the agent reads through <code className="rounded bg-muted px-1 py-0.5">whoami</code>. Edit it any
-              time; the agent picks up changes on its next whoami.
-            </span>
+            <span className="text-xs font-medium text-muted-foreground">Runs under</span>
+            <ProviderPicker value={provider} onChange={setProvider} disabled={pending} />
           </div>
           {canGrantScopes ? (
-            <fieldset className="rounded-lg border bg-muted/40 p-3" disabled={pending}>
-              <legend className="px-1 text-xs font-medium">What this key may do</legend>
-              <p className="mb-2 text-xs text-muted-foreground">
-                Everything an agent normally does is on. Switch off what this one should not touch — it still reads
-                everything, it just cannot change it. Only a project owner or admin can change this.
-              </p>
-              <div className="grid gap-1.5 sm:grid-cols-2">
-                {AGENT_CAPABILITIES.map((capability) => {
-                  // Default-on capabilities start ticked and DENY when unticked;
-                  // the grant starts unticked and GRANTS when ticked. One list,
-                  // two meanings, spelled out in the labels.
-                  const checked = capability.defaultOn
-                    ? !deniedCapabilities.includes(capability.id)
-                    : grantedScopes.includes(capability.id)
-                  return (
-                    <label key={capability.id} className="flex items-start gap-2" title={capability.description}>
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 size-4 accent-primary"
-                        checked={checked}
-                        onChange={(event) => toggleCapability(capability.id, capability.defaultOn, event.target.checked)}
-                      />
-                      <span className="grid gap-0.5">
-                        <span className="text-xs font-medium">
-                          {capability.label}
-                          {capability.defaultOn ? null : (
-                            <span className="ml-1 text-muted-foreground">(off by default)</span>
-                          )}
-                        </span>
-                        <span className="text-xs text-muted-foreground">{capability.description}</span>
-                      </span>
-                    </label>
-                  )
-                })}
-              </div>
-            </fieldset>
+            <div className="grid gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">Permissions</span>
+              <PresetPicker policy={policy} onChange={setPolicy} disabled={pending} />
+            </div>
           ) : null}
+          <details
+            className="group rounded-lg border bg-muted/30"
+            open={advancedOpen}
+            onToggle={(event) => setAdvancedOpen((event.currentTarget as HTMLDetailsElement).open)}
+          >
+            <summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-muted-foreground select-none hover:text-foreground">
+              <span className="inline-block transition-transform group-open:rotate-90">›</span> Advanced: profile,
+              instructions{canGrantScopes ? ", each permission" : ""}
+            </summary>
+            <div className="grid gap-4 border-t p-3">
+              <label className="grid gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">Profile</span>
+                <Input
+                  value={profile}
+                  onChange={(event) => setProfile(event.target.value.toLowerCase())}
+                  placeholder={suggested || "e.g. reviewer"}
+                  maxLength={32}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  disabled={pending}
+                  aria-invalid={!!profileProblem}
+                  className="font-mono"
+                />
+                <span className={cn("text-xs", profileProblem && (profile !== "" || error) ? "text-rose-600" : "text-muted-foreground")}>
+                  {profileProblem && (profile !== "" || error)
+                    ? profileProblem
+                    : profileTakenBy
+                      ? `Already used by ${profileTakenBy}. Pick another name to keep both in one .taskflow.json.`
+                      : "The identity's key inside .taskflow.json. Filled in from the name; type to override."}
+                </span>
+              </label>
+              <div className="grid gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">Role &amp; instructions (optional)</span>
+                <InstructionsEditor
+                  label="Role & instructions"
+                  value={instructions}
+                  onChange={setInstructions}
+                  disabled={pending}
+                  showTemplates
+                  placeholder={"## Role\nWhat this agent is for, what it owns, and the conventions it follows."}
+                />
+                <span className="text-xs text-muted-foreground">
+                  Markdown the agent reads through <code className="rounded bg-muted px-1 py-0.5">whoami</code>. Edit it
+                  any time; the agent picks up changes on its next whoami.
+                </span>
+              </div>
+              {canGrantScopes ? (
+                <div className="grid gap-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">Each permission</span>
+                  <p className="text-xs text-muted-foreground">
+                    It still reads everything; unticked groups just cannot be changed. You can change these later
+                    without a new key.
+                  </p>
+                  <CapabilityGrid policy={policy} onChange={setPolicy} disabled={pending} />
+                </div>
+              ) : null}
+            </div>
+          </details>
           {error ? <p className="text-xs font-medium text-rose-600">{error}</p> : null}
           <Button type="submit" size="sm" disabled={pending || projectId == null}>
             <BotIcon />
@@ -876,6 +896,8 @@ export function AgentsList({
   onDelete,
   instructionsOf,
   onSaveInstructions,
+  onUpdate,
+  canChangePermissions = false,
 }: {
   agents: TaskflowWorkspace["agents"]
   sessions: TaskflowWorkspace["agentSessions"]
@@ -883,10 +905,20 @@ export function AgentsList({
   onDelete?: (agentId: number) => Promise<void>
   instructionsOf?: (agent: TaskflowWorkspace["agents"][number]) => InstructionsBlock
   onSaveInstructions?: (agentId: number, markdown: string | null) => Promise<void>
+  /// #1078: save the Edit-agent sheet. `input` carries only what changed.
+  onUpdate?: (agentId: number, input: UpdateAgentInput) => Promise<void>
+  /// #1078: an owner/admin (or superuser) — the only callers whose permission
+  /// edits the server accepts.
+  canChangePermissions?: boolean
 }) {
   const now = useLivenessNow()
   const [toDelete, setToDelete] = useState<TaskflowWorkspace["agents"][number] | null>(null)
   const [editing, setEditing] = useState<TaskflowWorkspace["agents"][number] | null>(null)
+  const [editingAgent, setEditingAgent] = useState<TaskflowWorkspace["agents"][number] | null>(null)
+  const policyOfAgent = (agentId: number): AgentPolicy => {
+    const active = credentials.find((c) => c.agent === agentId && c.status === "active")
+    return active ? { denied: deniedCapabilitiesOf(active), granted: agentScopesOf(active) } : { denied: [], granted: [] }
+  }
   const blockOf = (agent: TaskflowWorkspace["agents"][number]) => (instructionsOf ? instructionsOf(agent) : agentInstructionsOf(agent))
   return (
     <section className="rounded-lg border bg-card shadow-sm">
@@ -913,20 +945,17 @@ export function AgentsList({
               .pop()
             const keys = credentials.filter((c) => c.agent === agent.id)
             const active = keys.find((c) => c.status === "active")
-            // #605: the scopes on the LIVE key — the badge answers "what can this
-            // agent do beyond talking?" for the human who granted it.
-            const activeScopes = active ? agentScopesOf(active) : []
-            // #700: what the live key may NOT do — the visible half of a
-            // restricted key, so a human can tell "worker" from "orchestrator"
-            // at a glance.
-            const activeDenied = active ? deniedCapabilitiesOf(active) : []
-            const effective = active ? effectiveCapabilities(active).length : 0
+            // #1078: ONE chip for what the live key may do — the preset's name
+            // ("Builder", "Read-only") or "n of m permissions"; the detail is in
+            // the Edit sheet, not spread across the row.
+            const summary = active ? policySummary(policyOfAgent(agent.id)) : null
             const profile = profileOf(agent.identifier)
             const snippet = instructionsSnippet(blockOf(agent).markdown)
             return (
               <li key={agent.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                 <span className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <BotIcon className="size-4" />
+                  <ProviderMark provider={agent.provider} className="absolute -top-1 -left-1 size-4 border border-card text-[7px]" />
                   <span
                     className={cn(
                       "absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-card",
@@ -964,7 +993,7 @@ export function AgentsList({
                       .join(" · ")}
                   </p>
                 </div>
-                <div className="text-right text-xs">
+                <div className="flex flex-col items-end gap-1 text-xs">
                   {active ? (
                     <span className="inline-flex items-center gap-1 font-mono text-muted-foreground" title="Active key (prefix)">
                       <KeyRoundIcon className="size-3.5" />
@@ -973,32 +1002,29 @@ export function AgentsList({
                   ) : (
                     <span className="text-rose-600">No active key</span>
                   )}
-                  {activeScopes.length || activeDenied.length ? (
-                    <div className="mt-1 flex flex-wrap justify-end gap-1">
-                      {activeScopes.map((scope) => (
-                        <span
-                          key={scope}
-                          className="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary"
-                          title={`This key carries the ${scope} scope.`}
-                        >
-                          <ShieldCheckIcon className="size-3" />
-                          {scopeLabel(scope)}
-                        </span>
-                      ))}
-                      {activeDenied.map((capability) => (
-                        <span
-                          key={capability}
-                          className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
-                          title={`This key cannot change anything in the ${capabilityLabel(capability)} group (it can still read). ${effective} capabilities are on.`}
-                        >
-                          <ShieldOffIcon className="size-3" />
-                          No {capabilityLabel(capability).toLowerCase()}
-                        </span>
-                      ))}
-                    </div>
+                  {summary ? (
+                    <span
+                      className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                      title="What this key may change. It can always read."
+                    >
+                      <ShieldCheckIcon className="size-3" />
+                      {summary}
+                    </span>
                   ) : null}
                 </div>
-                {onSaveInstructions ? (
+                {onUpdate ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground"
+                    title={`Edit ${agent.display_name}`}
+                    onClick={() => setEditingAgent(agent)}
+                  >
+                    <PencilIcon />
+                    Edit
+                  </Button>
+                ) : onSaveInstructions ? (
                   <Button
                     type="button"
                     variant="ghost"
@@ -1040,6 +1066,43 @@ export function AgentsList({
           confirmLabel="Delete agent"
           onConfirm={async () => {
             if (toDelete) await onDelete(toDelete.id)
+          }}
+        />
+      ) : null}
+      {onUpdate && editingAgent ? (
+        <AgentEditSheet
+          key={editingAgent.id}
+          open
+          onOpenChange={(open) => {
+            if (!open) setEditingAgent(null)
+          }}
+          canChangePermissions={canChangePermissions}
+          initial={{
+            displayName: editingAgent.display_name,
+            provider: providerOf(editingAgent.provider).id,
+            model: editingAgent.model ?? "",
+            policy: policyOfAgent(editingAgent.id),
+            profile: profileOf(editingAgent.identifier) || null,
+          }}
+          onOpenInstructions={
+            onSaveInstructions
+              ? () => {
+                  const agent = editingAgent
+                  setEditingAgent(null)
+                  setEditing(agent)
+                }
+              : undefined
+          }
+          onSave={async (draft: AgentEditDraft, changedPermissions) => {
+            const input: UpdateAgentInput = {}
+            if (draft.displayName.trim() !== editingAgent.display_name) input.display_name = draft.displayName.trim()
+            if (draft.provider !== providerOf(editingAgent.provider).id) input.provider = draft.provider
+            if (draft.model.trim() !== (editingAgent.model ?? "")) input.model = draft.model.trim()
+            if (changedPermissions) {
+              input.denied_scopes = draft.policy.denied
+              input.scopes = draft.policy.granted
+            }
+            await onUpdate(editingAgent.id, input)
           }}
         />
       ) : null}

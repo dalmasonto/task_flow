@@ -94,7 +94,12 @@ pub fn router() -> Router {
             delete(views::delete_agent_as_agent),
         )
         // Remove an agent (human-authed): owner/admin, or whoever linked it.
-        .route("/api/taskflow/agents/{agent}", delete(views::delete_agent))
+        // #1078: edit labels (owner/admin or the linker) and permissions
+        // (owner/admin only) of an agent without minting a new key.
+        .route(
+            "/api/taskflow/agents/{agent}",
+            delete(views::delete_agent).patch(views::update_agent),
+        )
         // #615: replace an agent's role instructions (human-authed): owner/admin,
         // or whoever linked it — the delete rule. No agent-authed write exists.
         .route(
