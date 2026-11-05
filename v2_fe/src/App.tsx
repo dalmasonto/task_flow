@@ -55,6 +55,7 @@ import { AgentsConversationEmpty, AgentsConversationRoute, AgentsPage } from "@/
 import { ApiBasePage } from "@/pages/api-base"
 import { AgentNewPage } from "@/pages/agent-new"
 import { forgetChannel, forgetMessage } from "@/lib/message-cache"
+import { mergeFreshCore, readSnapshot, writeSnapshot, writeSnapshotChannels } from "@/lib/workspace-snapshot"
 import { AuthGateScreen, AuthPage } from "@/pages/auth"
 import { TaskRefNotice } from "@/components/board"
 import { TaskBoard } from "@/components/task-board"
@@ -551,6 +552,10 @@ function App() {
   // below is rebuilt whenever activeProjectId changes, and a counter created
   // with it would start from scratch and supersede nothing.
   const loadSeqRef = useRef(createLoadSequence())
+  // #1081: the snapshot is painted once per session (the first load), and
+  // this names the project currently shown FROM it until the network confirms.
+  const snapshotTriedRef = useRef(false)
+  const snapshotProjectRef = useRef<number | null>(null)
   const loadLiveWorkspace = useCallback(
     async (preferredProjectId: string | null = activeProjectId) => {
       setIsLiveSyncing(true)
@@ -584,6 +589,31 @@ function App() {
       // It is the same rule as every check below: after the await, before the
       // setState.
       rememberPersistedProjectId(persisted)
+
+      // #1081: paint the last visit's project list + core workspace from
+      // IndexedDB before the network answers, so a slow link shows the app at
+      // once instead of after two round trips in a row. Only on the session's
+      // first load, and only if the snapshot's project is the one this load
+      // would pick anyway. The network answer below replaces it.
+      if (userId != null && !snapshotTriedRef.current) {
+        snapshotTriedRef.current = true
+        const snapshot = await readSnapshot(userId)
+        if (!loadSeqRef.current.isCurrent(seq)) return
+        if (snapshot?.summary.projects.length) {
+          const snapshotProjects = mapLiveProjects(snapshot.summary)
+          const snapshotActive = resolveActiveProject(preferredProjectId, persisted, snapshotProjects)!
+          if (liveId(snapshotActive) === snapshot.workspace.project.id) {
+            setWorkspaceProjects(snapshotProjects)
+            setProjectTaskCounts(snapshot.summary.taskCounts)
+            setProjectReviewCounts(snapshot.summary.reviewCounts)
+            setUsesLiveApi(true)
+            if (snapshotActive !== activeProjectId) justResolvedProjectRef.current = snapshotActive
+            setActiveProjectId(snapshotActive)
+            setLiveWorkspace(snapshot.workspace)
+            snapshotProjectRef.current = snapshot.workspace.project.id
+          }
+        }
+      }
 
       try {
         const summary = await fetchTaskflowProjectSummary()
@@ -648,6 +678,21 @@ function App() {
           // epoch, which refetches every slice).
           if (!loadSeqRef.current.isCurrent(seq)) return
 
+          // #1081: painted from the snapshot? Then the slices have been loading
+          // fresh against it meanwhile — fold the fresh core in and keep them,
+          // rather than emptying them and refetching (double requests on the
+          // slow link the snapshot exists for).
+          const fromSnapshot = snapshotProjectRef.current === workspace.project.id
+          snapshotProjectRef.current = null
+          if (userId != null) void writeSnapshot(userId, summary, workspace)
+          if (fromSnapshot) {
+            setLiveWorkspace((current) =>
+              current?.project.id === workspace.project.id ? mergeFreshCore(current, workspace) : workspace
+            )
+            setLiveSyncError(null)
+            return
+          }
+
           setLiveWorkspace(workspace)
           // #56: a fresh CORE workspace carries empty board/chat/activity arrays,
           // so it silently discards any slice already merged in. Bumping the epoch
@@ -662,7 +707,9 @@ function App() {
           // A superseded load's failure is not the user's news: the load that
           // replaced it reports its own outcome.
           if (!loadSeqRef.current.isCurrent(seq)) return
-          setLiveWorkspace(null)
+          // #1081: offline or failing, the last visit stays on screen beside
+          // the error instead of a blank app.
+          if (snapshotProjectRef.current == null) setLiveWorkspace(null)
           setLiveSyncError(
             error instanceof Error
               ? `Live project summary loaded, but project detail failed: ${error.message}`
@@ -671,7 +718,7 @@ function App() {
         }
       } catch (error) {
         if (!loadSeqRef.current.isCurrent(seq)) return
-        setLiveWorkspace(null)
+        if (snapshotProjectRef.current == null) setLiveWorkspace(null)
         setLiveSyncError(umbralErrorMessage(error, "Could not load the live TaskFlow API."))
       } finally {
         // Only the newest load releases the spinner: a superseded one finishing
@@ -681,6 +728,20 @@ function App() {
     },
     [activeProjectId, rememberPersistedProjectId]
   )
+
+  // #1081: keep the snapshot's channel list current, so the next reload can open
+  // the conversation from the browser before the chat slice answers.
+  const snapshotChannels = activeLiveWorkspace?.agentChannelsLoaded ? activeLiveWorkspace.agentChannels : null
+  const snapshotChannelMembers = activeLiveWorkspace?.agentChannelMembers
+  useEffect(() => {
+    const userId = currentUserIdRef.current
+    if (userId == null || activeLiveProjectId == null || !snapshotChannels || !snapshotChannelMembers) return
+    const timer = window.setTimeout(
+      () => void writeSnapshotChannels(userId, activeLiveProjectId, snapshotChannels, snapshotChannelMembers),
+      1000
+    )
+    return () => window.clearTimeout(timer)
+  }, [snapshotChannels, snapshotChannelMembers, activeLiveProjectId])
 
   const applyWorkspaceUpdate = useCallback(
     (projectId: number, updater: (workspace: TaskflowWorkspace) => TaskflowWorkspace) => {

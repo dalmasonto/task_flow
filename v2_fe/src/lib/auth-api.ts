@@ -71,6 +71,7 @@ export function clearStoredSession() {
   // browser's cached chat is wiped. Imported lazily: the cache pulls in Dexie,
   // which the auth module has no other reason to load.
   void import("@/lib/message-cache").then((cache) => cache.clearMessageCache()).catch(() => null)
+  void import("@/lib/workspace-snapshot").then((snap) => snap.clearSnapshots()).catch(() => null)
 }
 
 const OAUTH_ERROR_KEY = "taskflow.oauth.error"
