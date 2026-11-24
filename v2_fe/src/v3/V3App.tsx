@@ -141,10 +141,7 @@ const DecisionsPage = lazyNamed(
   () => import("./decisions/DecisionsPage"),
   "DecisionsPage",
 );
-const OverviewPage = lazyNamed(
-  () => import("./overview/OverviewPage"),
-  "OverviewPage",
-);
+const DashboardPage = lazyNamed(() => import("./dashboard/DashboardPage"), "DashboardPage");
 const UsagePage = lazyNamed(() => import("./usage/UsagePage"), "UsagePage");
 const MediaPage = lazyNamed(() => import("./files/MediaPage"), "MediaPage");
 const ToolboxPage = lazyNamed(() => import("./toolbox/ToolboxPage"), "ToolboxPage");
@@ -241,7 +238,7 @@ export function V3App() {
             <Route path="/v3/reviews" element={<ReviewsPage />} />
             <Route path="/v3/decisions" element={<DecisionsPage />} />
             <Route path="/v3/database" element={<DatabasePage />} />
-            <Route path="/v3/dashboard" element={<OverviewPage />} />
+            <Route path="/v3/dashboard" element={<DashboardPage />} />
             <Route path="/v3/dashboard/usage" element={<UsagePage />} />
             <Route path="/v3/overview" element={<Navigate to="/v3/dashboard" replace />} />
             <Route path="/v3/usage" element={<Navigate to="/v3/dashboard/usage" replace />} />
