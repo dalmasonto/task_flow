@@ -1,6 +1,6 @@
 /// #5949: chat.html's pin bar, the "Pinned" marker and reaction chips.
 import { useState, type ReactNode } from "react"
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, PinIcon, PinOffIcon, SmileIcon, TerminalIcon, WrenchIcon } from "lucide-react"
+import { CheckCheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, PinIcon, PinOffIcon, SmileIcon, TerminalIcon, WrenchIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -206,6 +206,19 @@ export function DeliveredLine({ deliveries }: { deliveries: { label: string; pan
     <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground" title={all}>
       <TerminalIcon className="size-3.5 shrink-0" aria-hidden />
       <span className="truncate">{text}</span>
+    </p>
+  )
+}
+
+/// Read receipts under my newest message: "Read" in a DM, "Seen by …" in a room.
+export function SeenLine({ readers, direct }: { readers: string[]; direct: boolean }) {
+  if (!readers.length) return null
+  const names = [...new Set(readers)]
+  const text = direct ? "Read" : names.length <= 3 ? `Seen by ${names.join(", ")}` : `Seen by ${names.slice(0, 2).join(", ")} and ${names.length - 2} others`
+  return (
+    <p className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground" title={names.join(", ")}>
+      <CheckCheckIcon className="size-3.5 text-primary" aria-hidden />
+      {text}
     </p>
   )
 }

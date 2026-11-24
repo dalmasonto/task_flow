@@ -25,7 +25,7 @@ import { useLoad } from "../lib/use-load"
 import { useMayDrive } from "../lib/use-may-drive"
 import { useWorkspace } from "../workspace"
 import { mentionsUser } from "./chat-logic"
-import { DeliveredLine, MessageExtraActions, PinBar, PinnedMark, ReactionRow, ToolsLine, TypingLine } from "./pins"
+import { DeliveredLine, SeenLine, MessageExtraActions, PinBar, PinnedMark, ReactionRow, ToolsLine, TypingLine } from "./pins"
 import { reactionIds } from "./pins-logic"
 import { ThreadPanel } from "./ThreadPanel"
 import { useDeliveries } from "./use-deliveries"
@@ -72,6 +72,9 @@ export function RoomConversation({
   const navigate = useNavigate()
   const box = useRef<HTMLDivElement>(null)
   const messages = useMemo(() => context.selectedChat?.messages ?? [], [context.selectedChat?.messages])
+  // The bubble's own "Seen" (on every read message of mine) gives way to one
+  // SeenLine under my newest message.
+  const unseen = useMemo(() => (context.selectedChat ? { ...context.selectedChat, messages: messages.map((m) => (m.seen ? { ...m, seen: false } : m)) } : context.selectedChat), [context.selectedChat, messages])
 
   // Who's who: avatars and the badge after a name.
   const agentNames = useMemo(() => new Map((live?.agents ?? []).map((a) => [a.display_name, a])), [live?.agents])
@@ -124,6 +127,21 @@ export function RoomConversation({
     .filter((m) => Number.isInteger(m.id) && m.id > 0)
     .slice(-100)
   const deliveries = useDeliveries(channelId, posted)
+  // Read receipts from the room's read cursors (one per member, kept live by
+  // the stream): under MY newest message, who has read up to it. A DM says
+  // "Read"; a room names the readers.
+  const lastMine = useMemo(() => [...messages].reverse().find((m) => m.from === "user" && m.status === "posted" && /^\d+$/.test(m.id))?.id ?? null, [messages])
+  const isDirect = context.selectedChat?.mode === "direct"
+  const readersOf = (id: number): string[] => {
+    if (channelId == null) return []
+    return (live?.channelReadCursors ?? [])
+      .filter((c) => c.channel === channelId && (c.last_read_message ?? 0) >= id && !(c.member_kind === "user" && c.member_user === currentUser?.id))
+      .map((c) =>
+        c.member_kind === "agent"
+          ? (live?.agents.find((a) => a.id === c.member_agent)?.display_name ?? "An agent")
+          : (live?.members.find((mm) => mm.user === c.member_user)?.display_name ?? "Someone"),
+      )
+  }
   const renderFooter = (m: AgentMessage) => (
     <>
       <ToolsLine tools={tools[m.id]} />
@@ -138,6 +156,7 @@ export function RoomConversation({
         />
       ) : null}
       <DeliveredLine deliveries={deliveries[m.id]} />
+      {m.id === lastMine ? <SeenLine readers={readersOf(Number(m.id))} direct={isDirect} /> : null}
     </>
   )
 
@@ -168,6 +187,7 @@ export function RoomConversation({
       <ActorMentionContext.Provider value={showActor}>
         <AgentsConversationView
           {...context}
+          selectedChat={unseen}
           bare
           readOnly={readOnly}
           messageLayout="row"

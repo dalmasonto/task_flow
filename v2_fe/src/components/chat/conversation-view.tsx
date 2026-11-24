@@ -431,34 +431,56 @@ export function AgentsConversationView({
     }
   }, [])
 
-  // Mark-read: advance the current user's read cursor to the newest SAVED message
-  // whenever this thread is open (mount / channel switch / a new message lands).
-  // Only real channels with a real latest message id qualify — a pending bubble
-  // has no server id yet. Debounced so a burst of arrivals fires at most one POST
-  // once activity settles, and best-effort (a failed cursor update is silent).
+  // Mark-read by SIGHT: my read cursor advances to the newest saved message
+  // that has actually been on screen (at least half of it, or half the view
+  // for a tall one) while the tab is visible. Never backwards, debounced, and
+  // best-effort (a failed cursor update is silent). Before, opening a room
+  // marked everything read even when you never scrolled down to it.
   const liveChannelId = selectedChat?.liveChannelId ?? null
-  // Watermark over the WHOLE channel when a caller passes one, else the rendered
-  // thread — which for every surface today is the same thing, because no caller
-  // renders a subset of a channel any more (see `readCursorMessages` above: the
-  // design rail used to, and no longer does).
-  const cursorMessages = readCursorMessages ?? selectedChat?.messages ?? null
-  const latestReadableMessageId = useMemo(() => {
-    if (!cursorMessages) return null
-    for (let index = cursorMessages.length - 1; index >= 0; index -= 1) {
-      const message = cursorMessages[index]
-      if (message.status !== "posted") continue
-      const numericId = Number(message.id)
-      if (Number.isFinite(numericId)) return numericId
-    }
-    return null
-  }, [cursorMessages])
+  void readCursorMessages
   useEffect(() => {
-    if (!liveChannelId || latestReadableMessageId == null) return
-    const timer = setTimeout(() => {
-      void markChannelRead(liveChannelId, latestReadableMessageId).catch(() => {})
-    }, 800)
-    return () => clearTimeout(timer)
-  }, [liveChannelId, latestReadableMessageId])
+    const root = threadRef.current
+    if (!root || !liveChannelId) return
+    let seen = 0
+    let sent = 0
+    let timer: number | undefined
+    const flush = () => {
+      if (document.visibilityState !== "visible" || seen <= sent) return
+      sent = seen
+      void markChannelRead(liveChannelId, seen).catch(() => {})
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue
+          const enough = e.intersectionRatio >= 0.5 || e.intersectionRect.height >= root.clientHeight * 0.5
+          const id = Number((e.target as HTMLElement).dataset.messageId)
+          if (enough && Number.isInteger(id) && id > seen) seen = id
+        }
+        window.clearTimeout(timer)
+        timer = window.setTimeout(flush, 600)
+      },
+      { root, threshold: [0, 0.5, 1] },
+    )
+    const watched = new WeakSet<Element>()
+    const observeRows = () => {
+      root.querySelectorAll("[data-message-id]").forEach((el) => {
+        if (watched.has(el)) return
+        watched.add(el)
+        io.observe(el)
+      })
+    }
+    observeRows()
+    const rows = new MutationObserver(observeRows)
+    rows.observe(root, { childList: true, subtree: true })
+    document.addEventListener("visibilitychange", flush)
+    return () => {
+      window.clearTimeout(timer)
+      io.disconnect()
+      rows.disconnect()
+      document.removeEventListener("visibilitychange", flush)
+    }
+  }, [liveChannelId])
 
   // The window shows the last N messages; a new message lands at the end, so it
   // is always inside the window and the bottom-scroll effect above reveals it.
