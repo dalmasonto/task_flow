@@ -45,6 +45,9 @@ function continuesFrom(prev: { type: string; message?: AgentMessage } | undefine
   return Date.parse(message.createdAt) - Date.parse(p.createdAt) < 5 * 60_000
 }
 
+/// Unsent drafts per conversation, for this tab's session.
+const DRAFTS = new Map<string, string>()
+
 export function AgentsConversationView({
   selectedChat,
   messagesLoaded = true,
@@ -327,6 +330,12 @@ export function AgentsConversationView({
   // and reveals another page of MESSAGE_PAGE_SIZE as the user scrolls to the top.
   const [visibleCount, setVisibleCount] = useState(MESSAGE_PAGE_SIZE)
   if (terminalChatId !== chatKey) {
+    // A draft belongs to its conversation: park this one, bring that one's back
+    // (the view stays mounted when you switch rooms).
+    DRAFTS.set(terminalChatId, draftMessage)
+    setDraftMessage(DRAFTS.get(chatKey) ?? "")
+    for (const staged of stagedFiles) if (staged.previewUrl) URL.revokeObjectURL(staged.previewUrl)
+    setStagedFiles([])
     setTerminalChatId(chatKey)
     setTerminalOpen(false)
     // A directed target is per-conversation; switching chats resets it.

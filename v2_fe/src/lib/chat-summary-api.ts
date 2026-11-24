@@ -38,10 +38,23 @@ async function readOrNull<T>(res: Response, which: keyof typeof unsupported, wha
   return (await res.json()) as T
 }
 
+/// Concurrent asks for the same project's summary (the sidebar and the chat
+/// page both want it after a read) share one request. The shared fetch has no
+/// abort signal of its own; a caller that aborts just ignores the answer.
+const summaryInFlight = new Map<number, Promise<RoomSummary[] | null>>()
+
 export async function fetchRoomSummaries(project: number, signal?: AbortSignal): Promise<RoomSummary[] | null> {
   if (unsupported.summary) return null
-  const res = await fetch(`${API_BASE_URL}/api/taskflow/projects/${project}/channels/summary`, withBearer({ signal }))
-  return readOrNull<RoomSummary[]>(res, "summary", "unread counts")
+  let p = summaryInFlight.get(project)
+  if (!p) {
+    p = fetch(`${API_BASE_URL}/api/taskflow/projects/${project}/channels/summary`, withBearer())
+      .then((res) => readOrNull<RoomSummary[]>(res, "summary", "unread counts"))
+      .finally(() => summaryInFlight.delete(project))
+    summaryInFlight.set(project, p)
+  }
+  const out = await p
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
+  return out
 }
 
 export async function fetchFollowedThreads(project: number, signal?: AbortSignal): Promise<FollowedThread[] | null> {

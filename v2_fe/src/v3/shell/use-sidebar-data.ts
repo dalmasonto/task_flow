@@ -44,33 +44,53 @@ export function useSidebarData() {
   // upserted even when the chat slice isn't loaded), so it moves the signal
   // and the banner follows within the debounce.
   const promptSig = live?.agentPrompts.map((p) => `${p.id}:${p.status}`).join(",") ?? ""
-  const signal = `${lastMessage}|${myCursors}|${pathname}|${promptSig}`
+  // The SECTION, not the full path: moving between rooms inside Chat must not
+  // refetch the summary, inbox and decisions (the read cursor already moves
+  // the signal when a room is read).
+  const section = pathname.split("/").slice(0, 3).join("/")
+
+  // Two reads with their own triggers, so opening a room (which moves my read
+  // cursor) refetches only the room summary, not the inbox and decisions.
+  const summarySignal = `${lastMessage}|${myCursors}`
+  // Not lastMessage: loading another room's history moves it, and these
+  // two don't depend on chat reads (prompts and section changes do).
+  const needsSignal = `${section}|${promptSig}`
+  const merge = (project: number, part: Partial<Omit<Remote, "project">>) =>
+    setRemote((cur) => {
+      const same = cur?.project === project ? cur : { project, summary: null, inbox: null, decisions: null, waiting: null }
+      return { ...same, project, ...Object.fromEntries(Object.entries(part).filter(([, v]) => v !== undefined)) }
+    })
 
   useEffect(() => {
     if (project == null) return
     const ctl = new AbortController()
     const t = setTimeout(() => {
-      // Each read stands alone: one failing keeps the others (and the last
-      // good value of its own, rather than flashing the badge away).
+      void fetchRoomSummaries(project, ctl.signal)
+        .then((summary) => !ctl.signal.aborted && merge(project, { summary }))
+        .catch(() => {})
+    }, DEBOUNCE_MS)
+    return () => {
+      clearTimeout(t)
+      ctl.abort()
+    }
+  }, [project, summarySignal])
+
+  useEffect(() => {
+    if (project == null) return
+    const ctl = new AbortController()
+    const t = setTimeout(() => {
+      // Each read stands alone: one failing keeps the last good value of its own.
       void Promise.all([
-        fetchRoomSummaries(project, ctl.signal).catch(() => undefined),
         fetchInbox("needs_you", project, ctl.signal).catch(() => undefined),
         listDecisions(project, ctl.signal)
           .then((ds) => ds.filter((d) => d.status === "open").length)
           .catch(() => undefined),
-      ]).then(([summary, page, decisions]) => {
-        const inbox = page?.counts.needs_you
-        const waiting = page?.items.filter((i): i is WaitingPrompt => i.kind === "prompt" && i.can_answer !== false)
+      ]).then(([page, decisions]) => {
         if (ctl.signal.aborted) return
-        setRemote((cur) => {
-          const same = cur?.project === project ? cur : null
-          return {
-            project,
-            summary: summary === undefined ? (same?.summary ?? null) : summary,
-            inbox: inbox === undefined ? (same?.inbox ?? null) : inbox,
-            decisions: decisions === undefined ? (same?.decisions ?? null) : decisions,
-            waiting: waiting === undefined ? (same?.waiting ?? null) : waiting,
-          }
+        merge(project, {
+          inbox: page?.counts.needs_you,
+          decisions,
+          waiting: page?.items.filter((i): i is WaitingPrompt => i.kind === "prompt" && i.can_answer !== false),
         })
       })
     }, DEBOUNCE_MS)
@@ -78,7 +98,7 @@ export function useSidebarData() {
       clearTimeout(t)
       ctl.abort()
     }
-  }, [project, signal])
+  }, [project, needsSignal])
 
   const current = remote?.project === project ? remote : null
   const summary = current?.summary ?? null

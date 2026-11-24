@@ -10,18 +10,34 @@ import { API_BASE_URL, withBearer } from "@/lib/auth-api"
 
 import { AvatarContext, EMPTY_AVATARS as EMPTY, type Avatars } from "./avatar-context"
 
+const cache = new Map<number, Promise<{ user: number; avatar_url: string }[]>>()
+function loadAvatars(project: number) {
+  let p = cache.get(project)
+  if (!p) {
+    p = fetch(`${API_BASE_URL}/api/taskflow/projects/${project}/avatars`, withBearer())
+      .then((r) => (r.ok ? r.json() : { avatars: [] }))
+      .then((b: { avatars?: { user: number; avatar_url: string }[] }) => b.avatars ?? [])
+      .catch(() => {
+        cache.delete(project)
+        return []
+      })
+    cache.set(project, p)
+  }
+  return p
+}
+
 const absoluteMedia = (url: string) => (url.startsWith("/") ? `${API_BASE_URL}${url}` : url)
 
 export function AvatarProvider({ project, members, me, children }: { project: number | null; members: { user: number | null; display_name: string }[]; me: { id: number; username: string } | null; children: ReactNode }) {
   const [rows, setRows] = useState<{ project: number; list: { user: number; avatar_url: string }[] } | null>(null)
   useEffect(() => {
     if (project == null) return
-    const ctl = new AbortController()
-    fetch(`${API_BASE_URL}/api/taskflow/projects/${project}/avatars`, withBearer({ signal: ctl.signal }))
-      .then((r) => (r.ok ? r.json() : { avatars: [] }))
-      .then((b: { avatars?: { user: number; avatar_url: string }[] }) => setRows({ project, list: b.avatars ?? [] }))
-      .catch(() => {})
-    return () => ctl.abort()
+    let alive = true
+    // One request per project per session, shared by every mount.
+    void loadAvatars(project).then((list) => alive && setRows({ project, list }))
+    return () => {
+      alive = false
+    }
   }, [project])
   const value = useMemo<Avatars>(() => {
     if (!rows || rows.project !== project) return EMPTY

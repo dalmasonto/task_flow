@@ -471,6 +471,13 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   }
   // Someone opened from Members or an @mention chip, and "Edit room".
   const [actor, setActor] = useState<Actor | null>(null)
+  // The page stays mounted across rooms now: a person opened in one room's
+  // panel doesn't follow you into the next.
+  const [actorRoom, setActorRoom] = useState(slug)
+  if (actorRoom !== slug) {
+    setActorRoom(slug)
+    setActor(null)
+  }
   const [editRequest, setEditRequest] = useState(0)
   const openPanel = () => (isWide ? setPanelPref(true) : setPanelSheet(true))
   const showActor = useCallback(

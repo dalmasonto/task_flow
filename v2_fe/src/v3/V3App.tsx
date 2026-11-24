@@ -187,8 +187,11 @@ export function V3App() {
     <>
       {/* One toaster for all of v3; its theme follows the app's own dark class. */}
       <Toaster theme={dark ? "dark" : "light"} position="bottom-right" />
-      {/* Keyed by the address, so moving to another page clears an error. */}
-      <PageErrorBoundary key={pathname}>
+      {/* Keyed by the SECTION (/v3/chat), so moving to another page clears an
+          error, but moving between rooms or tasks inside one section doesn't
+          remount the whole page (that refetched the sidebar, avatars, pins…
+          on every room switch). */}
+      <PageErrorBoundary key={pathname.split("/").slice(0, 3).join("/")}>
         <Suspense fallback={<PageLoading />}>
           <Routes>
             <Route path="/v3/home" element={<HomePage />} />

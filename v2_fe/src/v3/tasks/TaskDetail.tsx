@@ -74,6 +74,16 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
   const [editingTitle, setEditingTitle] = useState(false)
   const [editingAll, setEditingAll] = useState(false)
   const [titleDraft, setTitleDraft] = useState("")
+  // The page stays mounted when you move to another task (#perf: no full
+  // remount per id), so per-task UI state resets here when the id changes.
+  const [stateFor, setStateFor] = useState(id)
+  if (stateFor !== id) {
+    setStateFor(id)
+    setConfirmDelete(false)
+    setEditingTitle(false)
+    setEditingAll(false)
+    setTitleDraft("")
+  }
 
   // Open on enter, close on leave, through App's open-task path.
   const openRef = useRef(tv.open)

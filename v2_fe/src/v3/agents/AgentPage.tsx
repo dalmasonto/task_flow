@@ -56,6 +56,16 @@ export function AgentPage() {
   const [draft, setDraft] = useState("")
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // Moving to another agent keeps the page mounted; reset its UI state.
+  const [stateFor, setStateFor] = useState(id)
+  if (stateFor !== id) {
+    setStateFor(id)
+    setRotateOpen(false)
+    setEditing(false)
+    setDraft("")
+    setSaving(false)
+    setConfirmDelete(false)
+  }
 
   const agentId = Number(id)
   const agent = live?.agents.find((a) => a.id === agentId)
