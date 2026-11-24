@@ -10,7 +10,6 @@
 /// comment cards, selection chip and page mentions through `viewProps`.
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react"
 import { useNavigate } from "react-router-dom"
-import { toast } from "sonner"
 
 import { AgentsConversationView } from "@/components/chat/conversation-view"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
@@ -43,7 +42,6 @@ export function RoomConversation({
   canSignalTyping = true,
   onOpenThread,
   onShowActor,
-  onJump,
   viewProps,
 }: {
   /// What useAgentChat returns as `outletContext`, its selectedChat set.
@@ -59,6 +57,7 @@ export function RoomConversation({
   /// Show a person or agent in the caller's panel; without it, their page.
   onShowActor?: (kind: "user" | "agent", id: number) => void
   /// Scroll to a message (the pin bar); without it, within this view.
+  /// Unused since pins open in the side panel; kept so callers still type-check.
   onJump?: (id: number) => boolean
   /// Surface extras for the view (the Design chat: variant, renderBody,
   /// contextChip, pageMentions…).
@@ -84,18 +83,6 @@ export function RoomConversation({
     return role === "owner" ? "Owner" : role === "admin" ? "Admin" : null
   }
 
-  const jumpHere = (id: number) => {
-    const el = box.current?.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
-    if (!el) {
-      toast.info("That message is further back", { description: "Scroll up to load older messages, then try again." })
-      return false
-    }
-    el.scrollIntoView({ block: "center", behavior: "smooth" })
-    el.classList.add("bg-accent")
-    setTimeout(() => el.classList.remove("bg-accent"), 1600)
-    return true
-  }
-  const jump = onJump ?? jumpHere
 
   // Threads: reply counts under each root, refreshed when a reply arrives.
   const rootIds = messages.filter((m) => m.status === "posted" && !m.threadRoot).map((m) => Number(m.id)).filter((n) => Number.isInteger(n) && n > 0)
@@ -159,7 +146,9 @@ export function RoomConversation({
 
   return (
     <div ref={box} className="flex min-h-0 flex-1 flex-col">
-      {extras.pins?.length ? <PinBar key={channelId ?? 0} pins={extras.pins} onJump={jump} /> : null}
+      {/* A pin opens in the side panel (the thread panel, loaded from the
+          server by id), so it works however far back the message is. */}
+      {extras.pins?.length ? <PinBar key={channelId ?? 0} pins={extras.pins} onJump={(id) => openThread(String(id))} /> : null}
       <ActorMentionContext.Provider value={showActor}>
         <AgentsConversationView
           {...context}

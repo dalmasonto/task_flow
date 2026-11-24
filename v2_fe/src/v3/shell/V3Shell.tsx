@@ -402,7 +402,7 @@ function LiveChip({ agents }: { agents: LiveAgent[] }) {
   )
 }
 
-export function V3Shell({ title, actions, flush, children }: { title: ReactNode; actions?: ReactNode; flush?: boolean; children: ReactNode }) {
+export function V3Shell({ title, actions, flush, width, children }: { title: ReactNode; actions?: ReactNode; flush?: boolean; /** Centre the page (heading and body) at this max width, e.g. "max-w-5xl". */ width?: string; children: ReactNode }) {
   const { pathname } = useLocation()
   const { counts } = useWorkspace()
   const side = useSidebarData()
@@ -426,7 +426,8 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
   return (
     <SidebarProvider className="h-svh overflow-hidden" style={{ "--sidebar-width": "16rem" } as CSSProperties}>
       <Sidebar collapsible="icon">
-        <SidebarHeader>
+        {/* Exactly the top bar's height (h-14) with its border, so the two line up. */}
+        <SidebarHeader className="h-14 justify-center border-b border-sidebar-border py-0 group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:py-2">
           <SidebarMenu>
             <SidebarMenuItem className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
               <ProjectSwitcher />
@@ -529,6 +530,7 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
               keeps its state), skipped under prefers-reduced-motion. Opacity
               only: no layout shift. */}
           <div key={pathname.split("/").slice(0, 3).join("/")} className={cn("motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150", flush && "h-full")}>
+            <div className={cn(width && "mx-auto", width)}>
             {!flush ? (
               <div className="mb-5 flex flex-wrap items-center gap-3">
                 <h1 className="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight">{title}</h1>
@@ -536,6 +538,7 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
               </div>
             ) : null}
             {children}
+            </div>
           </div>
         </main>
       </SidebarInset>

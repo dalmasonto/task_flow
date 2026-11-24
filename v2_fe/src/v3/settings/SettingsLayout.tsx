@@ -65,7 +65,7 @@ export function SettingsLayout() {
   const invites = useLoad("settings-invite-count", () => fetchMyInvites())
   const inviteCount = invites.data?.filter((i) => i.status === "pending").length ?? 0
   return (
-    <V3Shell title="Settings">
+    <V3Shell title="Settings" width="max-w-5xl">
       <p className="-mt-3 mb-6 text-sm text-muted-foreground">Project settings apply to everyone in {project}; account settings are yours alone.</p>
       <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <nav aria-label="Settings sections" className="h-fit rounded-xl border border-border bg-card p-3 lg:sticky lg:top-0">
