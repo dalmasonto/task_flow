@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react"
 import type { ReactNode } from "react"
 import { Link } from "react-router-dom"
-import { CheckIcon, ChevronRightIcon, GitBranchIcon, LinkIcon, MoreHorizontalIcon, Trash2Icon } from "lucide-react"
+import { CheckIcon, ChevronRightIcon, GitBranchIcon, LinkIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 
 import type { TaskflowTaskUpdate } from "@/api/client"
@@ -41,6 +41,7 @@ import { useMoveTask } from "../lib/use-move-task"
 import { timeAgo } from "../lib/time"
 import { leaseLabel, leaseLeft } from "../board/board-logic"
 import { useLoad } from "../lib/use-load"
+import { TaskNewForm } from "./TaskNewForm"
 import { useWorkspace } from "../workspace"
 import { DescriptionSection, EvidenceSection, FilesSection, NotesSection, RelationsSection, TimelineSection } from "./TaskSections"
 
@@ -71,6 +72,7 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
   const now = useLivenessNow()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [editingTitle, setEditingTitle] = useState(false)
+  const [editingAll, setEditingAll] = useState(false)
   const [titleDraft, setTitleDraft] = useState("")
 
   // Open on enter, close on leave, through App's open-task path.
@@ -145,9 +147,22 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
     if (next && next !== task.title) await save({ title: next }, "title").catch(() => undefined)
   }
 
+  // Edit: the same form as New task, filled in, saving as a patch.
+  if (editingAll && raw) {
+    return frame(
+      `Edit #${task.id}`,
+      null,
+      <TaskNewForm status={raw.status} task={raw} onCreated={() => setEditingAll(false)} onCancel={() => setEditingAll(false)} />,
+    )
+  }
+
   return frame(
     `#${task.id} ${task.title}`,
     <>
+          <Button variant="outline" size="sm" onClick={() => setEditingAll(true)} disabled={!raw}>
+            <PencilIcon />
+            Edit
+          </Button>
           <Button
             variant="ghost"
             size="icon-sm"
