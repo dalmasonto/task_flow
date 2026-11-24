@@ -1,8 +1,8 @@
-import { AlertCircleIcon } from "lucide-react"
+import { CheckIcon, ChevronDownIcon, MessageCircleQuestionIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { type TaskflowWorkspace } from "@/lib/taskflow-api"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 
 
 /// Child route element for /dashboard/agents/:conversationId. Reads the resolved
@@ -230,186 +230,184 @@ export function AgentPromptCard({
     }
   }
 
-  /// The dismiss row, shared by both card shapes — including the option-less one
-  /// below, where it is the ONLY control: a prompt whose on-screen options could
-  /// not be read is exactly a prompt someone answers in the terminal, and without
-  /// this the card sat there holding the agent's messages with nothing to click.
-  const dismissRow = (
-    <div className="mt-3 border-t border-amber-300/60 pt-2 dark:border-amber-900/40">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={dismissing || pending}
-          onClick={() => void dismiss()}
-        >
-          {dismissing ? "Dismissing…" : "Dismiss"}
-        </Button>
-        <span className="text-xs text-muted-foreground">
-          Already answered in the agent's terminal? Dismissing clears this card only — it types
-          nothing into the terminal, and it re-opens the agent's message queue, which is held
-          while the prompt is pending.
-        </span>
-      </div>
-    </div>
+  // One question at a time: a set of three with descriptions ran past the
+  // screen and buried the conversation. Picking a single-choice option moves
+  // on to the next unanswered question by itself.
+  const [step, setStep] = useState(0)
+  const [collapsed, setCollapsed] = useState(false)
+  const current = Math.min(step, Math.max(0, questions.length - 1))
+  const pick = (qIndex: number, number: number) => {
+    toggle(qIndex, number)
+    if (questions[qIndex]?.kind !== "multi" && qIndex < questions.length - 1) setTimeout(() => setStep(qIndex + 1), 150)
+  }
+
+  /// "Answered in the terminal? Clear this card": types nothing anywhere, only
+  /// clears the card and re-opens the agent's held message queue (#127).
+  const dismissLink = (
+    <button
+      type="button"
+      disabled={dismissing || pending}
+      onClick={() => void dismiss()}
+      title="Use this when the question was already answered in the agent's terminal. It types nothing into the terminal; it clears this card and re-opens the agent's message queue, which is held while a question is pending."
+      className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-50"
+    >
+      {dismissing ? "Clearing…" : "Answered in the terminal? Clear this card"}
+    </button>
   )
 
-  // #48: a prompt with no options is not a broken row — it is a tool-approval
-  // request whose terminal screen could not be parsed with certainty, reported
-  // deliberately without options so nothing can type a digit into a screen we
-  // did not understand. Render it read-only: the agent IS blocked, and silently
-  // showing nothing is what left these invisible in the first place.
-  if (readOnly) {
-    return (
-      <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-900/60 dark:bg-amber-950/30">
-        <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
-          <AlertCircleIcon className="size-4 shrink-0" />
-          <p className="text-sm font-medium">Agent is blocked, waiting on an answer</p>
-        </div>
-        <p className="mt-2 whitespace-pre-wrap break-words text-sm text-foreground">{prompt.question}</p>
-        <p className="mt-2 text-xs text-muted-foreground">Only the project&apos;s owners and admins, or the person who added this agent, can answer it.</p>
-      </div>
-    )
-  }
-
-  if (!questions.length) {
-    return (
-      <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-900/60 dark:bg-amber-950/30">
-        <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
-          <AlertCircleIcon className="size-4 shrink-0" />
-          <p className="text-sm font-medium">Agent is blocked, waiting on you</p>
-        </div>
-        <p className="mt-2 whitespace-pre-wrap break-words text-sm text-foreground">{prompt.question}</p>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Answer this in the agent's terminal — the on-screen options could not be read, so they
-          aren't offered here.
+  const shell = (body: ReactNode, footer: ReactNode) => (
+    <section aria-label="Question from the agent" className="mb-3 overflow-hidden rounded-xl border border-primary/30 bg-card shadow-sm ring-1 ring-primary/10">
+      <header className="flex items-center gap-2 border-b border-border bg-primary/5 px-3 py-2">
+        <span className="relative flex size-5 items-center justify-center" aria-hidden>
+          <span className="absolute inline-flex size-2.5 animate-ping rounded-full bg-primary/40 motion-reduce:animate-none" />
+          <MessageCircleQuestionIcon className="relative size-4 text-primary" />
+        </span>
+        <p className="min-w-0 flex-1 truncate text-sm font-medium">
+          {readOnly ? "The agent is waiting on an answer" : "The agent is waiting on you"}
+          {collapsed && questions[current] ? <span className="font-normal text-muted-foreground">: {questions[current].question}</span> : null}
         </p>
-        {dismissRow}
-        {error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
-      </div>
+        {questions.length > 1 && !collapsed ? (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            Question {current + 1} of {questions.length}
+          </span>
+        ) : null}
+        <Button type="button" size="icon-sm" variant="ghost" aria-label={collapsed ? "Expand the question" : "Minimise the question"} aria-expanded={!collapsed} onClick={() => setCollapsed((c) => !c)}>
+          <ChevronDownIcon className={cn("transition-transform", collapsed && "rotate-180")} />
+        </Button>
+      </header>
+      {collapsed ? null : (
+        <>
+          <div className="max-h-[45vh] overflow-y-auto px-3 py-3">{body}</div>
+          <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border bg-muted/30 px-3 py-2">{footer}</footer>
+        </>
+      )}
+      {error ? <p className="px-3 pb-2 text-xs text-destructive">{error}</p> : null}
+    </section>
+  )
+
+  // #48: a prompt with no options is a tool-approval screen that could not be
+  // read with certainty; it is answered in the terminal, and can be cleared.
+  if (!questions.length) {
+    return shell(
+      <>
+        <p className="text-sm break-words whitespace-pre-wrap">{prompt.question}</p>
+        <p className="mt-2 text-xs text-muted-foreground">Answer this in the agent&apos;s terminal: its on-screen options couldn&apos;t be read, so they aren&apos;t offered here.</p>
+      </>,
+      readOnly ? <span className="text-xs text-muted-foreground">Only the project&apos;s owners and admins, or the person who added this agent, can answer.</span> : dismissLink
     )
   }
 
-  return (
-    <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-900/60 dark:bg-amber-950/30">
-      <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
-        <AlertCircleIcon className="size-4 shrink-0" />
-        <p className="text-sm font-medium">Agent is waiting for your answer</p>
-      </div>
-      {/* Bounded and scrollable: three questions with previews ran past the
-          bottom of the card and the submit button could not be reached at all
-          — the only way to answer was to zoom the whole browser out. */}
-      <div className="mt-1 max-h-[45vh] overflow-y-auto pr-1">
-      {questions.map((q, qIndex) => (
-        <div key={qIndex} className={qIndex === 0 ? "" : "mt-4"}>
-          <p className="mt-2 text-sm text-foreground">
-            {questions.length > 1 ? (
-              <span className="mr-1.5 font-mono text-xs text-muted-foreground">
-                {qIndex + 1}/{questions.length}
-              </span>
-            ) : null}
-            {q.question}
-          </p>
-
-          <div className="mt-3 space-y-1.5">
+  const q = questions[current]!
+  const multi = q.kind === "multi"
+  const body = (
+    <>
+      {questions.length > 1 ? (
+        <div className="mb-3 flex gap-1" role="tablist" aria-label="Questions">
+          {questions.map((_, i) => (
+            <button
+              key={i}
+              type="button"
+              role="tab"
+              aria-selected={i === current}
+              aria-label={`Question ${i + 1}${effective[i]?.length ? ", answered" : ""}`}
+              onClick={() => setStep(i)}
+              className={cn("h-1.5 flex-1 rounded-full transition-colors", i === current ? "bg-primary" : effective[i]?.length ? "bg-primary/40" : "bg-muted")}
+            />
+          ))}
+        </div>
+      ) : null}
+      <p className="text-sm font-medium break-words whitespace-pre-wrap">{q.question}</p>
+      <p className="mt-0.5 text-xs text-muted-foreground">{multi ? "Choose all that apply." : "Choose one."}</p>
+      <div className="mt-3 grid gap-1.5" role={multi ? "group" : "radiogroup"} aria-label={q.question}>
         {q.options.map((option) => {
-          const active = selected[qIndex]?.includes(option.number) ?? false
-          return option.isOther ? (
-            <div
-              key={option.number}
-              className="rounded-md border border-transparent bg-background/60 px-2.5 py-2"
-            >
-              <label className="mb-1 block text-xs text-muted-foreground">{option.label}</label>
-              <textarea
-                value={texts[qIndex] ?? ""}
-                disabled={pending}
-                rows={2}
-                placeholder="Type your own answer…"
-                onChange={(e) => {
-                  setError(null)
-                  setTexts((cur) => cur.map((t, i) => (i === qIndex ? e.target.value : t)))
-                  // Single-select: typing Other deselects any picked option.
-                  if (q.kind !== "multi" && e.target.value.trim()) {
-                    setSelected((cur) => cur.map((set, i) => (i === qIndex ? [] : set)))
-                  }
-                }}
-                className="w-full resize-y rounded border bg-background px-2 py-1 text-sm"
-              />
-            </div>
-          ) : (
+          const active = selected[current]?.includes(option.number) ?? false
+          if (option.isOther) {
+            return (
+              <label key={option.number} className="block rounded-lg border border-dashed border-border px-3 py-2">
+                <span className="mb-1 block text-xs text-muted-foreground">{option.label}</span>
+                <textarea
+                  value={texts[current] ?? ""}
+                  disabled={pending || readOnly}
+                  rows={2}
+                  placeholder="Type your own answer…"
+                  onChange={(e) => {
+                    setError(null)
+                    setTexts((cur) => cur.map((t, i) => (i === current ? e.target.value : t)))
+                    if (!multi && e.target.value.trim()) setSelected((cur) => cur.map((set, i) => (i === current ? [] : set)))
+                  }}
+                  className="w-full resize-y rounded-md border border-input bg-background px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                />
+              </label>
+            )
+          }
+          return (
             <button
               key={option.number}
               type="button"
-              disabled={pending}
-              // Always a toggle now, never an immediate send: with several
-              // questions the agent must not be woken until every one of them
-              // has an answer.
-              onClick={() => toggle(qIndex, option.number)}
+              role={multi ? "checkbox" : "radio"}
+              aria-checked={active}
+              disabled={pending || readOnly}
+              onClick={() => pick(current, option.number)}
               className={cn(
-                "flex w-full items-start gap-2 rounded-md border px-2.5 py-2 text-left text-sm transition disabled:opacity-60",
-                active
-                  ? "border-amber-500 bg-amber-100 dark:bg-amber-900/40"
-                  : "border-transparent bg-background/60 hover:border-amber-300"
+                "group flex w-full items-start gap-3 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors disabled:cursor-default",
+                active ? "border-primary bg-primary/5" : "border-border hover:border-primary/40 hover:bg-muted/40 disabled:hover:border-border disabled:hover:bg-transparent",
               )}
             >
-              <span className="mt-0.5 shrink-0 font-mono text-xs text-muted-foreground">
-                {q.kind === "multi" ? (active ? "[x]" : "[ ]") : `${option.number}.`}
+              <span
+                aria-hidden
+                className={cn(
+                  "mt-0.5 flex size-4 shrink-0 items-center justify-center border transition-colors",
+                  multi ? "rounded" : "rounded-full",
+                  active ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40 bg-background",
+                )}
+              >
+                {active ? multi ? <CheckIcon className="size-3" /> : <span className="size-1.5 rounded-full bg-primary-foreground" /> : null}
               </span>
-              <span className="min-w-0">
+              <span className="min-w-0 flex-1">
                 <span className="block font-medium">{option.label}</span>
-                {option.description ? (
-                  <span className="block text-xs text-muted-foreground">{option.description}</span>
-                ) : null}
-                {/* Shown only for the chosen option: previews are often long
-                    (a mockup, a diff, a config block) and rendering every one
-                    at once buries the question itself. */}
+                {option.description ? <span className="mt-0.5 block text-xs text-muted-foreground">{option.description}</span> : null}
+                {/* Only the chosen option's preview: they are often long. */}
                 {option.preview && active ? (
-                  <span className="mt-2 block overflow-x-auto whitespace-pre rounded border bg-muted/60 p-2 font-mono text-[11px] leading-relaxed text-foreground">
-                    {option.preview}
-                  </span>
+                  <span className="mt-2 block overflow-x-auto rounded-md border bg-muted/60 p-2 font-mono text-[11px] leading-relaxed whitespace-pre text-foreground">{option.preview}</span>
                 ) : null}
               </span>
+              <kbd className="shrink-0 rounded border border-border px-1.5 font-mono text-[11px] text-muted-foreground">{option.number}</kbd>
             </button>
           )
         })}
-          </div>
-        </div>
-      ))}
       </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" disabled={!complete || pending} onClick={() => void submit()}>
-          {pending ? "Sending…" : "Submit answers"}
-        </Button>
-        {/* Cancel is the OTHER option on the terminal's review screen, and that
-            screen only exists for a question SET — a single question submits the
-            moment it is answered, so there is no cancel key to press. Gated on
-            `complete` for the same reason submit is: the agent has to replay
-            every answer to reach the review screen. */}
-        {questions.length > 1 ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={!complete || pending}
-            onClick={() => void submit(true)}
-          >
-            Cancel
-          </Button>
-        ) : null}
-        <span className="text-xs text-muted-foreground">
-          {complete
-            ? "The agent resumes as soon as you send."
-            : questions.length > 1
-              ? "Answer every question, then submit."
-              : "Choose an option, then submit."}
-        </span>
-      </div>
-
-      {dismissRow}
-
-      {error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
-    </div>
+    </>
   )
+
+  const footer = readOnly ? (
+    <span className="text-xs text-muted-foreground">Only the project&apos;s owners and admins, or the person who added this agent, can answer.</span>
+  ) : (
+    <>
+      {questions.length > 1 && current > 0 ? (
+        <Button type="button" size="sm" variant="ghost" onClick={() => setStep(current - 1)}>
+          Back
+        </Button>
+      ) : null}
+      {questions.length > 1 && current < questions.length - 1 ? (
+        <Button type="button" size="sm" variant="outline" disabled={!effective[current]?.length} onClick={() => setStep(current + 1)}>
+          Next
+        </Button>
+      ) : (
+        <Button type="button" size="sm" disabled={!complete || pending} onClick={() => void submit()}>
+          {pending ? "Sending…" : questions.length > 1 ? "Submit answers" : "Send answer"}
+        </Button>
+      )}
+      {/* The terminal's review-screen Cancel exists only for a question set,
+          and is reached by replaying every answer, hence gated on complete. */}
+      {questions.length > 1 && current === questions.length - 1 ? (
+        <Button type="button" size="sm" variant="ghost" disabled={!complete || pending} onClick={() => void submit(true)}>
+          Cancel the set
+        </Button>
+      ) : null}
+      <span className="text-xs text-muted-foreground">{complete ? "The agent resumes as soon as you send." : questions.length > 1 ? "Answer every question, then submit." : "Choose an option, then send."}</span>
+      <span className="ml-auto">{dismissLink}</span>
+    </>
+  )
+
+  return shell(body, footer)
 }
