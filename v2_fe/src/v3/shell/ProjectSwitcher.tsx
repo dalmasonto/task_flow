@@ -54,7 +54,7 @@ export function ProjectSwitcher() {
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<SidebarMenuButton size="lg" className="aria-expanded:bg-sidebar-accent" title="Switch project (Ctrl P)" />}>
+      <PopoverTrigger render={<SidebarMenuButton size="lg" className="min-w-0 flex-1 aria-expanded:bg-sidebar-accent" title="Switch project (Ctrl P)" />}>
         <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground" aria-hidden>
           <CheckCheckIcon className="size-4" />
         </span>

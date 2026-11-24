@@ -1,9 +1,9 @@
 /// The v3 app shell: sidebar, top bar and ⌘K palette, from the design's
 /// `tf-shell`. Built only from shadcn primitives; every number in it is live
 /// workspace data, never a placeholder.
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
-import { BotIcon, InboxIcon, ChevronRightIcon, ChevronsUpDownIcon, CircleDotIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon } from "lucide-react"
+import { BotIcon, GlobeIcon, InboxIcon, PanelLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, CircleDotIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon } from "lucide-react"
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -34,7 +34,10 @@ import {
   SidebarMenuSubItem,
   SidebarProvider,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar"
+import { API_BASE_URL, BUILD_API_BASE_URL } from "@/lib/auth-api"
+import { serverLabel } from "@/lib/server-choice"
 import { initialsFor } from "@/lib/user-display"
 import { cn } from "@/lib/utils"
 
@@ -42,6 +45,7 @@ import { VIEWS } from "../board/board-logic"
 import { ActorAvatar } from "../components/actor-avatar"
 import { DetailSheetHost } from "../components/DetailSheet"
 import { useDetail } from "../lib/use-detail"
+import { DEFAULT_NAME } from "../auth/server-defaults"
 import { V3_LOGIN } from "../routes"
 import { useWorkspace, type V3Workspace } from "../workspace"
 import { CommandPalette } from "./CommandPalette"
@@ -60,6 +64,13 @@ const LABEL = "text-xs font-medium normal-case text-muted-foreground"
 /// own badge style would otherwise win.
 const MENTION = "rounded-full bg-primary px-1.5 text-primary-foreground ring-0 peer-data-active/menu-button:bg-primary peer-data-active/menu-button:text-primary-foreground"
 
+/// tf-shell's rows: 32px, rounded-md, a quiet active state (no ring, medium
+/// weight). The shared primitive is v2's too, so v3 overrides it here.
+const ITEM = "h-8 rounded-md data-active:font-medium data-active:ring-0 [&>svg]:text-muted-foreground data-active:[&>svg]:text-sidebar-primary"
+
+/// tf-shell's count pill: flat, no ring, vertically centred on a 32px row.
+const BADGE = "top-1.5! rounded-full bg-muted px-1.5 font-medium text-foreground ring-0 peer-data-active/menu-button:bg-muted"
+
 type NavCounts = V3Workspace["counts"] & { inbox: number; chat: number; decisions: number }
 
 function NavLink({ item, active, counts, mention }: { item: NavItem; active: boolean; counts: NavCounts; mention: boolean }) {
@@ -68,13 +79,13 @@ function NavLink({ item, active, counts, mention }: { item: NavItem; active: boo
   const at = item.id === "chat" && mention
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton isActive={active} tooltip={item.label} render={<Link to={item.href} />}>
+      <SidebarMenuButton isActive={active} tooltip={item.label} className={ITEM} render={<Link to={item.href} />}>
         <Icon />
         <span>{item.label}</span>
       </SidebarMenuButton>
       {n > 0 ? (
         <SidebarMenuBadge
-          className={cn(item.live && "gap-1 text-muted-foreground", at && MENTION)}
+          className={cn(BADGE, item.live && "gap-1 bg-transparent text-muted-foreground peer-data-active/menu-button:bg-transparent", at && MENTION)}
           aria-label={at ? `${n} unread, you are mentioned` : undefined}
         >
           {item.live ? <span className="size-1.5 rounded-full bg-running" aria-hidden /> : null}
@@ -82,7 +93,8 @@ function NavLink({ item, active, counts, mention }: { item: NavItem; active: boo
           {badgeText(n)}
         </SidebarMenuBadge>
       ) : null}
-      {item.id === "board" ? <BoardViews /> : null}
+      {/* The design opens the board's views only while you are on it. */}
+      {item.id === "board" && active ? <BoardViews /> : null}
     </SidebarMenuItem>
   )
 }
@@ -94,7 +106,7 @@ function BoardViews() {
     <SidebarMenuSub>
       {VIEWS.filter((v) => v.id !== "all").map((v) => (
         <SidebarMenuSubItem key={v.id}>
-          <SidebarMenuSubButton render={<Link to={`/v3/board?view=${v.id}`} />}>
+          <SidebarMenuSubButton className="h-7 text-sidebar-foreground/75" render={<Link to={`/v3/board?view=${v.id}`} />}>
             <span>{v.label}</span>
           </SidebarMenuSubButton>
         </SidebarMenuSubItem>
@@ -172,7 +184,7 @@ function ChatBadge({ row }: { row: SidebarChat }) {
   const at = row.mentions > 0
   return (
     <SidebarMenuBadge
-      className={cn("rounded-full px-1.5", at ? MENTION : "bg-muted text-muted-foreground")}
+      className={cn(BADGE, at ? MENTION : "text-muted-foreground")}
       aria-label={`${row.unread} unread${at ? ", you are mentioned" : ""}`}
     >
       {at ? "@" : null}
@@ -194,7 +206,7 @@ function ChatSection({ title, rows, pathname, action, avatars }: { title: string
       <SidebarMenu>
         {shown.map((r) => (
           <SidebarMenuItem key={r.id}>
-            <SidebarMenuButton isActive={pathname === r.href} render={<Link to={r.href} />} className={cn(r.unread ? "font-medium" : "text-sidebar-foreground/75")}>
+            <SidebarMenuButton isActive={pathname === r.href} render={<Link to={r.href} />} className={cn(ITEM, r.unread ? "font-medium" : "text-sidebar-foreground/75")}>
               {avatars ? <ActorAvatar model={r.agentModel} name={r.title} status={r.agentId != null ? (r.online ? "running" : "offline") : undefined} size="xs" /> : <HashIcon className="text-muted-foreground" />}
               <span>{r.title}</span>
             </SidebarMenuButton>
@@ -266,6 +278,21 @@ function RailAgents({ agents }: { agents: LiveAgent[] }) {
   )
 }
 
+/// Which server you are signed in to, named as the server picker names it.
+const SERVER_NAME = API_BASE_URL === BUILD_API_BASE_URL ? DEFAULT_NAME : serverLabel(API_BASE_URL)
+
+/// tf-shell keeps the collapse toggle in the sidebar's own header, beside the
+/// switcher (the top bar's trigger stays for phones, where it opens the sheet).
+function RailToggle() {
+  const { toggleSidebar, state } = useSidebar()
+  const rail = state === "collapsed"
+  return (
+    <Button variant="ghost" size="icon-sm" className="hidden shrink-0 text-muted-foreground md:inline-flex" onClick={toggleSidebar} aria-pressed={rail} aria-label={rail ? "Expand sidebar" : "Collapse sidebar"} title={`${rail ? "Expand" : "Collapse"} sidebar (Ctrl B)`}>
+      <PanelLeftIcon />
+    </Button>
+  )
+}
+
 function UserMenu() {
   const { currentUser, logout } = useWorkspace()
   const navigate = useNavigate()
@@ -274,12 +301,18 @@ function UserMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="aria-expanded:bg-sidebar-accent" />}>
-        <Avatar className="size-8">
-          <AvatarFallback>{initials}</AvatarFallback>
-        </Avatar>
+        <span className="relative">
+          <Avatar className="size-8">
+            <AvatarFallback>{initials}</AvatarFallback>
+          </Avatar>
+          <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-running ring-2 ring-sidebar" aria-hidden />
+        </span>
         <span className="grid min-w-0 flex-1 text-left leading-tight">
           <span className="truncate text-sm font-medium">{name}</span>
-          <span className="truncate text-xs text-muted-foreground">{currentUser?.email ?? ""}</span>
+          <span className="flex items-center gap-1 truncate text-xs text-muted-foreground" title={currentUser?.email}>
+            <GlobeIcon className="size-3 shrink-0" />
+            <span className="truncate">{SERVER_NAME}</span>
+          </span>
         </span>
         <ChevronsUpDownIcon className="ml-auto size-4 text-muted-foreground" />
       </DropdownMenuTrigger>
@@ -373,12 +406,13 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
   }, [])
 
   return (
-    <SidebarProvider className="h-svh overflow-hidden">
+    <SidebarProvider className="h-svh overflow-hidden" style={{ "--sidebar-width": "16rem" } as CSSProperties}>
       <Sidebar collapsible="icon">
         <SidebarHeader>
           <SidebarMenu>
-            <SidebarMenuItem>
+            <SidebarMenuItem className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
               <ProjectSwitcher />
+              <RailToggle />
             </SidebarMenuItem>
           </SidebarMenu>
           <div className="flex items-center gap-1.5 group-data-[collapsible=icon]:hidden">
@@ -409,9 +443,9 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
             ) : (
               <Collapsible key={`${group.title}-${group.items.some((i) => i.id === active)}`} defaultOpen={group.items.some((i) => i.id === active)} className="group/collapsible">
                 <SidebarGroup>
-                  <SidebarGroupLabel className={LABEL} render={<CollapsibleTrigger />}>
+                  <SidebarGroupLabel className={cn(LABEL, "gap-1")} render={<CollapsibleTrigger />}>
+                    <ChevronRightIcon className="transition-transform group-data-[open]/collapsible:rotate-90" />
                     {group.title}
-                    <ChevronRightIcon className="ml-auto transition-transform group-data-[open]/collapsible:rotate-90" />
                   </SidebarGroupLabel>
                   <CollapsibleContent>
                     <SidebarGroupContent>{menu}</SidebarGroupContent>
@@ -443,7 +477,7 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
       </Sidebar>
       <SidebarInset className="h-svh min-w-0 overflow-hidden">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4">
-          <SidebarTrigger className="-ml-1" />
+          <SidebarTrigger className="-ml-1 md:hidden" />
           <h1 className="truncate text-base font-semibold">{title}</h1>
           <div className="ml-auto flex items-center gap-2">
             {actions}
