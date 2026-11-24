@@ -33,7 +33,8 @@ import { StatusChip } from "../components/status-chip"
 import { timeAgo } from "../lib/time"
 import { V3Shell } from "../shell/V3Shell"
 import { Section } from "../tasks/TaskSections"
-import { mayManageKeys } from "../api-keys/api-keys-logic"
+import { activeKey, mayManageKeys } from "../api-keys/api-keys-logic"
+import { AgentKeyRow } from "../api-keys/ApiKeysPage"
 import { RotateKeyDialog } from "../api-keys/RotateKeyDialog"
 import { myMembership } from "../invites/invites-logic"
 import { useWorkspace } from "../workspace"
@@ -154,6 +155,21 @@ export function AgentPage() {
             }
           >
             <AgentTerminal agentId={agentId} />
+          </Section>
+
+          {/* Agent settings: what its key may do (the same switches as Agents & keys). */}
+          <Section title="Settings: capabilities">
+            <ul className="-mx-4 -my-3">
+              <AgentKeyRow
+                agent={agent}
+                keyRow={activeKey(agent.id, live?.agentCredentials ?? [])}
+                canManage={["owner", "admin"].includes(myMembership(live?.members ?? [], currentUser?.id)?.role ?? "")}
+                canKeys={mayManageKeys(agent, myMembership(live?.members ?? [], currentUser?.id), !!currentUser?.is_superuser)}
+                open
+                embedded
+                onToggle={() => {}}
+              />
+            </ul>
           </Section>
 
           <Section

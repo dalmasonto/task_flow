@@ -56,7 +56,8 @@ export function RoomConversation({
   /// Open a thread in the caller's own panel; without it, a sheet here.
   onOpenThread?: (root: string) => void
   /// Show a person or agent in the caller's panel; without it, their page.
-  onShowActor?: (kind: "user" | "agent", id: number) => void
+  /// `"none"` makes mentions inert (Design, Database: leaving is harm).
+  onShowActor?: ((kind: "user" | "agent", id: number) => void) | "none"
   /// Scroll to a message (the pin bar); without it, within this view.
   /// Unused since pins open in the side panel; kept so callers still type-check.
   onJump?: (id: number) => boolean
@@ -156,7 +157,7 @@ export function RoomConversation({
     [live?.agents, live?.members],
   )
   // @mentions open the person: in the caller's panel, or on their page.
-  const showActor = onShowActor ?? ((kind: "user" | "agent", id: number) => navigate(kind === "agent" ? `/v3/agents/${id}` : `/v3/chat?user=${id}`))
+  const showActor = onShowActor === "none" ? null : (onShowActor ?? ((kind: "user" | "agent", id: number) => navigate(kind === "agent" ? `/v3/agents/${id}` : `/v3/chat?user=${id}`)))
 
   return (
     <div ref={box} className="flex min-h-0 flex-1 flex-col">

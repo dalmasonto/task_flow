@@ -445,6 +445,8 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
     setParams(next, { replace: false })
   }
   const closeThread = () => {
+    // Closing a thread closes the side column; it doesn't fall back to Room details.
+    if (isWide) setPanelPref(false)
     const next = new URLSearchParams(params)
     next.delete("thread")
     setParams(next, { replace: true })
@@ -585,7 +587,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
           setPanelSheet(false)
           return jumpTo(id)
         }}
-        onClose={isWide ? undefined : () => setPanelSheet(false)}
+        onClose={isWide ? () => setPanelPref(false) : () => setPanelSheet(false)}
         actor={actor}
         onActor={setActor}
         onMessage={messageActor}

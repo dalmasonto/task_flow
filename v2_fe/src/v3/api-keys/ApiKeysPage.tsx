@@ -52,7 +52,7 @@ import { useWorkspace } from "../workspace"
 import { activeKey, applyRevoke, applyScopes, CAPABILITY_TEXT, capabilitySummary, checkedFrom, mayManageKeys, sameChecks, sortAgents } from "./api-keys-logic"
 import { RotateKeyDialog } from "./RotateKeyDialog"
 
-function AgentKeyRow({ agent, keyRow, canManage, canKeys, open, onToggle }: { agent: TaskflowAgent; keyRow: TaskflowAgentCredential | undefined; canManage: boolean; canKeys: boolean; open: boolean; onToggle: () => void }) {
+export function AgentKeyRow({ agent, keyRow, canManage, canKeys, open, onToggle, embedded = false }: { agent: TaskflowAgent; keyRow: TaskflowAgentCredential | undefined; canManage: boolean; canKeys: boolean; open: boolean; onToggle: () => void; /** On the agent's own page: always open, no toggle. */ embedded?: boolean }) {
   const [rotateOpen, setRotateOpen] = useState(false)
   const [revokeOpen, setRevokeOpen] = useState(false)
   const { applyLiveUpdate } = useWorkspace()
@@ -103,7 +103,7 @@ function AgentKeyRow({ agent, keyRow, canManage, canKeys, open, onToggle }: { ag
             )}
           </p>
         </div>
-        {keyRow ? (
+        {keyRow && embedded ? null : keyRow ? (
           <Button size="sm" variant="outline" onClick={onToggle} aria-expanded={open}>
             {open ? "Close" : canManage || canKeys ? "Manage" : "View"}
           </Button>

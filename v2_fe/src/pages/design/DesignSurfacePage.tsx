@@ -1907,6 +1907,7 @@ function DesignChatRail({
     <RoomConversation
       context={{ ...outletContext, selectedChat: designChat }}
       channelId={roomId}
+      onShowActor="none"
       viewProps={{
         variant: "design",
         showDesignBadge: false,
