@@ -362,7 +362,7 @@ async fn an_agent_reply_links_its_parent_in_the_same_room_only() {
     let minted = mint(&app, user, project, "Builder", "main").await;
     let key = minted["key"].as_str().unwrap().to_string();
     let room = seed_channel_of_kind(project, TaskflowChannelKind::Project).await;
-    let other = seed_channel_of_kind(project, TaskflowChannelKind::Incident).await;
+    let other = seed_channel_of_kind(project, TaskflowChannelKind::Project).await;
 
     let parent = app
         .post_as_agent(&key, "/api/taskflow/agents/agent/messages", json!({ "channel": room, "body_markdown": "q" }))

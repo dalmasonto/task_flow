@@ -2489,7 +2489,7 @@ pub async fn mark_channel_read_as_agent(
 
     if !is_roster_member {
         // No roster row. DMs stay private to their explicit roster.
-        if channel.kind.is_private() {
+        if channel.kind.agent_needs_roster() {
             return Err(StatusCode::FORBIDDEN);
         }
         // Shared project room: the agent may read only its own project's rooms.
@@ -4771,7 +4771,7 @@ pub(crate) async fn agent_can_see_channel(
     if agent_on_channel_roster(channel.id, agent_id).await? {
         return Ok(true);
     }
-    Ok(!channel.kind.is_private() && channel.project.id() == project_id)
+    Ok(!channel.kind.agent_needs_roster() && channel.project.id() == project_id)
 }
 
 /// `GET /api/taskflow/agents/whoami` (agent-authed) — the identity behind the
@@ -4987,7 +4987,7 @@ pub async fn list_channels_as_agent(
         .into_iter()
         // A shared room is visible to any in-project agent; a DM only if rostered.
         .filter(|c| {
-            !c.kind.is_private() || roster_channel_ids.contains(&c.id)
+            !c.kind.agent_needs_roster() || roster_channel_ids.contains(&c.id)
         })
         .map(|c| {
             json!({

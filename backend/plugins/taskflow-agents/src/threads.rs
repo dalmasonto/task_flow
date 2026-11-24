@@ -117,7 +117,7 @@ async fn can_see(channel: &TaskflowAgentChannel, t: &MessageTarget) -> Result<bo
             if roster {
                 return Ok(true);
             }
-            if channel.kind.is_private() {
+            if channel.kind.agent_needs_roster() {
                 return Ok(false);
             }
             Ok(TaskflowAgent::objects()

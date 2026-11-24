@@ -59,7 +59,7 @@ pub async fn postable_channel(
         .is_some();
 
     if !is_roster_member {
-        if channel.kind.is_private() {
+        if channel.kind.agent_needs_roster() {
             return Err(PostError::NotAllowed);
         }
         if channel.project.id() != agent.project_id {
