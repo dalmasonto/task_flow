@@ -216,14 +216,15 @@ export function RoomPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar">
-      {onClose ? (
-        <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2">
-          <span className="text-sm font-semibold">Room details</span>
+      {/* Same 56px header as the list and the conversation. */}
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-4">
+        <h2 className="text-sm font-semibold">Room details</h2>
+        {onClose ? (
           <Button variant="ghost" size="icon-sm" aria-label="Close room details" onClick={onClose}>
             <XIcon />
           </Button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <About key={`${channel.id}:${channel.title}:${channel.topic ?? ""}:${editRequest}`} channel={channel} powers={powers} onSaved={saved} startEditing={editRequest > 0} />
 

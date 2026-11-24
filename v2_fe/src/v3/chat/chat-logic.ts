@@ -17,6 +17,8 @@ export type ChatRow = {
   online: boolean
   /// Rooms: a few members to draw as the room's avatar (agents first).
   faces?: { name: string; agent: boolean }[]
+  /// Rooms: how many members it has (for the avatar group's "+N").
+  memberCount?: number
 }
 
 /// One list row. The preview is the last message as "Who: text", flattened
@@ -40,6 +42,7 @@ export function chatRow(chat: AgentChatContext): ChatRow {
     unread: chat.unread,
     mentions: 0,
     channelId: chat.liveChannelId ?? null,
+    memberCount: chat.members.length,
     faces: [...chat.members].sort((a, b) => Number(b.type === "agent") - Number(a.type === "agent")).slice(0, 3).map((m) => ({ name: m.name, agent: m.type === "agent" })),
     kind,
     agentName: chat.liveAgentId ? chat.title : null,

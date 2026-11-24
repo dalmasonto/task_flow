@@ -122,7 +122,7 @@ export function RoomHeader({
   const faces = members ? [...members.people.map((p) => ({ key: `u${p.user}`, name: p.name, model: null })), ...members.agents.map((a) => ({ key: `a${a.id}`, name: a.name, model: guessModel(a.runtime) ?? guessModel(a.name) }))] : []
   return (
     <>
-      <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border px-4 py-2">
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
         <div className="min-w-0 flex-1">
           {/* The shell header carries the name on wide screens (chat.html). */}
           <h2 className="truncate text-sm font-semibold lg:sr-only">

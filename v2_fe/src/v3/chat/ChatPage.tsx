@@ -24,6 +24,7 @@ import type { Project } from "@/lib/workspace-view"
 import { cn } from "@/lib/utils"
 
 import { ActorAvatar } from "../components/actor-avatar"
+import { AvatarGroup, AvatarGroupCount } from "@/components/ui/avatar"
 import { guessModel } from "../components/actor-models"
 import { timeAgo } from "../lib/time"
 import { V3Shell } from "../shell/V3Shell"
@@ -91,22 +92,30 @@ function ThreadRow({ t, room, now, onOpen }: { t: FollowedThread; room: string |
 /// chat.html's conversation avatars: an agent DM shows the agent's model,
 /// a person their initials, and a room its kind's icon with up to three of
 /// its members (agents first) along the bottom edge.
-function RowIcon({ row, agentRuntime, runtimeOf }: { row: ChatRow; agentRuntime?: string | null; runtimeOf: (title: string) => string | null }) {
+function RowIcon({ row, agentRuntime }: { row: ChatRow; agentRuntime?: string | null }) {
   if (row.kind === "agent") return <ActorAvatar model={guessModel(agentRuntime) ?? guessModel(row.title)} name={row.title} status={row.online ? "running" : "offline"} size="md" />
   if (row.kind === "person") return <ActorAvatar name={row.title} size="md" />
   const Icon = row.kind === "group" ? UsersIcon : /design/i.test(row.title) ? PaletteIcon : HashIcon
-  const faces = row.faces ?? []
   return (
     <span className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden>
-      <Icon className={cn("size-4", faces.length && "-translate-y-1")} />
-      {faces.length ? (
-        <span className="absolute -bottom-1 left-1/2 flex -translate-x-1/2 -space-x-1">
-          {faces.map((f) => (
-            <ActorAvatar key={f.name} name={f.name} model={f.agent ? (guessModel(runtimeOf(f.name)) ?? guessModel(f.name)) : null} size="xs" className="ring-1 ring-background" />
-          ))}
-        </span>
-      ) : null}
+      <Icon className="size-4" />
     </span>
+  )
+}
+
+/// Who is in a room: shadcn's AvatarGroup, up to three faces (agents first)
+/// and a "+N" for the rest.
+function RoomMembers({ row, runtimeOf }: { row: ChatRow; runtimeOf: (title: string) => string | null }) {
+  const faces = row.faces ?? []
+  if (!faces.length) return null
+  const rest = (row.memberCount ?? faces.length) - faces.length
+  return (
+    <AvatarGroup className="shrink-0 -space-x-1.5" aria-label={`${row.memberCount ?? faces.length} members`} title={faces.map((f) => f.name).join(", ") + (rest > 0 ? ` and ${rest} more` : "")}>
+      {faces.map((f) => (
+        <ActorAvatar key={f.name} name={f.name} model={f.agent ? (guessModel(runtimeOf(f.name)) ?? guessModel(f.name)) : null} size="xs" className="ring-2 ring-background" />
+      ))}
+      {rest > 0 ? <AvatarGroupCount className="size-5 text-[10px]">+{rest}</AvatarGroupCount> : null}
+    </AvatarGroup>
   )
 }
 
@@ -176,7 +185,7 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
           activeId === r.id ? "bg-accent text-accent-foreground shadow-[inset_2px_0_0_var(--ring)]" : "hover:bg-muted/60",
         )}
       >
-        <RowIcon row={r} agentRuntime={runtimeOf(r.title)} runtimeOf={runtimeOf} />
+        <RowIcon row={r} agentRuntime={runtimeOf(r.title)} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
             <span className={cn("min-w-0 flex-1 truncate text-sm", r.unread ? "font-semibold" : "font-medium")}>{r.title}</span>
@@ -192,6 +201,7 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
             ) : (
               <span className={cn("min-w-0 flex-1 truncate text-xs", r.unread ? "text-foreground" : "text-muted-foreground")}>{r.preview}</span>
             )}
+            {r.kind === "room" || r.kind === "group" ? <RoomMembers row={r} runtimeOf={runtimeOf} /> : null}
             {badge ? (
               <span className={cn("shrink-0 rounded-full px-1.5 text-xs font-semibold tabular-nums", badge.mention ? "bg-primary text-primary-foreground" : "bg-muted text-foreground")} aria-label={badge.label}>
                 {badge.text}
@@ -206,8 +216,10 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="relative shrink-0 space-y-2 p-3">
-        <div className="flex items-center gap-2">
+      {/* Fixed: a 56px search row (same height as every chat header) and the
+          filter row under it; only the list below scrolls. */}
+      <div className="relative shrink-0 border-b border-border">
+        <div className="flex h-14 items-center gap-2 border-b border-border px-3">
           <div className="relative min-w-0 flex-1">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a room or person" aria-label="Find a room or person" className="h-8 pl-8" />
@@ -216,8 +228,8 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
             <PencilIcon />
           </Button>
         </div>
-        {newOpen ? <NewConversationPanel key={newMode} initialMode={newMode} candidates={candidates} onCreate={onCreate} onClose={() => setNewOpen(false)} /> : null}
-        <div role="tablist" aria-label="Filter conversations" className="flex flex-wrap gap-0.5">
+        {newOpen ? <div className="border-b border-border p-3"><NewConversationPanel key={newMode} initialMode={newMode} candidates={candidates} onCreate={onCreate} onClose={() => setNewOpen(false)} /></div> : null}
+        <div role="tablist" aria-label="Filter conversations" className="flex h-11 items-center gap-0.5 overflow-x-auto px-3 [scrollbar-width:none]">
           {filters.map((f) => (
             <button
               key={f.id}
@@ -225,7 +237,7 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
               role="tab"
               aria-selected={active === f.id}
               onClick={() => setFilter(f.id)}
-              className={cn("inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs", active === f.id ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")}
+              className={cn("inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-xs", active === f.id ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")}
             >
               {f.label}
               {f.id === "unread" && unread ? <span className="tabular-nums">{unread}</span> : null}

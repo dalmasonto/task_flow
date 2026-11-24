@@ -23,11 +23,11 @@ export function ActorDetails({ actor, onBack, onMessage }: { actor: Actor; onBac
   const now = useLivenessNow()
 
   const back = (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-2">
-      <Button variant="ghost" size="sm" onClick={onBack}>
+    <div className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2">
+      <Button variant="ghost" size="icon-sm" onClick={onBack} aria-label="Back to room details" title="Back to room details">
         <ArrowLeftIcon />
-        Room details
       </Button>
+      <h2 className="truncate text-sm font-semibold">{actor.kind === "agent" ? "Agent" : "Person"} details</h2>
     </div>
   )
 

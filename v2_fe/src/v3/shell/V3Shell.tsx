@@ -524,13 +524,13 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
             {actions}
           </div>
         ) : null}
-        <main ref={mainRef} className={cn("min-h-0 flex-1 overflow-y-auto", !flush && "p-4 lg:p-6")}>
+        <main ref={mainRef} className={cn("min-h-0 flex-1", flush ? "overflow-hidden" : "overflow-y-auto p-4 lg:p-6")}>
  {/* #1093: a short fade when you move between SECTIONS (keyed on
               /v3/<section>, so switching a chat or a task inside one section
               keeps its state), skipped under prefers-reduced-motion. Opacity
               only: no layout shift. */}
           <div key={pathname.split("/").slice(0, 3).join("/")} className={cn("motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150", flush && "h-full")}>
-            <div className={cn(width && "mx-auto", width)}>
+            <div className={cn(width && "mx-auto", width, flush && "h-full")}>
             {!flush ? (
               <div className="mb-5 flex flex-wrap items-center gap-3">
                 <h1 className="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight">{title}</h1>
