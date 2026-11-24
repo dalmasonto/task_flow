@@ -13,6 +13,8 @@ import {
   ColumnsIcon,
   KanbanSquareIcon,
   MessageSquarePlusIcon,
+  EyeIcon,
+  EyeOffIcon,
   DownloadIcon,
   HandIcon,
   LayoutGridIcon,
@@ -161,6 +163,8 @@ function readFrameMode(): CanvasFrameMode {
     return "device"
   }
 }
+
+const NO_COMMENTS: DesignComment[] = []
 
 export function DesignSurfacePage({
   projectId,
@@ -632,6 +636,7 @@ export function DesignSurfacePage({
   const screenClass = isWideScreen() ? "wide" : "narrow"
   const [chatOpen, setChatOpen] = usePanelOpen(`design.chat.${screenClass}`, currentUser?.id ?? null, screenClass === "wide")
   const [panelOpen, setPanelOpen] = usePanelOpen(`design.panel.${screenClass}`, currentUser?.id ?? null, screenClass === "wide")
+  const [showPins, setShowPins] = usePanelOpen("design.commentPins", currentUser?.id ?? null, true)
   // #1083: both side panels resizable (same default width, remembered per
   // user with the canvas settings in taskflow_design_ui).
   const { rowRef: panelRow, leftWidth: chatWidth, rightWidth: sideWidth, leftHandle: chatHandle, rightHandle: sideHandle } = useSidePanels(
@@ -762,13 +767,17 @@ export function DesignSurfacePage({
   // hydration having finished, so neither a stale manifest nor the async
   // stored-state restore can be read as a deletion.
   useEffect(() => {
-    if (!manifest || manifest.project !== projectId || !hydratedRef.current) return
+    if (!manifest || manifest.project !== projectId || !hydratedRef.current || seededProjectRef.current !== projectId) return
     setOpenRoutes((current) => dropMissingRoutes(current, manifest.routes.map((r) => r.path)))
   }, [manifest, projectId])
 
   // --- persist the viewport (debounced: panning fires on every pointermove) --
   useEffect(() => {
-    if (!projectId || !currentUser || !hydratedRef.current) return
+    // Only once THIS project's stored state is restored: on a project switch
+    // the previous project's open pages are still in state for a render or
+    // two, and writing them under the new project's id overwrote its saved
+    // selection (the "pages not kept per project" bug).
+    if (!projectId || !currentUser || !hydratedRef.current || seededProjectRef.current !== projectId) return
     const timer = window.setTimeout(() => {
       void writeUIState({
         userId: currentUser.id,
@@ -1108,7 +1117,7 @@ export function DesignSurfacePage({
   const pins = useMemo(
     () => (
       <CommentPins
-        comments={comments}
+        comments={showPins ? comments : NO_COMMENTS}
         boards={artboards}
         selectedPinId={null}
         onSelectPin={(comment) => {
@@ -1126,7 +1135,7 @@ export function DesignSurfacePage({
         }}
       />
     ),
-    [comments, artboards, transform],
+    [comments, artboards, transform, showPins],
   )
 
   // The display name for a page, resolved ONCE for both places this file draws
@@ -1352,6 +1361,18 @@ export function DesignSurfacePage({
           >
             <MessageSquarePlusIcon className="size-4" />
             Comment
+          </Button>
+          {/* Show or hide the numbered comment markers on the boards
+              (remembered per user in IndexedDB). */}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-pressed={!showPins}
+            title={showPins ? "Hide comment markers" : "Show comment markers"}
+            aria-label={showPins ? "Hide comment markers" : "Show comment markers"}
+            onClick={() => setShowPins((v) => !v)}
+          >
+            {showPins ? <EyeIcon className="size-4" /> : <EyeOffIcon className="size-4" />}
           </Button>
         </div>
         {batch.length ? (
