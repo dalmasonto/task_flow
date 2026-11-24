@@ -143,14 +143,22 @@ const openMirrorKey = (userId: number | null, key: string) => `taskflow.panelOpe
 /// Whether a panel is open, remembered per user in IndexedDB (`panelPrefs`)
 /// with a localStorage mirror so the first paint is already right.
 export function usePanelOpen(key: string, userId: number | null, fallback: boolean) {
-  const [open, setOpenState] = useState<boolean>(() => {
+  const mirrored = () => {
     try {
       const v = localStorage.getItem(openMirrorKey(userId, key))
       return v === "1" ? true : v === "0" ? false : fallback
     } catch {
       return fallback
     }
-  })
+  }
+  const [open, setOpenState] = useState<boolean>(mirrored)
+  // A new key (e.g. another project's switch) starts from ITS stored value,
+  // not the previous key's.
+  const [seenKey, setSeenKey] = useState(`${userId}|${key}`)
+  if (seenKey !== `${userId}|${key}`) {
+    setSeenKey(`${userId}|${key}`)
+    setOpenState(mirrored())
+  }
   useEffect(() => {
     if (userId == null) return
     let cancelled = false

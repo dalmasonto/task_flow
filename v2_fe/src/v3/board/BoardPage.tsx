@@ -13,6 +13,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { ColumnId, Priority, Task } from "@/lib/workspace-view"
+import { usePanelOpen } from "@/components/panels/panel-width"
 import { cn } from "@/lib/utils"
 
 import { TaskStatusChip } from "../components/status-chip"
@@ -289,14 +290,16 @@ function BoardSkeleton() {
 
 export function BoardPage() {
   const navigate = useNavigate()
-  const { activeProject, isSyncing, board } = useWorkspace()
+  const { activeProject, isSyncing, board, currentUser } = useWorkspace()
   const [filter, setFilter] = useBoardFilter()
   const { shown, card, repos, all, rawById } = useBoardData(filter)
   const [dragged, setDragged] = useState<string | null>(null)
   const [target, setTarget] = useState<{ column: string; taskId: string | null; position: "before" | "after" } | null>(null)
   const cols = useBoardColumns()
   const move = useMoveTask()
-  const [showHidden, setShowHidden] = useState(false)
+  // Remembered in this browser, per person and project (hidden columns are
+  // a project's own), like the other panel switches.
+  const [showHidden, setShowHidden] = usePanelOpen(`board.showHidden.${activeProject?.id ?? "none"}`, currentUser?.id ?? null, false)
   const rawOf = (id: string) => rawById.get(id)
   const keyOfTask = (t: Task) => columnKeyOf(cols.columns, statusOf(t), rawOf(t.id)?.status_column)
   const visibleCols = cols.columns.filter((col) => showHidden || !col.hidden)
@@ -468,7 +471,7 @@ export function BoardPage() {
                   className="text-muted-foreground"
                   aria-pressed={showHidden}
                   title={`Hidden columns: ${cols.columns.filter((c) => c.hidden).map((c) => c.label).join(", ")}`}
-                  onClick={() => setShowHidden((v) => !v)}
+                  onClick={() => setShowHidden(!showHidden)}
                 >
                   {showHidden ? <EyeOffIcon /> : <EyeIcon />}
                   {showHidden ? "Hide hidden" : `Show hidden (${cols.columns.filter((c) => c.hidden).length})`}
