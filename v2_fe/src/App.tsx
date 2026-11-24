@@ -36,13 +36,14 @@ import { readDefaultProjectId, writeDefaultProjectId } from "@/lib/site-config"
 import { type BoardColumnId } from "@/lib/board-columns"
 import { Input } from "@/components/ui/input"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import { clearLocalCache, loadProjects, loadWorkspace, saveProjects, saveWorkspace, withCached } from "@/lib/local-cache"
 import { fetchCurrentUser, hasStoredAuthSession, getStoredUser, logoutUser, type AuthUser } from "@/lib/auth-api"
 import type { TaskflowAgentMessage, TaskflowMessageAttachment, TaskflowProjectUpdate, TaskflowTaskCreate, TaskflowTaskStatus, TaskflowTaskUpdate } from "@/api/client"
 import { emitDesignRealtimeEvent } from "@/lib/design-realtime"
 import { publishThreadEvent } from "@/lib/thread-bus"
 import { publishTyping } from "@/lib/typing"
 import { BATCH_LIVE, batchGroups, batchKindOf, publishBatchEvent } from "@/lib/batch-live"
-import { archiveTaskflowProject, deleteProject, createTaskflowChannel, createTaskflowProjectInvite, createTaskflowTaskActivity, createTaskflowTask, createTaskflowProject, fetchMyInvites, fetchTaskflowProjectSummary, fetchTaskflowWorkspace, fetchBoardColumn, fetchWorkspaceBoard, fetchWorkspacePresence, fetchWorkspaceChat, fetchWorkspaceChannels, fetchTaskTitles, fetchWorkspaceTerminalFrames, fetchWorkspaceSettings, fetchWorkspaceReviews, fetchWorkspaceTaskDetail, fetchWorkspaceActivity, fetchActivityActions, openTaskflowRealtimeStream, taskflowRealtimeGroups, isScopeDenial, realtimeEventHasInlineRow, reviewTask as submitTaskReview, revokeTaskflowProjectInvite, taskflowApi, taskflowTables, updateTaskflowProject, updateTaskflowTask, uploadTaskAttachment, umbralErrorMessage, type RealtimeStatus, type TaskflowRealtimeEvent, type TaskflowTaskTitle, type TaskflowWorkspace, type WorkspaceTaskDetailSlice, type PersonActivityAction } from "@/lib/taskflow-api"
+import { emptyWorkspaceFor, archiveTaskflowProject, deleteProject, createTaskflowChannel, createTaskflowProjectInvite, createTaskflowTaskActivity, createTaskflowTask, createTaskflowProject, fetchMyInvites, fetchTaskflowProjectSummary, fetchTaskflowWorkspace, fetchBoardColumn, fetchWorkspaceBoard, fetchWorkspacePresence, fetchWorkspaceChat, fetchWorkspaceChannels, fetchTaskTitles, fetchWorkspaceTerminalFrames, fetchWorkspaceSettings, fetchWorkspaceReviews, fetchWorkspaceTaskDetail, fetchWorkspaceActivity, fetchActivityActions, openTaskflowRealtimeStream, taskflowRealtimeGroups, isScopeDenial, realtimeEventHasInlineRow, reviewTask as submitTaskReview, revokeTaskflowProjectInvite, taskflowApi, taskflowTables, updateTaskflowProject, updateTaskflowTask, uploadTaskAttachment, umbralErrorMessage, type RealtimeStatus, type TaskflowRealtimeEvent, type TaskflowTaskTitle, type TaskflowWorkspace, type WorkspaceTaskDetailSlice, type PersonActivityAction } from "@/lib/taskflow-api"
 import { reconcile, removeMessage } from "@/lib/message-store"
 import { cn } from "@/lib/utils"
 import { formatEstimateMinutes, parseEstimateMinutes } from "@/lib/tasks"
@@ -594,6 +595,25 @@ function App() {
       // setState.
       rememberPersistedProjectId(persisted)
 
+      // Local-first (lib/local-cache): paint the last copy this browser has of
+      // the projects and this project's workspace right away, so a reload (or
+      // a slow or missing connection) shows real data, then refresh below.
+      if (userId != null && !liveWorkspaceRef.current) {
+        const cachedProjects = await loadProjects(userId)
+        if (cachedProjects && loadSeqRef.current.isCurrent(seq)) {
+          const pid = preferredProjectId ?? persisted ?? cachedProjects.activeProjectId
+          const want = liveId(pid ?? cachedProjects.projects[0]?.id ?? null)
+          const cachedWs = want != null ? await loadWorkspace(userId, want) : null
+          if (loadSeqRef.current.isCurrent(seq) && !liveWorkspaceRef.current) {
+            setWorkspaceProjects((cur) => (cur.length ? cur : cachedProjects.projects))
+            if (cachedWs?.project) {
+              setActiveProjectId((cur) => cur ?? String(cachedWs.project!.id))
+              setLiveWorkspace(withCached(emptyWorkspaceFor(cachedWs.project as TaskflowWorkspace["project"]), cachedWs))
+            }
+          }
+        }
+      }
+
       try {
         const summary = await fetchTaskflowProjectSummary()
 
@@ -657,7 +677,10 @@ function App() {
           // epoch, which refetches every slice).
           if (!loadSeqRef.current.isCurrent(seq)) return
 
-          setLiveWorkspace(workspace)
+          const cached = userId != null ? await loadWorkspace(userId, workspace.project.id) : null
+          if (!loadSeqRef.current.isCurrent(seq)) return
+          setLiveWorkspace(withCached(workspace, cached))
+          if (userId != null) void saveProjects(userId, nextProjects, nextActiveProjectId)
           // #56: a fresh CORE workspace carries empty board/chat/activity arrays,
           // so it silently discards any slice already merged in. Bumping the epoch
           // makes the slice loader treat this like a new project and refetch —
@@ -671,7 +694,9 @@ function App() {
           // A superseded load's failure is not the user's news: the load that
           // replaced it reports its own outcome.
           if (!loadSeqRef.current.isCurrent(seq)) return
-          setLiveWorkspace(null)
+          // Keep what's on screen (the local copy, lib/local-cache) rather
+          // than blanking it: the error says the refresh failed.
+          setLiveWorkspace((cur) => cur)
           setLiveSyncError(
             error instanceof Error
               ? `Live project summary loaded, but project detail failed: ${error.message}`
@@ -680,7 +705,7 @@ function App() {
         }
       } catch (error) {
         if (!loadSeqRef.current.isCurrent(seq)) return
-        setLiveWorkspace(null)
+        // Offline or the server is down: keep the local copy on screen.
         setLiveSyncError(umbralErrorMessage(error, "Could not load the live TaskFlow API."))
       } finally {
         // Only the newest load releases the spinner: a superseded one finishing
@@ -690,6 +715,15 @@ function App() {
     },
     [activeProjectId, rememberPersistedProjectId]
   )
+
+  // Write-through to the local cache: whatever the workspace becomes (a load,
+  // a slice, a realtime row), the browser's copy follows a moment later.
+  useEffect(() => {
+    const uid = currentUserIdRef.current
+    if (!liveWorkspace || uid == null) return
+    const t = window.setTimeout(() => void saveWorkspace(uid, liveWorkspace), 1500)
+    return () => window.clearTimeout(t)
+  }, [liveWorkspace])
 
   const applyWorkspaceUpdate = useCallback(
     (projectId: number, updater: (workspace: TaskflowWorkspace) => TaskflowWorkspace) => {
@@ -2295,6 +2329,8 @@ function App() {
   }
 
   async function handleLogout(to = "/login") {
+    // This account's local copy goes with the session.
+    if (currentUser) await clearLocalCache(currentUser.id)
     await logoutUser()
     setCurrentUser(null)
     setAuthGateStatus("anonymous")

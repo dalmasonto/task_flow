@@ -1,0 +1,145 @@
+/// The local-first cache (docs/superpowers/plans/2026-11-25-local-first-cache.md):
+/// the workspace the server last gave this browser, in IndexedDB via Dexie, so
+/// a reload paints at once (and works offline) and the network only refreshes.
+///
+/// One database per SERVER + USER (`taskflow_cache:<host>:<user>`): another
+/// account or another server never reads these rows, and signing out deletes
+/// them (`clearLocalCache`).
+///
+/// Stage 2 stores a per-project snapshot of the workspace's people, agents,
+/// rooms, rosters, read cursors, prompts and the newest messages per room
+/// (capped), plus the project list. Heavy or presence-only slices (terminal
+/// frames, sessions, activity, credentials) are never stored: they are either
+/// big, short-lived or secret-adjacent.
+import Dexie, { type Table } from "dexie"
+
+import { API_BASE_URL } from "@/lib/auth-api"
+import type { TaskflowWorkspace } from "@/lib/taskflow-api"
+import type { Project } from "@/lib/workspace-view"
+
+/// Newest messages kept per room.
+export const MESSAGES_PER_ROOM = 300
+
+type WorkspaceRow = { project: number; savedAt: number; workspace: Partial<TaskflowWorkspace> }
+type MetaRow = { key: string; value: unknown }
+
+class CacheDb extends Dexie {
+  workspaces!: Table<WorkspaceRow, number>
+  meta!: Table<MetaRow, string>
+  constructor(name: string) {
+    super(name)
+    this.version(1).stores({ workspaces: "project", meta: "key" })
+  }
+}
+
+const dbs = new Map<string, CacheDb>()
+
+function hostKey(): string {
+  try {
+    return new URL(API_BASE_URL || window.location.origin).host
+  } catch {
+    return "local"
+  }
+}
+
+function dbFor(userId: number): CacheDb {
+  const name = `taskflow_cache:${hostKey()}:${userId}`
+  let db = dbs.get(name)
+  if (!db) {
+    db = new CacheDb(name)
+    dbs.set(name, db)
+  }
+  return db
+}
+
+/// IndexedDB can hang (a tab on an older schema blocks an upgrade): never wait
+/// on it longer than this before carrying on without the cache.
+const TIMEOUT_MS = 1200
+const withTimeout = <T,>(p: Promise<T>, fallback: T): Promise<T> =>
+  Promise.race([p.catch(() => fallback), new Promise<T>((res) => setTimeout(() => res(fallback), TIMEOUT_MS))])
+
+/// What is kept of a workspace: the data surfaces paint from, trimmed.
+export function snapshotOf(ws: TaskflowWorkspace): Partial<TaskflowWorkspace> {
+  const perRoom = new Map<number, number>()
+  // Newest first, so the cap keeps each room's latest messages.
+  const messages = [...ws.agentMessages]
+    .filter((m) => "id" in m && typeof m.id === "number")
+    .sort((a, b) => ("id" in b ? b.id : 0) - ("id" in a ? a.id : 0))
+    .filter((m) => {
+      const n = (perRoom.get(m.channel) ?? 0) + 1
+      perRoom.set(m.channel, n)
+      return n <= MESSAGES_PER_ROOM
+    })
+  const keptIds = new Set(messages.map((m) => ("id" in m ? m.id : -1)))
+  return {
+    project: ws.project,
+    members: ws.members,
+    agents: ws.agents,
+    agentChannels: ws.agentChannels,
+    agentChannelMembers: ws.agentChannelMembers,
+    agentChannelsLoaded: ws.agentChannelsLoaded,
+    agentMessages: messages.reverse(),
+    messageAttachments: ws.messageAttachments.filter((a) => keptIds.has(a.message)),
+    channelReadCursors: ws.channelReadCursors,
+    agentPrompts: ws.agentPrompts,
+    taskReviews: ws.taskReviews,
+  }
+}
+
+export async function saveWorkspace(userId: number, ws: TaskflowWorkspace): Promise<void> {
+  try {
+    await dbFor(userId).workspaces.put({ project: ws.project.id, savedAt: Date.now(), workspace: snapshotOf(ws) })
+  } catch {
+    // A cache that doesn't save is not worth surfacing.
+  }
+}
+
+export async function loadWorkspace(userId: number, project: number): Promise<Partial<TaskflowWorkspace> | null> {
+  const row = await withTimeout(dbFor(userId).workspaces.get(project), undefined)
+  return row?.workspace ?? null
+}
+
+export async function saveProjects(userId: number, projects: Project[], activeProjectId: string | null): Promise<void> {
+  try {
+    await dbFor(userId).meta.bulkPut([
+      { key: "projects", value: projects },
+      { key: "activeProject", value: activeProjectId },
+    ])
+  } catch {
+    /* best effort */
+  }
+}
+
+export async function loadProjects(userId: number): Promise<{ projects: Project[]; activeProjectId: string | null } | null> {
+  const rows = await withTimeout(dbFor(userId).meta.bulkGet(["projects", "activeProject"]), [])
+  const projects = rows[0]?.value as Project[] | undefined
+  if (!projects?.length) return null
+  return { projects, activeProjectId: (rows[1]?.value as string | null) ?? null }
+}
+
+/// Fill a fresh workspace's EMPTY arrays from the cached snapshot, so the
+/// network's core answer (which carries empty chat arrays until the slices
+/// load) doesn't blank what was already on screen. Slices replace them.
+export function withCached(ws: TaskflowWorkspace, cached: Partial<TaskflowWorkspace> | null): TaskflowWorkspace {
+  if (!cached || cached.project?.id !== ws.project.id) return ws
+  const out = { ...ws } as Record<string, unknown>
+  for (const [k, v] of Object.entries(cached)) {
+    if (k === "project") continue
+    const cur = out[k]
+    if (Array.isArray(cur) && cur.length === 0 && Array.isArray(v) && v.length) out[k] = v
+    if (k === "agentChannelsLoaded" && v === true && !ws.agentChannelsLoaded) out[k] = true
+  }
+  return out as TaskflowWorkspace
+}
+
+/// Signing out (or switching account): this user's copy goes.
+export async function clearLocalCache(userId: number): Promise<void> {
+  try {
+    const db = dbFor(userId)
+    db.close()
+    dbs.delete(db.name)
+    await Dexie.delete(db.name)
+  } catch {
+    /* nothing to recover */
+  }
+}

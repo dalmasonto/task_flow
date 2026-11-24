@@ -661,6 +661,36 @@ export async function fetchActivityActions(projectId: number): Promise<string[]>
 /// board never renders (~1.2 MB of the 1.31 MB total). The heavy slices now load
 /// on demand via fetchWorkspaceChat / fetchWorkspaceActivity, and start empty
 /// here so every existing consumer keeps reading the same shape.
+/// A workspace with nothing loaded yet: the shape surfaces expect, for a
+/// project known only by its row (the local cache fills it in, lib/local-cache).
+export function emptyWorkspaceFor(project: TaskflowProject): TaskflowWorkspace {
+  return {
+    project,
+    tasks: [],
+    taskCounts: EMPTY_TASK_COUNTS,
+    members: [],
+    invites: [],
+    taskSessions: [],
+    agents: [],
+    agentSessions: [],
+    apiEndpoints: [],
+    agentCredentials: [],
+    taskReviews: [],
+    taskRelations: [],
+    taskAttachments: [],
+    taskActivity: [],
+    agentChannels: [],
+    agentChannelsLoaded: false,
+    agentChannelsFailed: false,
+    agentChannelMembers: [],
+    agentMessages: [],
+    messageAttachments: [],
+    terminalFrames: [],
+    channelReadCursors: [],
+    agentPrompts: [],
+  }
+}
+
 export async function fetchTaskflowWorkspace(projectId: number): Promise<TaskflowWorkspace> {
   // #56: the CORE workspace loads only what is needed on EVERY dashboard route,
   // regardless of which page component is mounted: the project, its member roster,
