@@ -123,8 +123,8 @@ function MentionChip({ kind, id, children }: { kind: MentionKind; id: string; ch
   const openActor = useContext(ActorMentionContext)
   const chipClass =
     kind === "page"
-      ? "inline-flex items-center rounded-md bg-emerald-500/10 px-1 py-0.5 align-baseline text-[0.9em] font-medium text-emerald-700 ring-1 ring-emerald-500/25 dark:text-emerald-300"
-      : "inline-flex items-center rounded-md bg-primary/10 px-1 py-0.5 align-baseline text-[0.9em] font-medium text-primary ring-1 ring-primary/20"
+      ? "inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 align-baseline text-[0.9em] font-medium text-emerald-700 ring-1 ring-emerald-500/25 dark:text-emerald-300"
+      : "inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 align-baseline text-[0.9em] font-medium text-primary ring-1 ring-primary/20"
   const title = kind === "page" ? `Design page ${id}` : `${kind === "agent" ? "Agent" : "User"} #${id}`
   if (kind === "page" && openPage) {
     return (

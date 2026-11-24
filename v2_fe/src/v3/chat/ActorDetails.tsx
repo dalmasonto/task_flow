@@ -38,7 +38,7 @@ export function ActorDetails({ actor, onBack, onMessage }: { actor: Actor; onBac
     const online = isAgentOnline(a.id, live?.agents ?? [], live?.agentSessions ?? [], now)
     const working = projectTasks.find((t) => t.owner === a.display_name && t.liveStatus === "in_progress")
     return (
-      <div className="flex h-full min-h-0 flex-col bg-sidebar">
+      <div className="flex h-full min-h-0 flex-col bg-background">
         {back}
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
           <div className="flex items-center gap-3">
@@ -85,7 +85,7 @@ export function ActorDetails({ actor, onBack, onMessage }: { actor: Actor; onBac
   if (!m) return <Missing back={back} what="This person isn't in this project." />
   const me = actor.id === currentUser?.id
   return (
-    <div className="flex h-full min-h-0 flex-col bg-sidebar">
+    <div className="flex h-full min-h-0 flex-col bg-background">
       {back}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
         <div className="flex items-center gap-3">
@@ -130,7 +130,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 function Missing({ back, what }: { back: React.ReactNode; what: string }) {
   return (
-    <div className="flex h-full min-h-0 flex-col bg-sidebar">
+    <div className="flex h-full min-h-0 flex-col bg-background">
       {back}
       <p className="p-4 text-sm text-muted-foreground">{what}</p>
     </div>

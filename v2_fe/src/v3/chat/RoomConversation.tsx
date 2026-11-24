@@ -43,6 +43,7 @@ export function RoomConversation({
   onOpenThread,
   onShowActor,
   viewProps,
+  inThread = false,
 }: {
   /// What useAgentChat returns as `outletContext`, its selectedChat set.
   context: Omit<ViewProps, "variant">
@@ -62,6 +63,8 @@ export function RoomConversation({
   /// Surface extras for the view (the Design chat: variant, renderBody,
   /// contextChip, pageMentions…).
   viewProps?: Partial<ViewProps>
+  /// Rendered inside a thread panel: no pin bar, no nested threads.
+  inThread?: boolean
 }) {
   const { live, currentUser } = useWorkspace()
   const mayDrive = useMayDrive()
@@ -148,7 +151,7 @@ export function RoomConversation({
     <div ref={box} className="flex min-h-0 flex-1 flex-col">
       {/* A pin opens in the side panel (the thread panel, loaded from the
           server by id), so it works however far back the message is. */}
-      {extras.pins?.length ? <PinBar key={channelId ?? 0} pins={extras.pins} onJump={(id) => openThread(String(id))} /> : null}
+      {!inThread && extras.pins?.length ? <PinBar key={channelId ?? 0} pins={extras.pins} onJump={(id) => openThread(String(id))} /> : null}
       <ActorMentionContext.Provider value={showActor}>
         <AgentsConversationView
           {...context}
@@ -162,7 +165,7 @@ export function RoomConversation({
           renderFooter={renderFooter}
           renderMeta={renderMeta}
           messageHighlight={(m) => (currentUser && m.from !== "user" && mentionsUser(m.body, currentUser.id) ? "me" : m.priority === "blocking" ? "urgent" : null)}
-          onOpenThread={channelId ? openThread : undefined}
+          onOpenThread={channelId && !inThread ? openThread : undefined}
           threadSummaries={threadSummaries}
           mayDrive={(id) => mayDrive(id) !== false}
           onComposerInput={signalTyping ? () => void sendTyping(channelId!) : undefined}
@@ -174,7 +177,7 @@ export function RoomConversation({
         <Sheet open={sheetThread != null} onOpenChange={(o) => !o && setSheetThread(null)}>
           <SheetContent side="right" showCloseButton={false} className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md">
             <SheetTitle className="sr-only">Thread</SheetTitle>
-            {sheetThread != null ? <ThreadPanel key={`${channelId}:${sheetThread}`} channel={channelId} root={sheetThread} currentUser={currentUser} onClose={() => setSheetThread(null)} openedByTap /> : null}
+            {sheetThread != null ? <ThreadPanel key={`${channelId}:${sheetThread}`} channel={channelId} root={sheetThread} currentUser={currentUser} onClose={() => setSheetThread(null)} openedByTap context={context} /> : null}
           </SheetContent>
         </Sheet>
       ) : null}

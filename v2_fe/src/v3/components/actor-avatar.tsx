@@ -37,6 +37,7 @@ export function ActorAvatar({
   size = "md",
   className,
   src,
+  round = false,
 }: {
   /// A model id for an agent; null/undefined for a person.
   model?: ModelId | null
@@ -46,6 +47,8 @@ export function ActorAvatar({
   className?: string
   /// A person's photo (#1135). Initials show if there's none or it fails.
   src?: string | null
+  /// Draw an agent's model tile as a circle too (avatar groups).
+  round?: boolean
 }) {
   const [broken, setBroken] = useState<string | null>(null)
   const s = SIZES[size]
@@ -54,7 +57,7 @@ export function ActorAvatar({
   return (
     <span className={cn("relative inline-flex shrink-0 align-middle", className)} title={status ? `${label}, ${status}` : label}>
       {m ? (
-        <span className={cn(s.box, "inline-flex items-center justify-center rounded-md border border-border bg-card")} role="img" aria-label={label}>
+        <span className={cn(s.box, "inline-flex items-center justify-center border border-border bg-card", round ? "rounded-full" : "rounded-md")} role="img" aria-label={label}>
           <img src={m.src} alt="" className={cn(s.img, "mono" in m && m.mono && "dark:invert")} decoding="async" />
         </span>
       ) : src && broken !== src ? (

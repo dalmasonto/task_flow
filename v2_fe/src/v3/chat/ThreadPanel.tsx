@@ -5,7 +5,7 @@
 /// thread bus (App's one stream publishes every threaded row), so nothing
 /// here opens a stream. A reply's audience is computed by the server: the
 /// root's author, earlier repliers and anyone mentioned by chip.
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react"
 import { BellIcon, BellOffIcon, SendIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 
@@ -23,6 +23,8 @@ import { sendTaskflowAgentMessage } from "@/lib/taskflow-api"
 import { subscribeThreadEvents } from "@/lib/thread-bus"
 import { fetchThread, type Thread, type ThreadMessage } from "@/lib/threads-api"
 import { markThreadRead, setThreadFollowed } from "@/lib/chat-summary-api"
+import { mapLiveChannelMessages, toLiveMessagePriority } from "@/lib/live-mappers"
+import type { MessagePriority, TargetMember } from "@/lib/workspace-view"
 
 import { ActorAvatar } from "../components/actor-avatar"
 import { guessModel } from "../components/actor-models"
@@ -30,6 +32,7 @@ import { timeAgo } from "../lib/time"
 import { useWorkspace } from "../workspace"
 import { focusComposerIn } from "./focus"
 import { mergeThread } from "./thread-logic"
+import { RoomConversation } from "./RoomConversation"
 
 function Row({ m, me, now }: { m: ThreadMessage; me: number | null; now: number }) {
   const own = m.sender_kind === "user" && m.sender_user === me
@@ -54,7 +57,7 @@ function Row({ m, me, now }: { m: ThreadMessage; me: number | null; now: number 
   )
 }
 
-export function ThreadPanel({ channel, root, currentUser, onClose, following = null, onFollowChanged, openedByTap = false }: {
+export function ThreadPanel({ channel, root, currentUser, onClose, following = null, onFollowChanged, openedByTap = false, context }: {
   channel: number
   /// #1092: opened by a click or tap (not a deep link), so even a touch
   /// screen may focus the reply box.
@@ -66,6 +69,10 @@ export function ThreadPanel({ channel, root, currentUser, onClose, following = n
   /// (no Follow button, no read marks).
   following?: boolean | null
   onFollowChanged?: () => void
+  /// The room's chat context: when given, the thread renders with the SAME
+  /// conversation view as the room (bubbles, composer, mentions, emoji,
+  /// attachments, file drop); replies go out with thread_root.
+  context?: ComponentProps<typeof RoomConversation>["context"]
 }) {
   const now = useLivenessNow()
   // #1092: opening a thread puts the cursor in its reply box (same guards as
@@ -149,6 +156,34 @@ export function ThreadPanel({ channel, root, currentUser, onClose, following = n
     [key, root],
   )
 
+  // The room's own composer, pointed at this thread: files and targets go
+  // with the reply (multipart carries thread_root and also_send too).
+  const sendFromComposer = (_chat: unknown, body: string, priority: MessagePriority, files: File[], targets: TargetMember[] = [], replyTo?: number | null) => {
+    void sendTaskflowAgentMessage(
+      { channel, body_markdown: body.trim(), priority: toLiveMessagePriority(priority), thread_root: root, also_send: alsoSend, reply_to: replyTo ?? null, targets: targets.map((t) => ({ kind: t.kind, id: t.id })), client_nonce: crypto.randomUUID() },
+      files,
+    )
+      .then((saved) => {
+        setAlsoSend(false)
+        setLoaded((cur) => (cur && cur.key === key && cur.thread ? { ...cur, thread: mergeThread(cur.thread, { kind: "upsert", message: saved }, root) } : cur))
+      })
+      .catch((err) => toast.error("Couldn't send the reply", { description: err instanceof Error ? err.message : undefined }))
+  }
+  const threadMessages = useMemo(
+    () => (live && thread ? mapLiveChannelMessages({ ...live, agentMessages: [thread.root, ...replies] }, channel, context?.selectedChat?.title ?? "", currentUser) : []),
+    [live, thread, replies, channel, context?.selectedChat?.title, currentUser],
+  )
+  const threadContext = context
+    ? {
+        ...context,
+        selectedChat: context.selectedChat ? { ...context.selectedChat, messages: threadMessages } : context.selectedChat,
+        onSendMessage: sendFromComposer,
+        pendingPrompt: undefined,
+        dismissedPrompts: [],
+        onLoadOlder: () => {},
+      }
+    : null
+
   const send = async (e?: FormEvent) => {
     e?.preventDefault()
     const body = draft.trim()
@@ -169,7 +204,7 @@ export function ThreadPanel({ channel, root, currentUser, onClose, following = n
   }
 
   return (
-    <aside className="flex h-full min-h-0 w-full flex-col border-l border-border bg-background" aria-label="Thread">
+    <div className="flex h-full min-h-0 w-full flex-col bg-background">
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4">
         <h2 className="text-sm font-semibold">Thread</h2>
         {thread ? (
@@ -195,6 +230,23 @@ export function ThreadPanel({ channel, root, currentUser, onClose, following = n
           <XIcon />
         </Button>
       </div>
+      {threadContext && thread && !rootDeleted && !error ? (
+        <RoomConversation
+          context={threadContext}
+          channelId={channel}
+          canSignalTyping={false}
+          inThread
+          viewProps={{
+            aboveComposer: (
+              <label className="flex items-center gap-2 px-4 pb-1 text-xs text-muted-foreground">
+                <Checkbox checked={alsoSend} onCheckedChange={(v) => setAlsoSend(v === true)} />
+                Also send to the channel
+              </label>
+            ),
+          }}
+        />
+      ) : (
+      <>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         {rootDeleted ? (
           <p className="text-sm text-muted-foreground">This message was deleted. Its replies are back in the channel; reopen the conversation to see them.</p>
@@ -250,6 +302,8 @@ export function ThreadPanel({ channel, root, currentUser, onClose, following = n
         </div>
         <p className="text-[11px] text-muted-foreground">Reaches the people and agents in this thread. Mention someone to bring them in.</p>
       </form>
-    </aside>
+      </>
+      )}
+    </div>
   )
 }

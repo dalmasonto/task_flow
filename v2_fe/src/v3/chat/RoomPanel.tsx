@@ -215,7 +215,7 @@ export function RoomPanel({
   const pick = (a: Actor) => onActor?.(a)
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-sidebar">
+    <div className="flex h-full min-h-0 flex-col bg-background">
       {/* Same 56px header as the list and the conversation. */}
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-4">
         <h2 className="text-sm font-semibold">Room details</h2>
