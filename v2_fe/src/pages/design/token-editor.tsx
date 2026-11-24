@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { RotateCcwIcon, XIcon } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   fetchDesignTokens,
@@ -101,21 +102,21 @@ function ValueField({
   if (category === "colors") {
     const control = colourControl(value, placeholder)
     return (
-      <div className="flex items-center gap-1">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
         {control.kind === "picker" ? (
           <input
             type="color"
             value={control.hex}
             title="Pick a color"
             onChange={(e) => onChange(e.target.value)}
-            className="h-6 w-6 shrink-0 cursor-pointer rounded border border-black/10 p-0"
+            className="size-8 shrink-0 cursor-pointer overflow-hidden rounded-md border border-border bg-transparent p-0 [&::-webkit-color-swatch]:rounded-[5px] [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0.5"
           />
         ) : (
           <span
             aria-hidden="true"
             title={value || placeholder || undefined}
             style={control.color ? { backgroundColor: control.color } : undefined}
-            className="inline-block h-6 w-6 shrink-0 rounded border border-black/10"
+            className="inline-block size-8 shrink-0 rounded-md border border-border"
           />
         )}
         <Input
@@ -123,7 +124,7 @@ function ValueField({
           placeholder={placeholder}
           title={value || placeholder || undefined}
           onChange={(e) => onChange(e.target.value)}
-          className="h-7 px-1.5 text-xs md:text-xs w-36 font-mono"
+          className="h-8 min-w-0 flex-1 px-2 font-mono text-xs md:text-xs"
         />
       </div>
     )
@@ -215,31 +216,34 @@ function CategorySection({
 }) {
   const entries = Object.entries(tokens)
   return (
-    <div className="border-b px-3 py-2 last:border-b-0">
-      <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+    <section className="border-b px-3 py-3 last:border-b-0">
+      <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold text-foreground">
         {categoryLabel(category)}
-      </p>
-      <div className="flex flex-col gap-2">
+        <span className="rounded-full bg-muted px-1.5 text-[10px] font-medium text-muted-foreground tabular-nums">{entries.length}</span>
+      </h3>
+      <div className="flex flex-col gap-1">
         {entries.map(([key, value]) => {
           const own = ownThemeValue(value, theme)
           // A theme other than light with no value of its own renders light's.
           const inherits = theme !== LIGHT && own === undefined
           return (
-            <div key={key} className="flex flex-col gap-0.5">
+            <div key={key} className="group/token flex flex-col gap-1 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/50 focus-within:bg-muted/50">
               <div className="flex items-center gap-1.5">
-                <span className="min-w-0 flex-1 truncate text-[11px] font-medium" title={key}>
+                <span className="min-w-0 flex-1 truncate font-mono text-xs font-medium" title={key}>
                   {key}
                 </span>
+                {inherits ? <span className="rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">from light</span> : null}
                 <button
                   type="button"
                   title={`Remove ${key}`}
+                  aria-label={`Remove ${key}`}
                   onClick={() => onRemove(key)}
-                  className="shrink-0 rounded px-1 text-[10px] leading-none text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-60 transition hover:bg-destructive/10 hover:text-destructive hover:opacity-100 focus-visible:opacity-100 group-hover/token:opacity-100"
                 >
-                  ×
+                  <XIcon className="size-3.5" />
                 </button>
               </div>
-              <div className="flex items-center gap-1 pl-2">
+              <div className="flex items-center gap-1.5">
                 <ValueField
                   category={category}
                   value={own ?? ""}
@@ -254,12 +258,11 @@ function CategorySection({
                     title={`Reset ${key} to the light value`}
                     aria-label={`Reset ${key} to the light value`}
                     onClick={() => onSetValue(key, "")}
-                    className="shrink-0 rounded px-1 text-[10px] leading-none text-muted-foreground hover:bg-accent hover:text-foreground"
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                   >
-                    ↺
+                    <RotateCcwIcon className="size-3.5" />
                   </button>
                 ) : null}
-                {inherits ? <span className="text-[9px] text-muted-foreground">from light</span> : null}
               </div>
             </div>
           )
@@ -284,7 +287,7 @@ function CategorySection({
         ) : null}
       </div>
       <AddTokenForm onAdd={onAdd} />
-    </div>
+    </section>
   )
 }
 

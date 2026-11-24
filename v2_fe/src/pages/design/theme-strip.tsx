@@ -84,21 +84,21 @@ export function ThemeStrip({
   }
 
   return (
-    <div className="border-b px-3 py-1.5">
+    <div className="border-b px-3 py-2">
       <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Theme">
         {names.map((name) => (
           <div
             key={name}
             className={cn(
-              "flex items-center rounded-md border text-[11px]",
-              name === active ? "border-primary/40 bg-primary/10 text-foreground" : "border-border text-muted-foreground",
+              "flex items-center rounded-full border text-xs transition-colors",
+              name === active ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
             <button
               type="button"
               role="tab"
               aria-selected={name === active}
-              className="px-2 py-0.5 font-medium"
+              className="py-1 pr-1 pl-3 font-medium"
               onClick={() => onSelect(name)}
             >
               {themeLabel(doc, name)}
@@ -108,12 +108,12 @@ export function ThemeStrip({
                 render={
                   <button
                     type="button"
-                    className="px-1 py-0.5 hover:text-foreground"
+                    className="mr-0.5 rounded-full p-1 opacity-70 hover:opacity-100"
                     aria-label={`${themeLabel(doc, name)} theme actions`}
                   />
                 }
               >
-                <MoreHorizontalIcon className="size-3" />
+                <MoreHorizontalIcon className="size-3.5" />
               </DropdownMenuTrigger>
               <DropdownMenuContent className="w-44" align="start">
                 <DropdownMenuItem onClick={() => start({ mode: "duplicate", source: name }, `${name === LIGHT ? "new" : name}-copy`)}>
