@@ -63,7 +63,7 @@ function needRow(i: InboxItem): { icon: React.ReactNode; title: string; meta: st
   switch (i.kind) {
     case "prompt":
     case "prompt_withdrawn":
-      return { icon: <ShieldAlertIcon />, title: i.question.split("\n")[0], meta: `${i.agent_label ?? `Agent ${i.agent}`} needs your permission`, to: `/v3/chat/agent-${i.agent}`, cta: "Answer" }
+      return { icon: <ShieldAlertIcon />, title: i.question.split("\n")[0], meta: `${i.agent_label ?? `Agent ${i.agent}`} needs your permission`, to: `/v3/chat?agent=${i.agent}`, cta: "Answer" }
     case "decision":
       return { icon: <ScaleIcon />, title: i.question, meta: `${i.asked_by_label} asks for a ruling`, to: `/v3/decisions?key=${encodeURIComponent(i.key)}`, cta: "Decide" }
     case "review_request":

@@ -31,7 +31,9 @@ const GATE_MAP: [prefix: string, v2: string | string[]][] = [
   ["/v3/tasks", "/dashboard/board"],
   ["/v3/sessions", "/dashboard/board"],
   ["/v3/reviews", "/dashboard/reviews"],
-  ["/v3/chat", "/dashboard/agents"],
+  // Chat also needs presence (sessions): who is online, and the agent
+  // terminal that an agent DM can open in place of the conversation.
+  ["/v3/chat", ["/dashboard/agents", "/dashboard/api"]],
   // Agents pages need presence (sessions), settings (keys) and the board
   // (what each agent is working on); chat/terminal come from the mount flag.
   ["/v3/agents", ["/dashboard/api", "/dashboard/board"]],

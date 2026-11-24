@@ -41,6 +41,8 @@ import { channelIdOf } from "./thread-logic"
 import { useDetail } from "../lib/use-detail"
 import { useIsWide } from "../lib/use-wide"
 import { myMembership } from "../invites/invites-logic"
+import { mayManageKeys } from "../api-keys/api-keys-logic"
+import { ChatTerminal } from "./ChatTerminal"
 import { RoomHeader } from "./RoomHeader"
 import { RoomPanel } from "./RoomPanel"
 import { linkedTaskIds, roomMembers, roomPowers } from "./room-logic"
@@ -493,6 +495,23 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
     const seen = new Set<number>()
     return (live ? mapLiveTerminalSessions(live, now) : []).filter((t) => (seen.has(t.agentId) ? false : (seen.add(t.agentId), true)))
   }, [live, now])
+  // Agent DMs can swap the conversation for the agent's full terminal
+  // (?view=terminal, so a reload or a shared link keeps it).
+  const dmAgentId = selectedChat?.liveAgentId ?? null
+  const termOpen = dmAgentId != null && params.get("view") === "terminal"
+  const termSession = useMemo(() => {
+    if (dmAgentId == null || !live) return undefined
+    const all = mapLiveTerminalSessions(live, now).filter((t) => t.agentId === dmAgentId)
+    return all.find((t) => t.hasStream) ?? all[0]
+  }, [dmAgentId, live, now])
+  const dmAgent = dmAgentId != null ? live?.agents.find((a) => a.id === dmAgentId) : undefined
+  const canDriveTerm = dmAgent ? mayManageKeys(dmAgent, me, !!currentUser?.is_superuser) : false
+  const setTermOpen = (open: boolean) => {
+    const next = new URLSearchParams(params)
+    if (open) next.set("view", "terminal")
+    else next.delete("view")
+    setParams(next, { replace: true })
+  }
   const unarchive = async () => {
     if (!channel) return
     try {
@@ -618,6 +637,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
                       : undefined
                   }
                   onJump={jumpTo}
+                  terminal={dmAgentId != null ? { open: termOpen, live: !!termSession?.connected, onToggle: setTermOpen } : undefined}
                 />
                 {channel?.archived ? (
                   <div className="flex shrink-0 items-center gap-3 border-b border-border bg-muted/40 px-4 py-2 text-sm">
@@ -629,15 +649,19 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
                     ) : null}
                   </div>
                 ) : null}
-                <RoomConversation
-                  context={outletContext}
-                  channelId={channelId}
-                  readOnly={!!channel?.archived}
-                  canSignalTyping={!!channel && channel.kind !== "direct" && channel.kind !== "group"}
-                  onOpenThread={openThread}
-                  onShowActor={showActor}
-                  onJump={jumpTo}
-                />
+                {termOpen ? (
+                  <ChatTerminal session={termSession} canDrive={canDriveTerm} onBackToChat={() => setTermOpen(false)} />
+                ) : (
+                  <RoomConversation
+                    context={outletContext}
+                    channelId={channelId}
+                    readOnly={!!channel?.archived}
+                    canSignalTyping={!!channel && channel.kind !== "direct" && channel.kind !== "group"}
+                    onOpenThread={openThread}
+                    onShowActor={showActor}
+                    onJump={jumpTo}
+                  />
+                )}
               </div>
             ) : (
               <Empty className="m-auto max-w-sm">

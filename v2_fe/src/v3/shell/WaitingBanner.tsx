@@ -1,7 +1,7 @@
 /// #1034: while an agent is paused on a question for you, say so on EVERY page,
 /// with a way to answer. The Inbox bell's dot alone was easy to miss, and an
 /// agent blocked on a prompt does nothing until someone answers it.
-import { Link, useLocation } from "react-router-dom"
+import { Link } from "react-router-dom"
 import { MessageCircleQuestionIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -28,14 +28,13 @@ export function waitingSummary(waiting: WaitingPrompt[]): string | null {
 }
 
 export function WaitingBanner({ waiting }: { waiting: WaitingPrompt[] }) {
-  const { pathname } = useLocation()
   const now = useLivenessNow()
   const summary = waitingSummary(waiting)
   if (!summary) return null
   const oldest = waiting.reduce((min, w) => (Date.parse(w.at) < Date.parse(min.at) ? w : min), waiting[0]!)
-  // The question is answered in the agent's DM; inside it the card is right there.
-  const dm = `/v3/chat/agent-${oldest.agent}`
-  if (pathname === dm) return null
+  // The question is answered in the agent's DM (?agent= opens it, starting one
+  // if needed), where the question card sits above the composer.
+  const dm = `/v3/chat?agent=${oldest.agent}`
   return (
     <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-3 border-b border-primary/30 bg-primary/10 px-4 py-2.5 lg:px-6">
       <span className="relative flex size-4 shrink-0 items-center justify-center" aria-hidden>

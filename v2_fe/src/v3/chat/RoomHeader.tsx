@@ -3,7 +3,7 @@
 /// asks the server (message text, newest first), so it finds messages older
 /// than what's loaded too. A hit that's loaded scrolls into view.
 import { useEffect, useState } from "react"
-import { PanelRightIcon, SearchIcon, SettingsIcon, XIcon } from "lucide-react"
+import { MessageSquareIcon, PanelRightIcon, SearchIcon, SettingsIcon, TerminalIcon, XIcon } from "lucide-react"
 
 import type { TaskflowAgentMessage } from "@/api/client"
 import { Button } from "@/components/ui/button"
@@ -102,6 +102,7 @@ export function RoomHeader({
   onEditRoom,
   onTogglePanel,
   onJump,
+  terminal,
 }: {
   title: string
   topic: string | null
@@ -113,6 +114,9 @@ export function RoomHeader({
   onEditRoom?: () => void
   onTogglePanel: () => void
   onJump: (id: number) => boolean
+  /// Agent DMs: switch the conversation area between the chat and the
+  /// agent's full terminal. `live` lights the dot while it is streaming.
+  terminal?: { open: boolean; live: boolean; onToggle: (open: boolean) => void }
 }) {
   const [searching, setSearching] = useState(false)
   const faces = members ? [...members.people.map((p) => ({ key: `u${p.user}`, name: p.name, model: null })), ...members.agents.map((a) => ({ key: `a${a.id}`, name: a.name, model: guessModel(a.runtime) ?? guessModel(a.name) }))] : []
@@ -137,7 +141,28 @@ export function RoomHeader({
             <span className="text-xs text-muted-foreground tabular-nums">{faces.length}</span>
           </button>
         ) : null}
-        {channelId != null ? (
+        {terminal ? (
+          <div role="tablist" aria-label="View" className="inline-flex shrink-0 rounded-md bg-muted p-0.5 text-xs">
+            {[
+              { open: false, label: "Chat", icon: <MessageSquareIcon className="size-3.5" /> },
+              { open: true, label: "Terminal", icon: <TerminalIcon className="size-3.5" /> },
+            ].map((t) => (
+              <button
+                key={t.label}
+                type="button"
+                role="tab"
+                aria-selected={terminal.open === t.open}
+                onClick={() => terminal.onToggle(t.open)}
+                className={cn("inline-flex items-center gap-1.5 rounded px-2 py-1", terminal.open === t.open ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+              >
+                {t.icon}
+                {t.label}
+                {t.open && terminal.live ? <span className="size-1.5 rounded-full bg-running" aria-label="live" /> : null}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {channelId != null && !terminal?.open ? (
           <Button variant="ghost" size="icon-sm" aria-label="Search this room" aria-pressed={searching} onClick={() => setSearching((s) => !s)}>
             <SearchIcon />
           </Button>
