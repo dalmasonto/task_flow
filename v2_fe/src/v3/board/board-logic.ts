@@ -5,6 +5,8 @@ import type { TaskflowAgent, TaskflowTask } from "@/api/client"
 import { matchesBoardSearch } from "@/lib/board-filter"
 import type { Priority, Task } from "@/lib/workspace-view"
 
+import { statusOf, STATUS_ORDER, type TaskStatus } from "../lib/task-status"
+
 import { guessModel, type ModelId } from "../components/actor-models"
 
 export type CardAssignee = { name: string; model: ModelId | null; isAgent: boolean }
@@ -127,11 +129,15 @@ function matchesAssignee(raw: TaskflowTask | undefined, who: AssigneeFilter, me:
 
 const WEEK = 7 * DAY
 
-function matchesDue(raw: TaskflowTask | undefined, due: DueFilter, now: number): boolean {
+/// A closed task isn't overdue or coming due: its date is history.
+const CLOSED: TaskStatus[] = ["done", "archived"]
+const OPEN_STATUSES = STATUS_ORDER.filter((s) => !CLOSED.includes(s))
+
+function matchesDue(raw: TaskflowTask | undefined, status: TaskStatus, due: DueFilter, now: number): boolean {
   if (due === "any") return true
   const t = raw?.due_at ? Date.parse(raw.due_at) : NaN
   if (due === "none") return !Number.isFinite(t)
-  if (!Number.isFinite(t)) return false
+  if (!Number.isFinite(t) || CLOSED.includes(status)) return false
   return due === "overdue" ? t < now : t >= now && t < now + WEEK
 }
 
@@ -142,7 +148,7 @@ export function filterBoard(tasks: Task[], rawById: Map<string, TaskflowTask>, f
       (f.priorities.length === 0 || f.priorities.includes(t.priority)) &&
       (f.repo === "all" || raw?.github_repo === f.repo) &&
       matchesAssignee(raw, f.assignee, me) &&
-      matchesDue(raw, f.due, now) &&
+      matchesDue(raw, statusOf(t), f.due, now) &&
       matchesBoardSearch(t, f.search)
     )
   })
@@ -169,10 +175,14 @@ export function filterParams(f: BoardFilter, me: number | null, now = Date.now()
   }
   const iso = (ms: number) => new Date(ms).toISOString()
   if (f.due === "none") p.due_at__isnull = true
-  else if (f.due === "overdue") p.due_at__lt = iso(now)
-  else if (f.due === "week") {
-    p.due_at__gte = iso(now)
-    p.due_at__lt = iso(now + WEEK)
+  else if (f.due === "overdue" || f.due === "week") {
+    if (f.due === "overdue") p.due_at__lt = iso(now)
+    else {
+      p.due_at__gte = iso(now)
+      p.due_at__lt = iso(now + WEEK)
+    }
+    // With the column's own `status`, a closed column counts 0.
+    p.status__in = OPEN_STATUSES.join(",")
   }
   return p
 }

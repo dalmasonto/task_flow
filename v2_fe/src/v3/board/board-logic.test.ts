@@ -71,7 +71,16 @@ describe("filterParams", () => {
       title__icontains: "login",
     })
     expect(filterParams({ ...EMPTY_FILTER, assignee: "unassigned" }, 9, now)).toEqual({ assigned_agent_id__isnull: true, assigned_user__isnull: true })
-    expect(filterParams({ ...EMPTY_FILTER, due: "overdue" }, 9, now)).toEqual({ due_at__lt: "2026-11-25T00:00:00.000Z" })
+    expect(filterParams({ ...EMPTY_FILTER, due: "overdue" }, 9, now)).toEqual({
+      due_at__lt: "2026-11-25T00:00:00.000Z",
+      status__in: "not_started,in_progress,paused,blocked,partial_done",
+    })
+  })
+  it("never calls a closed task overdue", () => {
+    const due = "2026-11-01T00:00:00Z"
+    const ts = [task("1", { status: "done" }), task("2", { status: "in_progress" })]
+    const rs = new Map([["1", raw(1, { due_at: due })], ["2", raw(2, { due_at: due })]])
+    expect(filterBoard(ts, rs, { ...EMPTY_FILTER, due: "overdue" }, 9, now).map((t) => t.id)).toEqual(["2"])
   })
   it("leaves an id search to the client", () => {
     expect(filterParams({ ...EMPTY_FILTER, search: "#12" }, 9, now)).toEqual({})
