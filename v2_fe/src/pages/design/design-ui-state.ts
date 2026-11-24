@@ -127,17 +127,39 @@ export async function readUIState(
   userId: number,
   projectId: number,
 ): Promise<DesignUIState | null> {
+  const fromMirror = () => {
+    const mirror = readMirror(userId, projectId)
+    return mirror ? parseUIState(mirror, userId, projectId) : null
+  }
   try {
-    const row = await db.canvas.get([userId, projectId])
-    return row ? parseUIState(row, userId, projectId) : null
+    // IndexedDB can hang rather than fail (a tab on an older schema blocks
+    // the upgrade), so it gets 1.5 s; the localStorage mirror answers then.
+    const row = await Promise.race([db.canvas.get([userId, projectId]), new Promise<undefined>((res) => setTimeout(() => res(undefined), 1500))])
+    return row ? parseUIState(row, userId, projectId) : fromMirror()
   } catch {
-    // IndexedDB can be unavailable (private window, blocked site data). A
-    // canvas that works but forgets is strictly better than one that throws.
+    // IndexedDB can be unavailable (private window, blocked site data): the
+    // mirror keeps the canvas remembering.
+    return fromMirror()
+  }
+}
+
+const mirrorKey = (userId: number, projectId: number) => `taskflow.designUI.${userId}.${projectId}`
+
+function readMirror(userId: number, projectId: number): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(mirrorKey(userId, projectId)) ?? "null")
+  } catch {
     return null
   }
 }
 
 export async function writeUIState(state: DesignUIState): Promise<void> {
+  // A synchronous mirror first: it survives a blocked or failing IndexedDB.
+  try {
+    localStorage.setItem(mirrorKey(state.userId, state.projectId), JSON.stringify(state))
+  } catch {
+    /* private mode or full: IndexedDB below still tries */
+  }
   try {
     await db.canvas.put({ ...state, updatedAt: Date.now() })
   } catch {
