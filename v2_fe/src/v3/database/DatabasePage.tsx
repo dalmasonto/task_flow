@@ -208,6 +208,22 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
     setSelected(name)
   }
 
+  // Esc goes back to all models (not while typing, or with a dialog open).
+  const focused = selected != null || draftNew != null
+  useEffect(() => {
+    if (!focused) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return
+      const t = e.target as HTMLElement | null
+      if (t?.closest("input, textarea, select, [contenteditable], [role=dialog]")) return
+      setDraftNew(null)
+      setSaveError(null)
+      setSelected(null)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [focused])
+
   const commit = async (next: DbSchemaDoc) => {
     if (!projectId) return false
     setBusy(true)
@@ -349,6 +365,17 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
                   className="[--xy-controls-button-background-color:var(--card)] [--xy-controls-button-background-color-hover:var(--accent)] [--xy-controls-button-border-color:var(--border)] [--xy-controls-button-color:var(--foreground)] [--xy-minimap-background-color:var(--card)]"
                 >
                   <Background gap={20} size={1} />
+                  {openModel && !draftNew ? (
+                    // Focused on one model (the rest are faded): say so, with the way back.
+                    <div className="absolute top-3 right-3 z-10 flex max-w-[calc(100%-11rem)] items-center gap-2 rounded-full border border-border bg-background/95 py-1 pr-1 pl-3 text-xs whitespace-nowrap shadow-sm" title={`Showing ${openModel.name} and its relations`}>
+                      <span className="min-w-0 truncate text-muted-foreground">
+                        Focused on <span className="font-mono font-medium text-foreground">{openModel.name}</span>
+                      </span>
+                      <Button size="sm" variant="secondary" className="h-6 shrink-0 rounded-full px-2.5 text-xs" onClick={() => open(null)}>
+                        Show all
+                      </Button>
+                    </div>
+                  ) : null}
                   <ViewportMemory userId={currentUser?.id ?? null} viewKey={viewKey} />
                   {/* Zoom in / out, fit (centre) and lock, bottom right. */}
                   <Controls position="bottom-right" showInteractive aria-label="Map controls" />

@@ -4,7 +4,7 @@
 /// label: groups come from the group dialog, relation targets from the models.
 /// A field a person changed shows a lock; Save makes the next version.
 import { useState } from "react"
-import { ArrowRightIcon, ChevronDownIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, LockIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react"
+import { ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, LockIcon, PlusIcon, Trash2Icon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -107,15 +107,21 @@ export function ModelEditor({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {/* The way back: to every model (Esc does the same). */}
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-2">
+        <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onClose} title="Back to all models (Esc)">
+          <ArrowLeftIcon />
+          All models
+        </Button>
+        <span className="text-muted-foreground/60">/</span>
+        <span className="min-w-0 truncate px-1 font-mono text-sm font-medium">{isNew ? "New model" : model.name}</span>
+      </div>
       <div className="shrink-0 space-y-2.5 border-b border-border p-3">
         <div className="flex items-center gap-2">
           <span className={cn("size-2.5 shrink-0 rounded-full", groupTone(doc, draft.group).dot)} aria-hidden />
           <Input aria-label="Model name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="h-8 font-mono text-sm font-semibold" />
           <Button size="sm" className="shrink-0" disabled={(!dirty && !isNew) || busy} onClick={() => onSave(draft, isNew ? undefined : model.name)}>
             {isNew ? "Create" : `Save v${version + 1}`}
-          </Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Close the editor" onClick={onClose}>
-            <XIcon />
           </Button>
         </div>
         <div className="flex items-center gap-2">
