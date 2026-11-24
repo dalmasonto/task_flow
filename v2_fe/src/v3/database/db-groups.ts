@@ -65,6 +65,27 @@ export function groupTone(doc: DbSchemaDoc, slug: string | undefined): { dot: st
   return c ? { dot: c.dot, line: c.line } : UNGROUPED
 }
 
+/// Colours a table can take by default: every palette colour but grey.
+const TABLE_COLORS = GROUP_COLORS.filter((c) => c.id !== "idle")
+
+/// A stable number from a table name (FNV-1a), so its default colour never
+/// changes between loads or machines.
+export function nameHash(name: string): number {
+  let h = 0x811c9dc5
+  for (let i = 0; i < name.length; i++) {
+    h ^= name.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return h >>> 0
+}
+
+/// A table's colour: the one it was given, else one picked from its name.
+export function modelTone(model: Pick<DbModel, "name" | "color">): { id: string; dot: string; line: string; auto: boolean } {
+  const set = GROUP_COLORS.find((c) => c.id === model.color)
+  const c = set ?? TABLE_COLORS[nameHash(model.name) % TABLE_COLORS.length]!
+  return { id: c.id, dot: c.dot, line: c.line, auto: !set }
+}
+
 /// The first colour no group uses yet (so a new group stands out).
 export function nextColor(doc: DbSchemaDoc): GroupColor["id"] {
   const used = new Set(effectiveGroups(doc).map((g) => g.color))

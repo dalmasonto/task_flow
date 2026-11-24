@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { Background, Controls, type Edge, MarkerType, MiniMap, type Node, type NodeChange, ReactFlow, ReactFlowProvider, type Viewport, applyNodeChanges, useOnViewportChange, useReactFlow, useViewport } from "@xyflow/react"
 import { readViewportRow, writeViewportRow } from "@/pages/design/design-ui-state"
 import "@xyflow/react/dist/style.css"
-import { DatabaseIcon, GitBranchIcon, HashIcon, HistoryIcon, MessageSquareIcon, MinusIcon, MousePointerClickIcon, PlusIcon, RefreshCwIcon, TableIcon, XIcon } from "lucide-react"
+import { DatabaseIcon, GitBranchIcon, HashIcon, HistoryIcon, LayoutGridIcon, MessageSquareIcon, MinusIcon, MousePointerClickIcon, PlusIcon, RefreshCwIcon, TableIcon, WorkflowIcon, XIcon } from "lucide-react"
 
 import { useAgentChat } from "@/components/chat/use-agent-chat"
 import { Button } from "@/components/ui/button"
@@ -46,7 +46,7 @@ import { useWorkspace } from "../workspace"
 import { DataTab } from "./data-tab"
 import { cardinality, facingSides, fkEdges, layoutModels, relatedModels, sourceHandle, targetHandle, toneFor, withModel } from "./db-graph"
 import { DbTableNode } from "./db-table-node"
-import { addRelation, deleteGroup, effectiveGroups, upsertGroup } from "./db-groups"
+import { addRelation, deleteGroup, effectiveGroups, groupTone, modelTone, upsertGroup } from "./db-groups"
 import { GroupDialog } from "./group-dialog"
 import { ModelEditor } from "./model-editor"
 import { ModelsPanel } from "./models-panel"
@@ -101,6 +101,8 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
   const [versionsOpen, setVersionsOpen] = useState(false)
   // Remembered per user in IndexedDB (taskflow_design_ui.panelPrefs).
   const [chatOpen, setChatOpen] = usePanelOpen("db.chat", currentUser?.id ?? null, true)
+  // Map or Grid, remembered per user like the panels.
+  const [gridView, setGridView] = usePanelOpen("db.gridView", currentUser?.id ?? null, false)
   // The map's last pan and zoom (per user, per project), mirrored in
   // localStorage so the first paint already uses it.
   const viewKey = `db.${projectId ?? 0}`
@@ -151,7 +153,7 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
         type: "table",
         position: positions.get(m.name) ?? layout.get(m.name) ?? { x: 0, y: 0 },
         measured: measured.get(m.name),
-        data: { model: m, dot: toneFor(doc, m.group).dot, faded: related ? !related.has(m.name) : false, selected: openModel?.name === m.name },
+        data: { model: m, dot: modelTone(m).dot, line: modelTone(m).line, groupDot: m.group ? toneFor(doc, m.group).dot : null, faded: related ? !related.has(m.name) : false, selected: openModel?.name === m.name },
       })),
     [doc, layout, positions, measured, related, openModel],
   )
@@ -162,8 +164,10 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
     // each get their own offset, so stacked lines stay readable.
     const lane = new Map<string, number>()
     return fkEdges(doc).map((e) => {
-        const target = doc.models.find((m) => m.name === e.target)
-        const colour = toneFor(doc, target?.group).line
+        // An arrow wears the colour of the table it starts from (the one
+        // holding the foreign key), so you can follow each table's lines.
+        const from = doc.models.find((m) => m.name === e.source)
+        const colour = from ? modelTone(from).line : "var(--muted-foreground)"
         const dim = related && !(related.has(e.source) && related.has(e.target))
         const at = (name: string) => (positions.get(name) ?? layout.get(name) ?? { x: 0 }).x
         const sides = facingSides(at(e.source), at(e.target), e.selfJoin)
@@ -307,7 +311,18 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
             <PlusIcon />
             <span className="hidden sm:inline">New model</span>
           </Button>
-          {tab === "schema" && doc.models.length ? <ZoomControls /> : null}
+          {tab === "schema" && doc.models.length ? (
+            // Map (the diagram) or Grid (every table as a card, by group).
+            <div className="inline-flex rounded-full bg-muted p-0.5 text-xs" role="radiogroup" aria-label="Schema view">
+              {([false, true] as const).map((g) => (
+                <button key={String(g)} type="button" role="radio" aria-checked={gridView === g} onClick={() => setGridView(g)} className={cn("inline-flex h-7 items-center gap-1.5 rounded-full px-3", gridView === g ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                  {g ? <LayoutGridIcon className="size-3.5" /> : <WorkflowIcon className="size-3.5" />}
+                  {g ? "Grid" : "Map"}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {tab === "schema" && doc.models.length && !gridView ? <ZoomControls /> : null}
         </div>
       </div>
 
@@ -340,6 +355,8 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>
+            ) : gridView ? (
+              <SchemaGrid doc={doc} selected={openModel?.name ?? null} onOpen={open} />
             ) : (
               <>
                 <ReactFlow
@@ -549,6 +566,59 @@ function ViewportMemory({ userId, viewKey }: { userId: number | null; viewKey: s
     },
   })
   return null
+}
+
+/// Every table as a card, grouped by group, in a responsive grid: a calmer
+/// way to scan a big schema than the map. Cards wear the table's colour.
+function SchemaGrid({ doc, selected, onOpen }: { doc: DbSchemaDoc; selected: string | null; onOpen: (name: string) => void }) {
+  const groups = effectiveGroups(doc)
+  const sections = [
+    ...groups.map((g) => ({ key: g.slug, name: g.name, dot: groupTone(doc, g.slug).dot, models: doc.models.filter((m) => m.group === g.slug) })),
+    { key: "", name: "No group", dot: "bg-muted-foreground/50", models: doc.models.filter((m) => !m.group || !groups.some((g) => g.slug === m.group)) },
+  ].filter((s) => s.models.length)
+  return (
+    <div className="h-full overflow-y-auto p-4">
+      {sections.map((sec) => (
+        <section key={sec.key || "none"} className="mb-6">
+          <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+            <span className={cn("size-2 rounded-full", sec.dot)} aria-hidden />
+            {sec.name}
+            <span className="rounded-full bg-muted px-1.5 text-xs font-normal text-muted-foreground tabular-nums">{sec.models.length}</span>
+          </h3>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3">
+            {sec.models.map((m) => {
+              const tone = modelTone(m)
+              const fks = m.fields.filter((f) => f.type === "fk").length
+              return (
+                <button
+                  key={m.name}
+                  type="button"
+                  onClick={() => onOpen(m.name)}
+                  className={cn("flex flex-col overflow-hidden rounded-lg border bg-card text-left text-xs shadow-sm transition hover:shadow-md", selected === m.name && "ring-2 ring-ring")}
+                >
+                  <span className="flex items-center gap-2 border-b px-3 py-2" style={{ backgroundColor: `color-mix(in oklab, ${tone.line} 10%, transparent)` }}>
+                    <span className={cn("size-2.5 rounded-full", tone.dot)} aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-mono text-[13px] font-semibold">{m.name}</span>
+                    <span className="text-muted-foreground tabular-nums">{m.fields.length} fields{fks ? ` · ${fks} FK` : ""}</span>
+                  </span>
+                  <span className="block max-h-48 overflow-hidden">
+                    {m.fields.slice(0, 8).map((f) => (
+                      <span key={f.name} className="flex items-center gap-2 border-b px-3 py-1 last:border-b-0">
+                        <span className="w-5 shrink-0 text-[10px] font-semibold text-muted-foreground">{f.primary_key ? "PK" : f.type === "fk" ? <span className="text-link">FK</span> : ""}</span>
+                        <span className="min-w-0 flex-1 truncate font-mono">{f.name}</span>
+                        <span className="shrink-0 font-mono text-muted-foreground">{f.type === "fk" ? (f.fk?.model ?? "fk") : f.type}</span>
+                      </span>
+                    ))}
+                    {m.fields.length > 8 ? <span className="block px-3 py-1 text-muted-foreground">+{m.fields.length - 8} more</span> : null}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  )
 }
 
 /// database.html's "− 100% +" in the toolbar.

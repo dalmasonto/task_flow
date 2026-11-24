@@ -85,3 +85,14 @@ describe("addRelation", () => {
     expect(fieldNameFor("TaskflowProject")).toBe("taskflow_project")
   })
 })
+
+describe("modelTone", () => {
+  it("picks a stable colour from the name, and honours a chosen one", async () => {
+    const { modelTone } = await import("./db-groups")
+    expect(modelTone({ name: "User" })).toEqual(modelTone({ name: "User" }))
+    expect(modelTone({ name: "User" }).auto).toBe(true)
+    expect(modelTone({ name: "User" }).id).not.toBe("idle")
+    expect(modelTone({ name: "User", color: "failed" })).toMatchObject({ id: "failed", auto: false })
+    expect(modelTone({ name: "User", color: "#fff" }).auto).toBe(true)
+  })
+})

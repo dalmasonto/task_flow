@@ -25,7 +25,7 @@ import { DB_FIELD_TYPES, type DbField, type DbModel, type DbSchemaDoc } from "@/
 import { cn } from "@/lib/utils"
 
 import { suggestedTarget } from "./db-graph"
-import { addRelation, effectiveGroups, groupTone, type RelationKind } from "./db-groups"
+import { addRelation, effectiveGroups, GROUP_COLORS, groupTone, modelTone, type RelationKind } from "./db-groups"
 
 const FLAGS: Array<[keyof DbField, string]> = [
   ["optional", "Optional"],
@@ -142,6 +142,32 @@ export function ModelEditor({
           <Button variant="outline" size="icon-sm" aria-label="New group" title="New group" onClick={onNewGroup}>
             <FolderPlusIcon />
           </Button>
+        </div>
+        {/* The table's colour: its header and the arrows that start from it. */}
+        <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Table colour">
+          <span className="mr-1 text-xs text-muted-foreground">Colour</span>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={!draft.color}
+            onClick={() => setDraft({ ...draft, color: undefined })}
+            title="Pick one from the name"
+            className={cn("h-6 rounded-full border px-2 text-[11px]", !draft.color ? "border-primary bg-primary/10 font-medium text-foreground" : "border-border text-muted-foreground hover:text-foreground")}
+          >
+            Auto
+          </button>
+          {GROUP_COLORS.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              role="radio"
+              aria-checked={draft.color === c.id}
+              aria-label={c.label}
+              title={c.label}
+              onClick={() => setDraft({ ...draft, color: c.id })}
+              className={cn("size-5 rounded-full ring-offset-2 ring-offset-background transition", c.dot, draft.color === c.id ? "ring-2 ring-foreground" : modelTone({ name: draft.name }).id === c.id && !draft.color ? "ring-1 ring-muted-foreground/50" : "hover:scale-110")}
+            />
+          ))}
         </div>
         <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1">

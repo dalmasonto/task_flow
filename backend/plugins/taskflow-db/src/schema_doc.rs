@@ -60,6 +60,10 @@ pub struct Model {
     /// A free label used to colour and cluster the diagram (an app, a plugin).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// The table's own colour (one of `GROUP_COLORS`). Absent = the client
+    /// picks one from the name, so every table has a stable colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     #[serde(default)]
     pub fields: Vec<Field>,
     /// Sample or seed rows for the Data tab: field name -> value.
@@ -171,6 +175,11 @@ pub fn validate(doc: &SchemaDoc) -> Vec<String> {
         let m = &model.name;
         if !is_identifier(m) {
             errors.push(format!("model `{m}`: the name must be an identifier (letters, digits, _)"));
+        }
+        if let Some(c) = &model.color {
+            if !GROUP_COLORS.contains(&c.as_str()) {
+                errors.push(format!("model `{m}`: unknown colour `{c}` (one of {})", GROUP_COLORS.join(", ")));
+            }
         }
         if !seen.insert(m.as_str()) {
             errors.push(format!("model `{m}` appears twice"));
@@ -343,6 +352,7 @@ mod tests {
                 Model {
                     name: "Agent".into(),
                     group: Some("agents".into()),
+                    color: None,
                     fields: vec![
                         Field { primary_key: true, ..field("id", "i64") },
                         Field {
@@ -356,6 +366,14 @@ mod tests {
                 Model { name: "Project".into(), fields: vec![field("id", "i64")], ..Model::default() },
             ],
         }
+    }
+
+    #[test]
+    fn a_model_colour_must_be_a_known_one() {
+        let mut doc = SchemaDoc { groups: vec![], models: vec![Model { name: "Note".into(), color: Some("chart-3".into()), fields: vec![field("id", "i64")], ..Default::default() }] };
+        assert!(validate(&doc).iter().all(|e| !e.contains("colour")), "{:?}", validate(&doc));
+        doc.models[0].color = Some("#ff0000".into());
+        assert!(validate(&doc).iter().any(|e| e.contains("unknown colour")), "{:?}", validate(&doc));
     }
 
     #[test]

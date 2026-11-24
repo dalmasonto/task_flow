@@ -22,6 +22,8 @@ export type DbField = {
 export type DbModel = {
   name: string
   group?: string
+  /// The table's own colour (a GROUP_COLORS id). Absent = picked from the name.
+  color?: string
   fields: DbField[]
   samples?: Record<string, unknown>[]
 }
