@@ -38,8 +38,8 @@ export type NavItem = {
 export type NavGroup = {
   title: string
   collapsible?: boolean
-  /// Drawn on a light tinted card so it reads as its own block.
-  tinted?: boolean
+  /// Pinned to the sidebar's bottom, above the account menu, outside the scroll.
+  pinned?: boolean
   items: NavItem[]
 }
 
@@ -56,25 +56,27 @@ export const V3_NAV: NavGroup[] = [
     ],
   },
   {
-    // A standalone, tinted section (not folded): the project's own tools.
+    // The project's own tools that people open daily.
     title: "Project",
-    tinted: true,
     items: [
       { id: "design", label: "Design", icon: PaletteIcon, href: "/v3/design", count: "designUnread" },
       { id: "database", label: "Database", icon: DatabaseIcon, href: "/v3/database" },
-      { id: "toolbox", label: "Toolbox", icon: WrenchIcon, href: "/v3/toolbox" },
-      { id: "media", label: "Media", icon: ImageIcon, href: "/v3/media" },
-      { id: "invites", label: "Invites", icon: UserPlusIcon, href: "/v3/invites", count: "pendingInvites" },
       // Agents are added and keyed here (the old Agents page is gone).
       { id: "api", label: "Agents & keys", icon: KeyRoundIcon, href: "/v3/api-keys" },
-      { id: "settings", label: "Settings", icon: SettingsIcon, href: "/v3/project/settings" },
     ],
   },
   {
-    title: "Insights",
+    // Pinned above the account menu, outside the scroll (like Jupiter's
+    // "Your data"): reachable from anywhere, out of the way of daily work.
+    title: "More",
+    pinned: true,
     items: [
       { id: "decisions", label: "Decisions", icon: ScaleIcon, href: "/v3/decisions", count: "decisions" },
       { id: "activity", label: "Activity", icon: ActivityIcon, href: "/v3/activity" },
+      { id: "toolbox", label: "Toolbox", icon: WrenchIcon, href: "/v3/toolbox" },
+      { id: "media", label: "Media", icon: ImageIcon, href: "/v3/media" },
+      { id: "invites", label: "Invites", icon: UserPlusIcon, href: "/v3/invites", count: "pendingInvites" },
+      { id: "settings", label: "Settings", icon: SettingsIcon, href: "/v3/project/settings" },
     ],
   },
 ]

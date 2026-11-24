@@ -285,6 +285,42 @@ function RailToggle() {
   )
 }
 
+/// The sidebar's pinned "More" block: above the account menu, always in view,
+/// foldable (remembered on this device) for short screens.
+function PinnedGroup({ title, children }: { title: string; children: ReactNode }) {
+  const key = `v3.sidebar.${title.toLowerCase()}.open`
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(key) !== "0"
+    } catch {
+      return true
+    }
+  })
+  const toggle = (o: boolean) => {
+    setOpen(o)
+    try {
+      localStorage.setItem(key, o ? "1" : "0")
+    } catch {
+      /* private mode: this visit only */
+    }
+  }
+  return (
+    <Collapsible open={open} onOpenChange={toggle} className="group/pinned border-t border-sidebar-border">
+      <SidebarGroup className="py-1">
+        <SidebarGroupLabel render={<CollapsibleTrigger />} className={cn(LABEL, "gap-1 group-data-[collapsible=icon]:hidden")}>
+          <ChevronRightIcon className="transition-transform group-data-[open]/pinned:rotate-90" />
+          {title}
+        </SidebarGroupLabel>
+        <CollapsibleContent>
+          <SidebarGroupContent>
+            <SidebarMenu>{children}</SidebarMenu>
+          </SidebarGroupContent>
+        </CollapsibleContent>
+      </SidebarGroup>
+    </Collapsible>
+  )
+}
+
 function UserMenu() {
   const { currentUser, logout } = useWorkspace()
   const navigate = useNavigate()
@@ -399,7 +435,7 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent>
-          {V3_NAV.map((group, gi) => {
+          {V3_NAV.filter((g) => !g.pinned).map((group, gi) => {
             const menu = (
               <SidebarMenu>
                 {group.items
@@ -409,12 +445,7 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
                   ))}
               </SidebarMenu>
             )
-            const block = group.tinted ? (
-              <SidebarGroup key={group.title} className="px-2 py-1.5">
-                <SidebarGroupLabel className={LABEL}>{group.title}</SidebarGroupLabel>
-                <SidebarGroupContent>{menu}</SidebarGroupContent>
-              </SidebarGroup>
-            ) : !group.collapsible ? (
+            const block = !group.collapsible ? (
               <SidebarGroup key={group.title}>
                 <SidebarGroupLabel className={LABEL}>{group.title}</SidebarGroupLabel>
                 <SidebarGroupContent>{menu}</SidebarGroupContent>
@@ -446,8 +477,15 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
           <ChatSection title="Rooms" rows={side.rooms} pathname={pathname} action={{ label: "New room", to: "/v3/chat?new=room" }} />
           <ChatSection title="Direct messages" rows={side.dms} pathname={pathname} action={{ label: "New message", to: "/v3/chat?new=dm" }} avatars />
         </SidebarContent>
-        <SidebarFooter>
-          <SidebarMenu>
+        <SidebarFooter className="gap-0 p-0">
+          {V3_NAV.filter((g) => g.pinned).map((group) => (
+            <PinnedGroup key={group.title} title={group.title}>
+              {group.items.map((item) => (
+                <NavLink key={item.id} item={item} active={item.id === active} counts={navCounts} mention={false} />
+              ))}
+            </PinnedGroup>
+          ))}
+          <SidebarMenu className="border-t border-sidebar-border p-2">
             <SidebarMenuItem>
               <UserMenu />
             </SidebarMenuItem>

@@ -1,10 +1,14 @@
 /// The ⌘K palette (design: command-palette.html): tasks, agents with their
 /// quick actions, actions, and every page. Reads App's live state only; the
 /// palette never fetches. "Ask an agent" arrives with the v3 chat (group 5).
+import { useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { MessageSquareIcon, MoonIcon, PencilIcon, PlusIcon, SunIcon, TerminalIcon } from "lucide-react"
+import { Command as CommandPrimitive } from "cmdk"
+import { MessageSquareIcon, MoonIcon, PencilIcon, PlusIcon, SearchIcon, SunIcon, TerminalIcon, XIcon } from "lucide-react"
 
-import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
+import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Kbd } from "@/components/ui/kbd"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 import { cn } from "@/lib/utils"
 
@@ -32,17 +36,55 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const tasks = paletteTasks(projectTasks)
   const dark = useIsDark()
 
+  const [query, setQuery] = useState("")
+  const input = useRef<HTMLInputElement>(null)
+  const setOpen = (o: boolean) => {
+    if (!o) setQuery("")
+    onOpenChange(o)
+  }
+
   const go = (to: string) => {
-    onOpenChange(false)
+    setOpen(false)
     navigate(to)
   }
 
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange} title="Command palette" description="Search tasks, agents and pages, or run an action">
-      {/* This shadcn version's CommandDialog doesn't provide the cmdk root itself. */}
-      <Command>
-        <CommandInput placeholder="Search tasks, agents and pages" />
-        <CommandList className="max-h-[min(28rem,70vh)]">
+    // Opens near the top (like a browser's address bar), wide, one surface:
+    // the input row is the header, the list scrolls under it, keys at the foot.
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent
+        showCloseButton={false}
+        className="top-[10vh] w-[min(44rem,calc(100vw-2rem))] max-w-none translate-y-0 gap-0 overflow-hidden p-0 v3:gap-0 v3:rounded-2xl v3:bg-popover v3:p-0 data-ending-style:scale-[0.98] data-starting-style:scale-[0.98]"
+      >
+        <DialogTitle className="sr-only">Search</DialogTitle>
+        <DialogDescription className="sr-only">Search tasks, agents and pages, or run an action</DialogDescription>
+      <Command className="rounded-none bg-transparent p-0">
+        <div className="flex items-center gap-2 border-b border-border px-4">
+          <SearchIcon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+          <CommandPrimitive.Input
+            ref={input}
+            value={query}
+            onValueChange={setQuery}
+            placeholder="Search tasks, agents and pages, or type a command…"
+            className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("")
+                input.current?.focus()
+              }}
+              className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              Clear
+            </button>
+          ) : null}
+          <button type="button" onClick={() => setOpen(false)} aria-label="Close search" title="Close (Esc)" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+            <XIcon className="size-4" />
+          </button>
+        </div>
+        <CommandList className="max-h-[min(30rem,65vh)] p-2">
           <CommandEmpty>Nothing matches. Try a task number like #721.</CommandEmpty>
 
           {tasks.length > 0 ? (
@@ -105,7 +147,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
             <CommandItem
               value="switch theme dark light mode"
               onSelect={() => {
-                onOpenChange(false)
+                setOpen(false)
                 void toggleTheme()
               }}
             >
@@ -133,7 +175,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                   value={`project ${p.name}`}
                   onSelect={() => {
                     chooseProject(p.id)
-                    onOpenChange(false)
+                    setOpen(false)
                   }}
                 >
                   <span className="truncate">{p.name}</span>
@@ -143,7 +185,13 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
             </CommandGroup>
           ) : null}
         </CommandList>
+        <div className="flex items-center gap-4 border-t border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> to move</span>
+          <span className="flex items-center gap-1"><Kbd>Enter</Kbd> to open</span>
+          <span className="ml-auto flex items-center gap-1"><Kbd>Esc</Kbd> to close</span>
+        </div>
       </Command>
-    </CommandDialog>
+      </DialogContent>
+    </Dialog>
   )
 }
