@@ -6,9 +6,10 @@
 /// server decides who may do what; `roomPowers` only hides controls that
 /// would be refused.
 import { useState } from "react"
-import { ArchiveIcon, ArchiveRestoreIcon, PencilIcon, PlusIcon, StarIcon, StarOffIcon, UserMinusIcon, XIcon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, PencilIcon, PlusIcon, StarIcon, UserMinusIcon, XIcon } from "lucide-react"
 
 import type { ChannelMark } from "@/lib/chat-summary-api"
+import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 
 import type { TaskflowAgentChannel } from "@/api/client"
@@ -131,6 +132,28 @@ function About({ channel, powers, onSaved, startEditing = false }: { channel: Ta
   )
 }
 
+/// A big toggle tile for "For you": tinted icon, label, one-line hint.
+function MarkTile({ active, tone, icon, label, hint, onClick }: { active: boolean; tone: "amber" | "primary"; icon: React.ReactNode; label: string; hint: string; onClick: () => void }) {
+  const tint = tone === "amber" ? "bg-amber-500/15 text-amber-600 dark:text-amber-400" : "bg-primary/12 text-primary"
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "group flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition-all hover:-translate-y-px hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring",
+        active ? (tone === "amber" ? "border-amber-500/40 bg-amber-500/5" : "border-primary/40 bg-primary/5") : "border-border bg-card hover:border-foreground/20",
+      )}
+    >
+      <span className={cn("flex size-8 items-center justify-center rounded-full transition-colors", active ? tint : "bg-muted text-muted-foreground group-hover:text-foreground")}>{icon}</span>
+      <span className="min-w-0">
+        <span className="block text-sm font-medium leading-tight">{label}</span>
+        <span className="block text-xs text-muted-foreground">{hint}</span>
+      </span>
+    </button>
+  )
+}
+
 export function RoomPanel({
   channel,
   members,
@@ -241,16 +264,24 @@ export function RoomPanel({
         {onMark ? (
           <section className="border-b border-border px-4 py-3">
             <p className="mb-2 text-xs font-medium text-muted-foreground">For you</p>
-            <div className="grid gap-1.5">
-              <Button variant="outline" size="sm" className="w-full justify-start" aria-pressed={myMark === "favorite"} onClick={() => onMark(myMark === "favorite" ? null : "favorite")}>
-                {myMark === "favorite" ? <StarOffIcon /> : <StarIcon />}
-                {myMark === "favorite" ? "Remove from favorites" : "Add to favorites"}
-              </Button>
+            <div className="grid grid-cols-2 gap-2">
+              <MarkTile
+                active={myMark === "favorite"}
+                tone="amber"
+                icon={<StarIcon className={cn("size-4", myMark === "favorite" && "fill-current")} />}
+                label={myMark === "favorite" ? "Favorited" : "Favorite"}
+                hint={myMark === "favorite" ? "Tap to remove" : "Pin to the top"}
+                onClick={() => onMark(myMark === "favorite" ? null : "favorite")}
+              />
               {!channel.archived ? (
-                <Button variant="outline" size="sm" className="w-full justify-start" aria-pressed={myMark === "archived"} onClick={() => onMark(myMark === "archived" ? null : "archived")}>
-                  {myMark === "archived" ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-                  {myMark === "archived" ? "Unarchive for me" : "Archive for me"}
-                </Button>
+                <MarkTile
+                  active={myMark === "archived"}
+                  tone="primary"
+                  icon={myMark === "archived" ? <ArchiveRestoreIcon className="size-4" /> : <ArchiveIcon className="size-4" />}
+                  label={myMark === "archived" ? "Archived" : "Archive"}
+                  hint={myMark === "archived" ? "Tap to restore" : "Hide from my list"}
+                  onClick={() => onMark(myMark === "archived" ? null : "archived")}
+                />
               ) : null}
             </div>
           </section>
