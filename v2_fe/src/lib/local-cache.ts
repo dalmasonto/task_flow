@@ -157,3 +157,22 @@ export async function loadMeta<T>(userId: number, key: string): Promise<T | null
   const row = await withTimeout(dbFor(userId).meta.get(key), undefined)
   return (row?.value as T | undefined) ?? null
 }
+
+/// Apply a chat slice over the workspace without losing rows already held:
+/// messages and attachments are unioned by id (the slice's copy wins, pending
+/// optimistic bubbles stay); every other key is replaced as before.
+export function mergeChatSlice<W extends Pick<TaskflowWorkspace, "agentMessages" | "messageAttachments">>(ws: W, slice: Partial<TaskflowWorkspace>): W {
+  const out = { ...ws, ...slice } as W
+  if (slice.agentMessages) {
+    const fresh = new Set(slice.agentMessages.map((m) => ("id" in m ? m.id : -1)))
+    const kept = ws.agentMessages.filter((m) => !("id" in m) || typeof m.id !== "number" || !fresh.has(m.id))
+    out.agentMessages = [...kept, ...slice.agentMessages].sort(
+      (a, b) => ("id" in a && typeof a.id === "number" ? a.id : Infinity) - ("id" in b && typeof b.id === "number" ? b.id : Infinity),
+    )
+  }
+  if (slice.messageAttachments) {
+    const fresh = new Set(slice.messageAttachments.map((a) => a.id))
+    out.messageAttachments = [...ws.messageAttachments.filter((a) => !fresh.has(a.id)), ...slice.messageAttachments]
+  }
+  return out
+}

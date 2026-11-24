@@ -36,7 +36,7 @@ import { readDefaultProjectId, writeDefaultProjectId } from "@/lib/site-config"
 import { type BoardColumnId } from "@/lib/board-columns"
 import { Input } from "@/components/ui/input"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
-import { clearLocalCache, loadProjects, loadWorkspace, saveProjects, saveWorkspace, withCached } from "@/lib/local-cache"
+import { clearLocalCache, loadProjects, loadWorkspace, mergeChatSlice, saveProjects, saveWorkspace, withCached } from "@/lib/local-cache"
 import { fetchCurrentUser, hasStoredAuthSession, getStoredUser, logoutUser, type AuthUser } from "@/lib/auth-api"
 import type { TaskflowAgentMessage, TaskflowMessageAttachment, TaskflowProjectUpdate, TaskflowTaskCreate, TaskflowTaskStatus, TaskflowTaskUpdate } from "@/api/client"
 import { emitDesignRealtimeEvent } from "@/lib/design-realtime"
@@ -679,7 +679,10 @@ function App() {
 
           const cached = userId != null ? await loadWorkspace(userId, workspace.project.id) : null
           if (!loadSeqRef.current.isCurrent(seq)) return
-          setLiveWorkspace(withCached(workspace, cached))
+          // What's already on screen (painted from the cache, plus any room
+          // page fetched since) beats the stored snapshot: replacing it made
+          // messages appear, vanish and come back.
+          setLiveWorkspace((cur) => withCached(workspace, cur?.project.id === workspace.project.id ? cur : cached))
           if (userId != null) void saveProjects(userId, nextProjects, nextActiveProjectId)
           // #56: a fresh CORE workspace carries empty board/chat/activity arrays,
           // so it silently discards any slice already merged in. Bumping the epoch
@@ -1501,7 +1504,10 @@ function App() {
     if (chatNeeded && !slices.chat) {
       slices.chat = true
       void fetchWorkspaceChat(projectId)
-        .then((slice) => applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, ...slice })))
+        // Messages and their files MERGE: the slice is only the project's
+        // newest page, and replacing would drop the open room's older rows
+        // (cached or paged in) until the room refetched them: a flicker.
+        .then((slice) => applyWorkspaceUpdate(projectId, (workspace) => mergeChatSlice(workspace, slice)))
         .catch(() => {
           slices.chat = false
           // This slice carries the channel list, so a failure here is one.
