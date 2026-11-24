@@ -17,7 +17,7 @@ import { timeAgo } from "../lib/time"
 import { V3Shell } from "../shell/V3Shell"
 import { useWorkspace } from "../workspace"
 import { filterIsActive } from "./board-logic"
-import { BoardToolbar, NewTaskButton } from "./BoardPage"
+import { BoardToolbar } from "./BoardPage"
 import { PriorityMark } from "./TaskCard"
 import { columnKeyOf, columnStats } from "./columns"
 import { useBoardColumns } from "./use-board-columns"
@@ -27,7 +27,7 @@ import { NewTaskLink, TaskLink } from "../components/task-link"
 const GRID = "grid grid-cols-[1rem_3.5rem_minmax(0,1fr)_1.5rem] items-center gap-3 md:grid-cols-[1rem_3.5rem_minmax(0,1fr)_9rem_5rem_6rem]"
 
 export function BoardListPage() {
-  const { activeProject, board } = useWorkspace()
+  const { board } = useWorkspace()
   const now = useLivenessNow()
   const [filter, setFilter] = useBoardFilter()
   const { shown, card, count, repos, all, rawById } = useBoardData(filter)
@@ -36,7 +36,7 @@ export function BoardListPage() {
   const keyOfTask = (t: Task) => columnKeyOf(cols.columns, statusOf(t), rawById.get(t.id)?.status_column)
 
   return (
-    <V3Shell title="Board" flush actions={activeProject ? <NewTaskButton /> : null}>
+    <V3Shell title="Board" flush>
       <div className="flex h-full min-h-0 flex-col">
         <BoardToolbar view="list" filter={filter} onFilter={setFilter} repos={repos} shown={shown.length} count={count} />
         <div className="min-h-0 flex-1 overflow-y-auto">

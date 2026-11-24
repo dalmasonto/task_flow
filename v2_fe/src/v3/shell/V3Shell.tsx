@@ -3,7 +3,7 @@
 /// workspace data, never a placeholder.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
-import { BotIcon, GlobeIcon, PanelLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, CircleDotIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon } from "lucide-react"
+import { BotIcon, ChevronDownIcon, GlobeIcon, MoonIcon, SunIcon, PanelLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon } from "lucide-react"
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -52,6 +52,7 @@ import { useSidebarData } from "./use-sidebar-data"
 import { OfflineBanner } from "../system/OfflineBanner"
 import { WaitingBanner } from "./WaitingBanner"
 import { useScrollMemory } from "./use-scroll-memory"
+import { toggleTheme, useIsDark } from "./theme-action"
 
 /// tf-shell's group labels: sentence case, muted, not the primitive's small caps.
 const LABEL = "text-xs font-medium normal-case text-muted-foreground"
@@ -62,7 +63,7 @@ const MENTION = "rounded-full bg-primary px-1.5 text-primary-foreground ring-0 p
 
 /// tf-shell's rows: 32px, rounded-md, a quiet active state (no ring, medium
 /// weight). The shared primitive is v2's too, so v3 overrides it here.
-const ITEM = "h-8 rounded-md data-active:font-medium data-active:ring-0 [&>svg]:text-muted-foreground data-active:[&>svg]:text-sidebar-primary"
+const ITEM = "h-8 rounded-lg data-active:font-medium data-active:ring-0 data-active:overflow-visible data-active:before:absolute data-active:before:inset-y-1.5 data-active:before:-left-2 data-active:before:w-1 data-active:before:rounded-full data-active:before:bg-sidebar-primary data-active:before:content-[''] [&>svg]:text-muted-foreground data-active:[&>svg]:text-sidebar-primary group-data-[collapsible=icon]:data-active:before:hidden"
 
 /// tf-shell's count pill: flat, no ring, vertically centred on a 32px row.
 const BADGE = "top-1.5! rounded-full bg-muted px-1.5 font-medium text-foreground ring-0 peer-data-active/menu-button:bg-muted"
@@ -203,39 +204,52 @@ function ChatSection({ title, rows, pathname, action, avatars }: { title: string
   )
 }
 
-/// The design's Create (+) menu: everything you can start from anywhere.
-function CreateMenu() {
+/// The header's standing actions: New task (primary), Add agent, and a "+"
+/// menu for the rest of what you can start from anywhere.
+function HeaderActions() {
   const detail = useDetail()
   const navigate = useNavigate()
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button size="icon-sm" aria-label="Create" title="Create" />}>
+    <>
+      <Button size="sm" onClick={() => detail.open({ kind: "new-task", status: "not_started" })}>
         <PlusIcon />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-56" align="end">
-        <DropdownMenuItem onClick={() => detail.open({ kind: "new-task", status: "not_started" })}>
-          <CircleDotIcon />
-          New task
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => navigate("/v3/chat?new=dm")}>
-          <MessageSquareIcon />
-          New message
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => navigate("/v3/chat?new=room")}>
-          <HashIcon />
-          New room
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => navigate("/v3/agents/launch")}>
-          <TerminalIcon />
-          Launch an agent
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => navigate("/v3/agents/new")}>
-          <BotIcon />
-          Add an agent
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        <span className="hidden sm:inline">New task</span>
+      </Button>
+      <Button size="sm" variant="outline" className="hidden md:inline-flex" onClick={() => navigate("/v3/api-keys/new")}>
+        <BotIcon />
+        Add agent
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="More to create" title="More to create" />}>
+          <ChevronDownIcon />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="w-52" align="end">
+          <DropdownMenuItem onClick={() => navigate("/v3/chat?new=dm")}>
+            <MessageSquareIcon />
+            New message
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => navigate("/v3/chat?new=room")}>
+            <HashIcon />
+            New room
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => navigate("/v3/agents/launch")}>
+            <TerminalIcon />
+            Launch an agent
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  )
+}
+
+/// Light / dark, top right (saved to the account like Settings does).
+function ThemeToggle() {
+  const dark = useIsDark()
+  return (
+    <Button variant="ghost" size="icon-sm" aria-label={dark ? "Switch to light" : "Switch to dark"} title={dark ? "Light theme" : "Dark theme"} onClick={() => void toggleTheme()}>
+      {dark ? <SunIcon /> : <MoonIcon />}
+    </Button>
   )
 }
 
@@ -294,7 +308,7 @@ function UserMenu() {
         </span>
         <ChevronsUpDownIcon className="ml-auto size-4 text-muted-foreground" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-60" side="top" align="start">
+      <DropdownMenuContent className="w-60" side="right" align="end" sideOffset={10}>
         <DropdownMenuItem onClick={() => navigate("/v3/account/profile")}>
           <UserIcon />
           Profile
@@ -383,14 +397,6 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
               <RailToggle />
             </SidebarMenuItem>
           </SidebarMenu>
-          <div className="flex items-center gap-1.5 group-data-[collapsible=icon]:hidden">
-            <Button variant="outline" size="sm" className="flex-1 justify-start text-muted-foreground" onClick={() => setPaletteOpen(true)}>
-              <SearchIcon />
-              Search
-              <Kbd className="ml-auto">Ctrl K</Kbd>
-            </Button>
-            <CreateMenu />
-          </div>
         </SidebarHeader>
         <SidebarContent>
           {V3_NAV.map((group, gi) => {
@@ -405,10 +411,8 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
             )
             const block = group.tinted ? (
               <SidebarGroup key={group.title} className="px-2 py-1.5">
-                <div className="rounded-lg border border-sidebar-border/70 bg-sidebar-accent/40 p-1 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0">
-                  <SidebarGroupLabel className={cn(LABEL, "h-7")}>{group.title}</SidebarGroupLabel>
-                  <SidebarGroupContent>{menu}</SidebarGroupContent>
-                </div>
+                <SidebarGroupLabel className={LABEL}>{group.title}</SidebarGroupLabel>
+                <SidebarGroupContent>{menu}</SidebarGroupContent>
               </SidebarGroup>
             ) : !group.collapsible ? (
               <SidebarGroup key={group.title}>
@@ -451,23 +455,48 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
         </SidebarFooter>
       </Sidebar>
       <SidebarInset className="h-svh min-w-0 overflow-hidden">
+        {/* One static header on every page: search on the left, the app's
+            standing actions on the right. Page titles and page actions live
+            in the page (PageHeading), not here. */}
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4">
           <SidebarTrigger className="-ml-1 md:hidden" />
-          <h1 className="truncate text-base font-semibold">{title}</h1>
-          <div className="ml-auto flex items-center gap-2">
-            {actions}
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="flex h-9 w-full max-w-md min-w-0 items-center gap-2 rounded-lg border border-input bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label="Search or jump to (Ctrl K)"
+          >
+            <SearchIcon className="size-4 shrink-0" />
+            <span className="truncate">Search tasks, rooms, agents, pages…</span>
+            <Kbd className="ml-auto hidden sm:inline-flex">Ctrl K</Kbd>
+          </button>
+          <div className="ml-auto flex items-center gap-1.5">
             <LiveStatus />
             <LiveChip agents={side.agents} />
+            <HeaderActions />
+            <ThemeToggle />
           </div>
         </header>
         <OfflineBanner />
         <WaitingBanner waiting={side.waiting} />
+        {flush && actions ? (
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4">
+            <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h1>
+            {actions}
+          </div>
+        ) : null}
         <main ref={mainRef} className={cn("min-h-0 flex-1 overflow-y-auto", !flush && "p-4 lg:p-6")}>
  {/* #1093: a short fade when you move between SECTIONS (keyed on
               /v3/<section>, so switching a chat or a task inside one section
               keeps its state), skipped under prefers-reduced-motion. Opacity
               only: no layout shift. */}
           <div key={pathname.split("/").slice(0, 3).join("/")} className={cn("motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150", flush && "h-full")}>
+            {!flush ? (
+              <div className="mb-5 flex flex-wrap items-center gap-3">
+                <h1 className="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight">{title}</h1>
+                {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+              </div>
+            ) : null}
             {children}
           </div>
         </main>

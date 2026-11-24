@@ -456,7 +456,7 @@ export function BoardPage() {
   }
 
   return (
-    <V3Shell title="Board" flush actions={activeProject ? <NewTaskButton /> : null}>
+    <V3Shell title="Board" flush>
       <div className="flex h-full min-h-0 flex-col">
         {activeProject && all.length > 0 ? (
           <BoardToolbar

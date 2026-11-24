@@ -66,7 +66,7 @@ export function ProjectSwitcher() {
         </span>
         <ChevronsUpDownIcon className="ml-auto size-4 text-muted-foreground" />
       </PopoverTrigger>
-      <PopoverContent className="w-[min(24rem,calc(100vw-1.5rem))] p-0" align="start" sideOffset={6}>
+      <PopoverContent className="w-[min(24rem,calc(100vw-1.5rem))] p-0" side="right" align="start" sideOffset={10}>
         <Command>
           <CommandInput placeholder="Find a project" aria-label="Find a project" />
           <CommandList className="max-h-80">
