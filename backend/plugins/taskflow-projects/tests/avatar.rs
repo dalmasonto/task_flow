@@ -200,3 +200,29 @@ fn normalize_refuses_formats_outside_the_list() {
     assert!(taskflow_projects::avatar::normalize(tiff).is_err());
     assert!(taskflow_projects::avatar::normalize(&encoded(8, 8, ImageFormat::Png)).is_ok());
 }
+
+/// Members see each other's photos (chat, member lists); outsiders get 404.
+#[tokio::test]
+async fn project_members_see_each_others_photos() {
+    use taskflow_projects::models::{TaskflowMembershipStatus, TaskflowProjectRole};
+    let app = app().await;
+    let project = support::seed_project().await;
+    let me = app.create_user().await;
+    let mate = app.create_user().await;
+    let outsider = app.create_user().await;
+    support::seed_member(project, me.id, TaskflowProjectRole::Developer, TaskflowMembershipStatus::Active).await;
+    support::seed_member(project, mate.id, TaskflowProjectRole::Developer, TaskflowMembershipStatus::Active).await;
+    let r = upload_file(&app, mate.id, "me.png", &encoded(64, 64, ImageFormat::Png)).await;
+    assert_eq!(r.status(), 200, "{}", r.text());
+    let url = r.json()["avatar_url"].as_str().unwrap().to_string();
+
+    let path = format!("/api/taskflow/projects/{project}/avatars");
+    let list = app.get_as(me.id, &path).await;
+    assert_eq!(list.status(), 200, "{}", list.text());
+    let rows = list.json()["avatars"].as_array().unwrap().clone();
+    assert_eq!(rows.len(), 1, "only the member with a photo: {rows:?}");
+    assert_eq!(rows[0]["user"].as_i64(), Some(mate.id));
+    assert_eq!(rows[0]["avatar_url"].as_str(), Some(url.as_str()));
+
+    assert_eq!(app.get_as(outsider.id, &path).await.status(), 404);
+}

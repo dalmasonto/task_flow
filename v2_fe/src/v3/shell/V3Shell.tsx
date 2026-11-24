@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { BotIcon, ChevronDownIcon, GlobeIcon, MoonIcon, SunIcon, PanelLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon } from "lucide-react"
 
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
@@ -52,6 +52,8 @@ import { useSidebarData } from "./use-sidebar-data"
 import { OfflineBanner } from "../system/OfflineBanner"
 import { WaitingBanner } from "./WaitingBanner"
 import { useScrollMemory } from "./use-scroll-memory"
+import { AvatarProvider } from "../lib/avatars"
+import { useAvatars } from "../lib/avatar-context"
 import { toggleTheme, useIsDark } from "./theme-action"
 
 /// tf-shell's group labels: sentence case, muted, not the primitive's small caps.
@@ -321,16 +323,21 @@ function PinnedGroup({ title, children }: { title: string; children: ReactNode }
   )
 }
 
+const NO_MEMBERS: { user: number | null; display_name: string }[] = []
+
 function UserMenu() {
   const { currentUser, logout } = useWorkspace()
   const navigate = useNavigate()
   const name = currentUser?.username ?? "…"
   const initials = currentUser ? initialsFor({ username: currentUser.username, email: currentUser.email }) : "…"
+  const photos = useAvatars()
+  const photo = currentUser ? photos.byUser.get(currentUser.id) : undefined
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="aria-expanded:bg-sidebar-accent" />}>
         <span className="relative">
           <Avatar className="size-8">
+            {photo ? <AvatarImage src={photo} alt="" /> : null}
             <AvatarFallback>{initials}</AvatarFallback>
           </Avatar>
           <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-running ring-2 ring-sidebar" aria-hidden />
@@ -404,7 +411,7 @@ function LiveChip({ agents }: { agents: LiveAgent[] }) {
 
 export function V3Shell({ title, actions, flush, width, children }: { title: ReactNode; actions?: ReactNode; flush?: boolean; /** Centre the page (heading and body) at this max width, e.g. "max-w-5xl". */ width?: string; children: ReactNode }) {
   const { pathname } = useLocation()
-  const { counts } = useWorkspace()
+  const { counts, live, currentUser } = useWorkspace()
   const side = useSidebarData()
   const navCounts: NavCounts = { ...counts, inbox: side.inbox, chat: side.chat.unread, decisions: side.decisions }
   const active = activeNavId(pathname)
@@ -424,6 +431,7 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
   }, [])
 
   return (
+    <AvatarProvider project={live?.project.id ?? null} members={live?.members ?? NO_MEMBERS} me={currentUser ?? null}>
     <SidebarProvider className="h-svh overflow-hidden" style={{ "--sidebar-width": "16rem" } as CSSProperties}>
       <Sidebar collapsible="icon">
         {/* Exactly the top bar's height (h-14) with its border, so the two line up. */}
@@ -545,5 +553,6 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <DetailSheetHost />
     </SidebarProvider>
+    </AvatarProvider>
   )
 }

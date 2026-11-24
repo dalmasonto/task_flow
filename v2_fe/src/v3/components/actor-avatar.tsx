@@ -8,6 +8,8 @@ import { useState } from "react"
 
 import { cn } from "@/lib/utils"
 
+import { useAvatars } from "../lib/avatar-context"
+
 import { initialsOf, MODELS, type ActorStatus, type AvatarSize, type ModelId } from "./actor-models"
 
 export type { ActorStatus, AvatarSize, ModelId } from "./actor-models"
@@ -51,6 +53,9 @@ export function ActorAvatar({
   round?: boolean
 }) {
   const [broken, setBroken] = useState<string | null>(null)
+  // A person's photo by name, when the caller didn't pass one (v3/lib/avatars).
+  const photos = useAvatars()
+  const photo = src ?? (model ? null : (photos.byName.get(name) ?? null))
   const s = SIZES[size]
   const m = model ? MODELS[model] : null
   const label = m ? `${name ? `${name}, ` : ""}${m.label} agent` : name || "Person"
@@ -60,8 +65,8 @@ export function ActorAvatar({
         <span className={cn(s.box, "inline-flex items-center justify-center border border-border bg-card", round ? "rounded-full" : "rounded-md")} role="img" aria-label={label}>
           <img src={m.src} alt="" className={cn(s.img, "mono" in m && m.mono && "dark:invert")} decoding="async" />
         </span>
-      ) : src && broken !== src ? (
-        <img src={src} alt={label} className={cn(s.box, "rounded-full bg-secondary object-cover")} decoding="async" onError={() => setBroken(src)} />
+      ) : photo && broken !== photo ? (
+        <img src={photo} alt={label} className={cn(s.box, "rounded-full bg-secondary object-cover")} decoding="async" onError={() => setBroken(photo)} />
       ) : (
         <span
           className={cn(s.box, s.text, "inline-flex items-center justify-center rounded-full bg-secondary font-semibold text-secondary-foreground")}

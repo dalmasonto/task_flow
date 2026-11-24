@@ -17,7 +17,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { DB_CHAT_PANEL, DB_SIDE_PANEL } from "@/components/panels/panel-width"
+import { DB_CHAT_PANEL, DB_SIDE_PANEL, usePanelOpen } from "@/components/panels/panel-width"
 import { ResizeHandle } from "@/components/panels/resize-handle"
 import { useSidePanels } from "@/components/panels/use-side-panels"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
@@ -98,7 +98,8 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
   const [busy, setBusy] = useState(false)
   const [saveError, setSaveError] = useState<SaveState>(null)
   const [versionsOpen, setVersionsOpen] = useState(false)
-  const [chatOpen, setChatOpen] = useState(true)
+  // Remembered per user in IndexedDB (taskflow_design_ui.panelPrefs).
+  const [chatOpen, setChatOpen] = usePanelOpen("db.chat", currentUser?.id ?? null, true)
   // #1083: both sides resizable, the same default width, remembered per user.
   const { rowRef: panelRow, leftWidth, rightWidth, leftHandle, rightHandle } = useSidePanels(DB_CHAT_PANEL, DB_SIDE_PANEL, currentUser?.id ?? null, { left: chatOpen, right: true })
   const [groupDialog, setGroupDialog] = useState<{ slug: string | null } | null>(null)

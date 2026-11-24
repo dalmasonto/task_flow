@@ -8,7 +8,7 @@
 /// would squeeze it, the one you didn't just drag gives way first.
 import { useCallback, useEffect, useState } from "react"
 
-import { readPanelWidthRow, writePanelWidthRow } from "@/pages/design/design-ui-state"
+import { readPanelOpenRow, readPanelWidthRow, writePanelOpenRow, writePanelWidthRow } from "@/pages/design/design-ui-state"
 
 export const CANVAS_MIN = 420
 
@@ -28,6 +28,8 @@ export const DESIGN_CHAT_PANEL: PanelSpec = { key: "design.chat", min: 320, max:
 export const DESIGN_SIDE_PANEL: PanelSpec = { key: "design.side", min: 320, max: 880, share: 0.25 }
 export const DB_CHAT_PANEL: PanelSpec = { key: "db.chat", min: 320, max: 880, share: 0.25 }
 export const DB_SIDE_PANEL: PanelSpec = { key: "db.side", min: 320, max: 880, share: 0.25 }
+/// The chat page's right panel (room details or a thread).
+export const CHAT_SIDE_PANEL: PanelSpec = { key: "chat.side", min: 300, max: 640, share: 0.22 }
 
 /// The default width on a window this wide: 380 up to 1520, then a quarter
 /// of the window (1920 → 480, 2560 → 640), inside [min, max].
@@ -133,4 +135,46 @@ export function usePanelWidth(spec: PanelSpec, userId: number | null) {
   )
 
   return [stored ?? defaultWidth(spec, winW), setWidth, defaultWidth(spec, winW)] as const
+}
+
+
+const openMirrorKey = (userId: number | null, key: string) => `taskflow.panelOpen.${userId ?? "anon"}.${key}`
+
+/// Whether a panel is open, remembered per user in IndexedDB (`panelPrefs`)
+/// with a localStorage mirror so the first paint is already right.
+export function usePanelOpen(key: string, userId: number | null, fallback: boolean) {
+  const [open, setOpenState] = useState<boolean>(() => {
+    try {
+      const v = localStorage.getItem(openMirrorKey(userId, key))
+      return v === "1" ? true : v === "0" ? false : fallback
+    } catch {
+      return fallback
+    }
+  })
+  useEffect(() => {
+    if (userId == null) return
+    let cancelled = false
+    void readPanelOpenRow(userId, key).then((v) => {
+      if (!cancelled && v != null) setOpenState(v)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [userId, key])
+  const setOpen = useCallback(
+    (next: boolean | ((cur: boolean) => boolean)) => {
+      setOpenState((cur) => {
+        const v = typeof next === "function" ? next(cur) : next
+        try {
+          localStorage.setItem(openMirrorKey(userId, key), v ? "1" : "0")
+        } catch {
+          /* private mode */
+        }
+        if (userId != null) void writePanelOpenRow(userId, key, v)
+        return v
+      })
+    },
+    [userId, key],
+  )
+  return [open, setOpen] as const
 }

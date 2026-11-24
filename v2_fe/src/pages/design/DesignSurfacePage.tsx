@@ -2,7 +2,7 @@
 /// panel. The canvas is the hero — everything else stays quiet and collapsible.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
-import { DESIGN_CHAT_PANEL, DESIGN_SIDE_PANEL } from "@/components/panels/panel-width"
+import { DESIGN_CHAT_PANEL, DESIGN_SIDE_PANEL, usePanelOpen } from "@/components/panels/panel-width"
 import { ResizeHandle } from "@/components/panels/resize-handle"
 import { useSidePanels } from "@/components/panels/use-side-panels"
 import { RoomConversation } from "@/v3/chat/RoomConversation"
@@ -286,6 +286,9 @@ export function DesignSurfacePage({
   // the commit is in place before the subscription below (a passive effect,
   // therefore later) can deliver an event: a settle that fires with no commit
   // set throws rather than dropping the bump.
+  /** Per-board remount epochs (see the note further down). Declared before
+   *  the settle gate below, which bumps it. */
+  const [boardEpochs, setBoardEpochs] = useState<Map<string, number>>(new Map())
   useLayoutEffect(() => {
     contentEpochGate.setCommit((change) => {
       if (change.routes === null) {
@@ -316,7 +319,7 @@ export function DesignSurfacePage({
    *  board's Reload must remount only that board — without this overlay, one
    *  click would reload every frame on the canvas. The state lives HERE, on the
    *  surface, because the surface owns the actions. */
-  const [boardEpochs, setBoardEpochs] = useState<Map<string, number>>(new Map())
+  // (boardEpochs is declared above the settle gate, which bumps it.)
   const [comments, setComments] = useState<DesignComment[]>([])
   /** Every selection on the canvas, plus which row of them is active. The
    *  ACTIVE one is "the selection" for every other surface in this file — the
@@ -624,8 +627,11 @@ export function DesignSurfacePage({
   // as overlays over the canvas, one at a time. The choice is a per-viewer
   // convenience, so it lives in localStorage (per breakpoint class), never in
   // the shared UI-state record.
-  const [chatOpen, setChatOpen] = useState(() => readPanelPref("chat"))
-  const [panelOpen, setPanelOpen] = useState(() => readPanelPref("panel"))
+  // Remembered per user in IndexedDB (taskflow_design_ui.panelPrefs), per
+  // breakpoint class, with a localStorage mirror for the first paint.
+  const screenClass = isWideScreen() ? "wide" : "narrow"
+  const [chatOpen, setChatOpen] = usePanelOpen(`design.chat.${screenClass}`, currentUser?.id ?? null, screenClass === "wide")
+  const [panelOpen, setPanelOpen] = usePanelOpen(`design.panel.${screenClass}`, currentUser?.id ?? null, screenClass === "wide")
   // #1083: both side panels resizable (same default width, remembered per
   // user with the canvas settings in taskflow_design_ui).
   const { rowRef: panelRow, leftWidth: chatWidth, rightWidth: sideWidth, leftHandle: chatHandle, rightHandle: sideHandle } = useSidePanels(
@@ -639,7 +645,6 @@ export function DesignSurfacePage({
     const other = which === "chat" ? setPanelOpen : setChatOpen
     set((open) => {
       const next = !open
-      writePanelPref(which, next)
       // Two overlays would cover the whole canvas on a phone.
       if (next && !isWideScreen()) other(false)
       return next
@@ -668,7 +673,6 @@ export function DesignSurfacePage({
       setRightTab("inspect")
       if (isWideScreen()) {
         setPanelOpen(true)
-        writePanelPref("panel", true)
       }
       setCommentMode(true)
       setPicking(true)
@@ -965,7 +969,7 @@ export function DesignSurfacePage({
   // --- per-board actions (the ⋯ menu on every artboard header) ---------------
   const handleReloadBoard = useCallback((key: string) => {
     setBoardEpochs((current) => new Map(current).set(key, (current.get(key) ?? 0) + 1))
-  }, [])
+  }, [setBoardEpochs])
 
   const handleOpenBoard = useCallback(
     (key: string) => {
@@ -2210,22 +2214,3 @@ function isWideScreen(): boolean {
 /// #509: the stored open/closed choice for a side panel, per breakpoint class,
 /// defaulting to open on a wide screen and closed on a narrow one. Storage can
 /// throw (private mode, blocked site data) and must never break the page.
-function readPanelPref(which: "chat" | "panel"): boolean {
-  const wide = isWideScreen()
-  try {
-    const stored = window.localStorage.getItem(`taskflow.design.${which}.${wide ? "wide" : "narrow"}`)
-    if (stored === "1") return true
-    if (stored === "0") return false
-  } catch {
-    /* fall through to the default */
-  }
-  return wide
-}
-
-function writePanelPref(which: "chat" | "panel", open: boolean): void {
-  try {
-    window.localStorage.setItem(`taskflow.design.${which}.${isWideScreen() ? "wide" : "narrow"}`, open ? "1" : "0")
-  } catch {
-    /* a convenience, not state — ignore */
-  }
-}

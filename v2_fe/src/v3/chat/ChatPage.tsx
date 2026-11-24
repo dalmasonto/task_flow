@@ -3,7 +3,7 @@
 /// `useAgentChat` + `AgentsConversationView`, kept whole; v3 owns the layout,
 /// the conversation list, and #TSK1092: opening a chat puts the cursor in its
 /// message box.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { RoomConversation } from "./RoomConversation"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { ArrowLeftIcon, HashIcon, MessagesSquareIcon, PaletteIcon, PencilIcon, SearchIcon, UsersIcon } from "lucide-react"
@@ -44,21 +44,25 @@ import { useIsWide } from "../lib/use-wide"
 import { myMembership } from "../invites/invites-logic"
 import { mayManageKeys } from "../api-keys/api-keys-logic"
 import { ChatTerminal } from "./ChatTerminal"
+import { CHAT_SIDE_PANEL, usePanelOpen, usePanelWidth } from "@/components/panels/panel-width"
+import { ResizeHandle } from "@/components/panels/resize-handle"
 import { RoomHeader } from "./RoomHeader"
 import { RoomPanel } from "./RoomPanel"
 import { linkedTaskIds, roomMembers, roomPowers } from "./room-logic"
 import { statusOf } from "../lib/task-status"
 
-const PANEL_KEY = "v3.chat.details"
 
-/// chat.html's tabs. Mentions and Threads need the #5983 endpoints and are
-/// left out on a server that predates them.
-function filtersFor(hasMentions: boolean, hasThreads: boolean): { id: ChatFilter; label: string }[] {
+/// The chat page's right column (room details or a thread): slides in.
+const SIDE_ASIDE = "relative h-full min-h-0 overflow-hidden border-l border-border motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-6 motion-safe:duration-200"
+
+/// chat.html's tabs: always the same five, so the row never jumps while the
+/// summary loads (an empty Mentions or Threads tab just says so).
+function filtersFor(): { id: ChatFilter; label: string }[] {
   return [
     { id: "all", label: "All" },
     { id: "unread", label: "Unread" },
-    ...(hasMentions ? [{ id: "mentions" as const, label: "Mentions" }] : []),
-    ...(hasThreads ? [{ id: "threads" as const, label: "Threads" }] : []),
+    { id: "mentions", label: "Mentions" },
+    { id: "threads", label: "Threads" },
     { id: "agents", label: "Agents" },
   ]
 }
@@ -119,7 +123,7 @@ function RoomMembers({ row, runtimeOf }: { row: ChatRow; runtimeOf: (title: stri
   )
 }
 
-function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidates, onCreate, hasMentions, following, roomTitle, onOpenThread, typingIn }: {
+function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidates, onCreate, following, roomTitle, onOpenThread, typingIn }: {
   rows: ChatRow[]
   /// "X is writing" for a room, replacing its preview (chat.html, #5988).
   typingIn: (channel: number) => string | null
@@ -155,7 +159,7 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
       setNewOpen(true)
     }
   }
-  const filters = filtersFor(hasMentions, following != null)
+  const filters = filtersFor()
   // A tab that went away (older server) falls back to All.
   const active: ChatFilter = filters.some((f) => f.id === filter) ? filter : "all"
   const all = active === "threads" ? [] : filterChats(rows, active, query)
@@ -451,25 +455,17 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   const now = useLivenessNow()
   const isWide = useIsWide()
   const { projectTasks } = useWorkspace()
-  const [panelPref, setPanelPref] = useState<boolean>(() => {
-    try {
-      // Closed until asked for, as in chat.html (the room gets the width).
-      return localStorage.getItem(PANEL_KEY) === "1"
-    } catch {
-      return false
-    }
-  })
+  // Closed until asked for, as in chat.html; remembered per user in
+  // IndexedDB (taskflow_design_ui.panelPrefs), like Design and Database.
+  const [panelPref, setPanelPref] = usePanelOpen("chat.side", currentUser?.id ?? null, false)
+  // The right panel (details or a thread) is resizable; its width is stored
+  // with the other panel widths.
+  const [sideWidth, setSideWidth, sideDefault] = usePanelWidth(CHAT_SIDE_PANEL, currentUser?.id ?? null)
+  const gridRef = useRef<HTMLDivElement>(null)
   const [panelSheet, setPanelSheet] = useState(false)
   const togglePanel = () => {
     if (!isWide) return setPanelSheet((o) => !o)
-    setPanelPref((o) => {
-      try {
-        localStorage.setItem(PANEL_KEY, o ? "0" : "1")
-      } catch {
-        // Private window: remembered for this visit only.
-      }
-      return !o
-    })
+    setPanelPref((o) => !o)
   }
   // Someone opened from Members or an @mention chip, and "Edit room".
   const [actor, setActor] = useState<Actor | null>(null)
@@ -481,7 +477,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
       if (isWide) setPanelPref(true)
       else setPanelSheet(true)
     },
-    [isWide],
+    [isWide, setPanelPref],
   )
   const messageActor = (a: Actor) => {
     setActor(null)
@@ -593,13 +589,31 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
 
   const archivedIds = useMemo(() => new Set((live?.agentChannels ?? []).filter((c) => c.archived).map((c) => `live:channel:${c.id}`)), [live?.agentChannels])
 
+  // Drag the right panel's left edge to resize it (double-click: default).
+  const sideHandle = (
+    <ResizeHandle
+      edge="left"
+      width={sideWidth}
+      spec={CHAT_SIDE_PANEL}
+      defaultWidth={sideDefault}
+      otherWidth={320}
+      rowWidth={() => gridRef.current?.clientWidth ?? 0}
+      onChange={(w, persist) => setSideWidth(w, persist)}
+      label="Resize the side panel"
+    />
+  )
+
   const showList = !isBelowLg || !slug
   const showConvo = (!isBelowLg || !!slug) && !(isBelowLg && threadOpen)
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       {messageError ? <p className="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{messageError}</p> : null}
-      <div className={cn("grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden", /* One side width for the list and the right panel (details or thread alike). */ threadOpen || (isWide && panelOpen) ? "lg:grid-cols-[20rem_minmax(0,1fr)_20rem]" : "lg:grid-cols-[20rem_minmax(0,1fr)]")}>
+      <div
+        ref={gridRef}
+        className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden lg:grid-cols-[var(--chat-cols)]"
+        style={{ "--chat-cols": threadOpen || (isWide && panelOpen) ? `20rem minmax(0,1fr) ${sideWidth}px` : "20rem minmax(0,1fr)" } as CSSProperties}
+      >
         {showList ? (
           <aside className="min-h-0 border-border lg:border-r" aria-label="Conversations">
             <ChatList
@@ -691,12 +705,14 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
           </section>
         ) : null}
         {isWide && panelOpen && panel ? (
-          <aside className="h-full min-h-0 overflow-hidden border-l border-border" aria-label="Room details">
+          <aside className={SIDE_ASIDE} aria-label="Room details">
+            {sideHandle}
             {panel}
           </aside>
         ) : null}
         {threadOpen ? (
-          <aside className="h-full min-h-0 overflow-hidden border-l border-border" aria-label="Thread">
+          <aside className={SIDE_ASIDE} aria-label="Thread">
+            {sideHandle}
             <ThreadPanel
               context={outletContext}
               key={`${channelId}:${threadParam}`}

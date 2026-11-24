@@ -13,6 +13,29 @@ import { MENTION_URL, parseMentionHref, type MentionKind } from "@/lib/mention-t
 /// sanitizer allows), so the `a` component below renders them as chips. Skips
 /// text inside existing links (no nested links) and never touches `inlineCode` /
 /// `code`: those are their own node types, so a tag in backticks stays literal.
+/// The mention chip's look: a fully round pill in the primary colour.
+const MENTION_CHIP = "inline-flex items-center rounded-full bg-primary px-2 py-px align-baseline text-[0.88em] font-medium text-primary-foreground"
+
+/// A plain-typed `@name` (what agents write) drawn as the same pill as a
+/// picked mention. Only at the start or after whitespace/brackets, so an email
+/// address (`a@b.c`) stays text.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function plainMentions(value: string): any[] {
+  const re = /(^|[\s([{>])@([A-Za-z][\w.-]*[\w])/g
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const out: any[] = []
+  let last = 0
+  for (let m = re.exec(value); m; m = re.exec(value)) {
+    const start = m.index + m[1].length
+    if (start > last) out.push({ type: "text", value: value.slice(last, start) })
+    out.push({ type: "emphasis", data: { hName: "span", hProperties: { className: MENTION_CHIP, "data-mention": "plain" } }, children: [{ type: "text", value: `@${m[2]}` }] })
+    last = start + 1 + m[2].length
+  }
+  if (!out.length) return [{ type: "text", value }]
+  if (last < value.length) out.push({ type: "text", value: value.slice(last) })
+  return out
+}
+
 function remarkRefChips() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const visit = (node: any): void => {
@@ -23,11 +46,11 @@ function remarkRefChips() {
       if (child.type === "text") {
         const segments = splitRefs(child.value as string)
         if (segments.length === 1 && segments[0].type === "text") {
-          next.push(child)
+          next.push(...plainMentions(child.value as string))
           continue
         }
         for (const segment of segments) {
-          if (segment.type === "text") next.push({ type: "text", value: segment.value })
+          if (segment.type === "text") next.push(...plainMentions(segment.value))
           else next.push({ type: "link", url: refHref(segment), children: [{ type: "text", value: segment.raw }] })
         }
       } else {
@@ -124,7 +147,7 @@ function MentionChip({ kind, id, children }: { kind: MentionKind; id: string; ch
   const chipClass =
     kind === "page"
       ? "inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 align-baseline text-[0.9em] font-medium text-emerald-700 ring-1 ring-emerald-500/25 dark:text-emerald-300"
-      : "inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 align-baseline text-[0.9em] font-medium text-primary ring-1 ring-primary/20"
+      : MENTION_CHIP
   const title = kind === "page" ? `Design page ${id}` : `${kind === "agent" ? "Agent" : "User"} #${id}`
   if (kind === "page" && openPage) {
     return (
@@ -135,7 +158,7 @@ function MentionChip({ kind, id, children }: { kind: MentionKind; id: string; ch
   }
   if ((kind === "user" || kind === "agent") && openActor && Number(id)) {
     return (
-      <button type="button" className={cn(chipClass, "cursor-pointer hover:bg-primary/20")} title={`${title}: see details`} data-mention={`${kind}:${id}`} onClick={() => openActor(kind, Number(id))}>
+      <button type="button" className={cn(chipClass, "cursor-pointer hover:bg-primary/85")} title={`${title}: see details`} data-mention={`${kind}:${id}`} onClick={() => openActor(kind, Number(id))}>
         {children}
       </button>
     )

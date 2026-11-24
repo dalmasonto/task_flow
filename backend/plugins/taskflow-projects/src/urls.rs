@@ -25,6 +25,8 @@ pub fn router() -> Router {
         .route("/api/taskflow/me/profile", get(crate::account::get_profile).patch(crate::account::patch_profile))
         // #1135: the profile photo (multipart `file`, ≤ 1 MiB; under axum's 2 MiB default body limit).
         .route("/api/taskflow/me/avatar", post(crate::avatar::upload).delete(crate::avatar::remove))
+        // Every active member's photo, for chat and member lists (members only).
+        .route("/api/taskflow/projects/{project}/avatars", get(crate::avatar::project_avatars))
         // Delete a project — owner-only (or superuser). Auto-REST delete on
         // `taskflow_project` is stripped because it let any member do this.
         // #1137: owner/admin settings edit (auto-REST is read-only for projects).

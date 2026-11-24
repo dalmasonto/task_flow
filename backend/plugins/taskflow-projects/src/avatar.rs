@@ -166,3 +166,39 @@ pub async fn remove(RequireAuth(user): RequireAuth<i64>) -> Result<Response, Api
     }
     Ok(Json(crate::account::profile_json(user).await?).into_response())
 }
+
+/// `GET /api/taskflow/projects/{project}/avatars`: the profile photos of the
+/// project's active members, so chat, the sidebar and member lists can show
+/// them (only the caller's own was readable before, via `me/profile`). Any
+/// active member may read it; anyone else gets 404, as if the project
+/// weren't there. Members without a photo are left out.
+pub async fn project_avatars(
+    RequireAuth(user): RequireAuth<i64>,
+    umbral::web::Path(project): umbral::web::Path<i64>,
+) -> Result<Response, ApiError> {
+    use crate::models::{TaskflowProjectMember, taskflow_project_member};
+    let members = TaskflowProjectMember::objects()
+        .filter(taskflow_project_member::PROJECT.eq(project) & taskflow_project_member::STATUS.eq("active"))
+        .fetch()
+        .await
+        .map_err(internal)?;
+    let ids: Vec<i64> = members.iter().filter_map(|m| m.user.as_ref().map(|u| u.id())).collect();
+    if !ids.contains(&user) {
+        let su = umbral_auth::AuthUser::objects()
+            .filter(umbral_auth::auth_user::ID.eq(user))
+            .first()
+            .await
+            .map_err(internal)?
+            .is_some_and(|u| u.is_superuser);
+        if !su {
+            return Err(err(StatusCode::NOT_FOUND, "not_found", "No such project."));
+        }
+    }
+    let mut out = Vec::new();
+    for id in ids {
+        if let Some(url) = url_for(current_key(id).await?.as_deref()) {
+            out.push(json!({ "user": id, "avatar_url": url }));
+        }
+    }
+    Ok((StatusCode::OK, Json(json!({ "avatars": out }))).into_response())
+}

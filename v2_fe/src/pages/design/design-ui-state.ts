@@ -99,14 +99,21 @@ export function parseUIState(raw: unknown, userId: number, projectId: number): D
 /// `db.side`…), so a reload keeps them. They sit with the canvas settings.
 export type PanelWidthRow = { userId: number; key: string; width: number; updatedAt: number }
 
+/// Panel open/closed state, per user and per panel (`design.chat.wide`,
+/// `db.chat`, `chat.side`…), beside the widths.
+export type PanelPrefRow = { userId: number; key: string; open: boolean; updatedAt: number }
+
 const db = new Dexie("taskflow_design_ui") as Dexie & {
   canvas: Table<DesignUIState, DesignUIKey>
   panels: Table<PanelWidthRow, [number, string]>
+  panelPrefs: Table<PanelPrefRow, [number, string]>
 }
 db.version(1).stores({ canvas: "[userId+projectId]" })
 // v2 adds `panels`. Never edit the v1 line: installed browsers upgrade by
 // running each declaration in order.
 db.version(2).stores({ canvas: "[userId+projectId]", panels: "[userId+key]" })
+// v3 adds `panelPrefs` (which panels are open).
+db.version(3).stores({ canvas: "[userId+projectId]", panels: "[userId+key]", panelPrefs: "[userId+key]" })
 
 export { db }
 
@@ -145,5 +152,21 @@ export async function writePanelWidthRow(userId: number, key: string, width: num
     await db.panels.put({ userId, key, width, updatedAt: Date.now() })
   } catch {
     // A width that doesn't stick is not worth surfacing.
+  }
+}
+
+export async function readPanelOpenRow(userId: number, key: string): Promise<boolean | null> {
+  try {
+    return (await db.panelPrefs.get([userId, key]))?.open ?? null
+  } catch {
+    return null
+  }
+}
+
+export async function writePanelOpenRow(userId: number, key: string, open: boolean): Promise<void> {
+  try {
+    await db.panelPrefs.put({ userId, key, open, updatedAt: Date.now() })
+  } catch {
+    // A panel state that doesn't stick is not worth surfacing.
   }
 }
