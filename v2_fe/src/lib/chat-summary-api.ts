@@ -76,3 +76,28 @@ export async function markThreadRead(channel: number, root: number, lastReadRepl
     withBearer({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ last_read_reply: lastReadReply }) }),
   ).catch(() => undefined)
 }
+
+/// Unread totals for every project I'm in (`GET /api/taskflow/me/unread`),
+/// for the page title. `null` on a server without the route.
+export type ProjectUnread = { project: number; unread: number; mentions: number; rooms: number }
+
+let meUnreadMissing = false
+export async function fetchMyUnread(signal?: AbortSignal): Promise<ProjectUnread[] | null> {
+  if (meUnreadMissing) return null
+  const res = await fetch(`${API_BASE_URL}/api/taskflow/me/unread`, withBearer({ signal }))
+  if (res.status === 404 || res.status === 405) {
+    meUnreadMissing = true
+    return null
+  }
+  if (!res.ok) throw new Error(`Couldn't load unread totals (${res.status}).`)
+  return (await res.json()) as ProjectUnread[]
+}
+
+/// "(4) TaskFlow", and on hover of the tab "4 unread in 3 projects".
+export function unreadTitle(rows: ProjectUnread[], base = "TaskFlow"): string {
+  const total = rows.reduce((n, r) => n + r.unread, 0)
+  if (total === 0) return base
+  const projects = rows.filter((r) => r.unread > 0).length
+  const where = projects > 1 ? ` · ${total} unread in ${projects} projects` : ""
+  return `(${total > 99 ? "99+" : total}) ${base}${where}`
+}

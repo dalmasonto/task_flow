@@ -82,6 +82,7 @@ pub fn router() -> Router {
         // #5983: the chat list's Unread / Mentions counts.
         .route("/api/taskflow/projects/{project}/channels/summary", get(crate::summary::for_user))
         .route("/api/taskflow/agents/channels/summary", get(crate::summary::for_agent))
+        .route("/api/taskflow/me/unread", get(crate::summary::me_unread))
         .route("/api/taskflow/agents/channels/{channel}/pins", get(crate::pins::agent_list_pins).post(crate::pins::agent_pin))
         .route("/api/taskflow/agents/channels/{channel}/pins/{message}", delete(crate::pins::agent_unpin))
         .route("/api/taskflow/agents/channels/{channel}/messages/{message}/reactions", post(crate::pins::agent_react))

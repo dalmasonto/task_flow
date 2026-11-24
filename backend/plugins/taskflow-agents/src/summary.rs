@@ -242,3 +242,26 @@ pub async fn for_user(RequireAuth(user): RequireAuth<i64>, Path(project): Path<i
 pub async fn for_agent(RequireAgent(a): RequireAgent) -> Result<Response, ApiError> {
     Ok(Json(summarise(a.project_id, Me::Agent(a.agent_id)).await?).into_response())
 }
+
+/// `GET /api/taskflow/me/unread`: every project I'm an active member of, with
+/// its unread and mention totals over the rooms I can see (archived rooms
+/// left out), so the page title can say "4 unread in 3 projects" in one
+/// request. `[{project, unread, mentions, rooms}]`, `rooms` = rooms with unread.
+pub async fn me_unread(RequireAuth(user): RequireAuth<i64>) -> Result<Response, ApiError> {
+    let mut out = Vec::new();
+    for pid in taskflow_projects::scope::active_project_ids_for_user(user).await {
+        let Ok(project) = pid.parse::<i64>() else { continue };
+        let (mut unread, mut mentions, mut rooms) = (0i64, 0i64, 0i64);
+        for r in summarise(project, Me::User(user)).await? {
+            if r["archived"] == true {
+                continue;
+            }
+            let u = r["unread"].as_i64().unwrap_or(0);
+            unread += u;
+            mentions += r["mentions"].as_i64().unwrap_or(0);
+            rooms += i64::from(u > 0);
+        }
+        out.push(json!({ "project": project, "unread": unread, "mentions": mentions, "rooms": rooms }));
+    }
+    Ok(Json(out).into_response())
+}

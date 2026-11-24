@@ -94,3 +94,30 @@ async fn agents_get_their_own_counts() {
     assert_eq!(r["unread"], 2, "{r}");
     assert_eq!(r["mentions"], 1, "{r}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unread_across_my_projects() {
+    let app = TestApp::new().await;
+    let (a, b, other) = (seed_project().await, seed_project().await, seed_project().await);
+    let me = app.create_user().await;
+    let them = app.create_user().await;
+    for p in [a, b] {
+        make_active_project_member(p, me).await;
+        make_active_project_member(p, them).await;
+    }
+    make_active_project_member(other, them).await;
+    let ra = seed_channel_of_kind(a, TaskflowChannelKind::Project).await;
+    let rb = seed_channel_of_kind(b, TaskflowChannelKind::Project).await;
+    let ro = seed_channel_of_kind(other, TaskflowChannelKind::Project).await;
+    send(&app, them, json!({ "channel": ra, "body_markdown": "one" })).await;
+    send(&app, them, json!({ "channel": ra, "body_markdown": format!("two [@Me](user:{me})") })).await;
+    send(&app, them, json!({ "channel": ro, "body_markdown": "not mine to see" })).await;
+    let _ = rb;
+
+    let list = app.get_as(me, "/api/taskflow/me/unread").await.json().await;
+    let of = |p: i64| list.as_array().unwrap().iter().find(|r| r["project"] == p).cloned();
+    let pa = of(a).expect("project a");
+    assert_eq!((pa["unread"].as_i64(), pa["mentions"].as_i64(), pa["rooms"].as_i64()), (Some(2), Some(1), Some(1)), "{pa}");
+    assert_eq!(of(b).expect("project b")["unread"], 0);
+    assert!(of(other).is_none(), "a project I'm not in is absent");
+}

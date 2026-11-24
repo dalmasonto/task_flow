@@ -10,7 +10,8 @@ import { useEffect, useMemo, useState } from "react"
 import { useLocation } from "react-router-dom"
 
 import { useLivenessNow } from "@/hooks/use-liveness-now"
-import { fetchRoomSummaries, type RoomSummary } from "@/lib/chat-summary-api"
+import { fetchMyUnread, fetchRoomSummaries, unreadTitle, type RoomSummary } from "@/lib/chat-summary-api"
+import { loadMeta, saveMeta } from "@/lib/local-cache"
 import { liveId } from "@/lib/live-mappers"
 
 import { listDecisions } from "../decisions/decisions-api"
@@ -19,6 +20,9 @@ import { useWorkspace } from "../workspace"
 import { chatBadge, liveAgents, sidebarDms, sidebarRooms } from "./sidebar-logic"
 
 const DEBOUNCE_MS = 600
+/// Other projects' messages don't move this tab's signals, so the title's
+/// cross-project totals also refresh on this beat.
+const TITLE_POLL_MS = 60_000
 
 /// #1034: an agent paused on a question for THIS person (the inbox's pending
 /// prompt items), for the shell's "waiting on you" banner.
@@ -74,6 +78,40 @@ export function useSidebarData() {
       ctl.abort()
     }
   }, [project, summarySignal])
+
+  // The tab title: "(4) TaskFlow · 4 unread in 3 projects", painted from the
+  // cached totals at once, then from the server on every read/arrival.
+  const userId = currentUser?.id ?? null
+  useEffect(() => {
+    if (userId == null) return
+    let alive = true
+    void loadMeta<Parameters<typeof unreadTitle>[0]>(userId, "unread").then((rows) => {
+      if (alive && rows) document.title = unreadTitle(rows)
+    })
+    return () => {
+      alive = false
+    }
+  }, [userId])
+  useEffect(() => {
+    if (userId == null) return
+    const ctl = new AbortController()
+    const pull = () =>
+      void fetchMyUnread(ctl.signal)
+        .then((rows) => {
+          if (!rows || ctl.signal.aborted) return
+          document.title = unreadTitle(rows)
+          void saveMeta(userId, "unread", rows)
+        })
+        .catch(() => {})
+    const t = setTimeout(pull, DEBOUNCE_MS)
+    const iv = setInterval(pull, TITLE_POLL_MS)
+    return () => {
+      clearTimeout(t)
+      clearInterval(iv)
+      ctl.abort()
+    }
+  }, [userId, summarySignal])
+  useEffect(() => () => void (document.title = "TaskFlow"), [])
 
   useEffect(() => {
     if (project == null) return

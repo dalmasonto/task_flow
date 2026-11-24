@@ -143,3 +143,17 @@ export async function clearLocalCache(userId: number): Promise<void> {
     /* nothing to recover */
   }
 }
+
+/// Small keyed values (the cross-project unread totals, sync marks).
+export async function saveMeta(userId: number, key: string, value: unknown): Promise<void> {
+  try {
+    await dbFor(userId).meta.put({ key, value })
+  } catch {
+    /* best effort */
+  }
+}
+
+export async function loadMeta<T>(userId: number, key: string): Promise<T | null> {
+  const row = await withTimeout(dbFor(userId).meta.get(key), undefined)
+  return (row?.value as T | undefined) ?? null
+}
