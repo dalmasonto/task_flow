@@ -41,6 +41,48 @@ export function layoutModels(doc: DbSchemaDoc): Map<string, { x: number; y: numb
   return out
 }
 
+/// One column in the Columns view: where it sits, how tall, what it's called.
+export type LaneSpec = { key: string; label: string; x: number; height: number; count: number }
+
+/// The Columns view (like a board): tables in columns by how deep their
+/// foreign keys go. Column 1 holds tables that point at nothing (the base
+/// tables), column 2 tables that point only into column 1, and so on, so
+/// every arrow runs right to left. Cycles (and self-joins) are cut, never
+/// looped. `heightOf` is a table's drawn height when React Flow has measured it.
+export function layoutColumns(doc: DbSchemaDoc, heightOf: (m: DbModel) => number | undefined): { positions: Map<string, { x: number; y: number }>; lanes: LaneSpec[] } {
+  const byName = new Map(doc.models.map((m) => [m.name, m]))
+  const memo = new Map<string, number>()
+  const depth = (name: string): number => {
+    const known = memo.get(name)
+    if (known !== undefined) return known
+    memo.set(name, 0) // guards cycles
+    const m = byName.get(name)
+    const targets = (m?.fields ?? []).filter((f) => f.type === "fk" && f.fk && f.fk.model !== name && byName.has(f.fk.model)).map((f) => f.fk!.model)
+    const d = targets.length ? Math.max(...targets.map(depth)) + 1 : 0
+    memo.set(name, d)
+    return d
+  }
+  for (const m of doc.models) depth(m.name)
+  const max = Math.max(0, ...memo.values())
+  const positions = new Map<string, { x: number; y: number }>()
+  const lanes: LaneSpec[] = []
+  const LANE_PAD = 16
+  const LANE_HEAD = 40
+  for (let i = 0; i <= max; i++) {
+    const x = i * (TABLE_W + LANE_PAD * 2 + COL_GAP)
+    let y = LANE_HEAD
+    const inCol = doc.models.filter((m) => (memo.get(m.name) ?? 0) === i).sort((a, b) => (a.group ?? "").localeCompare(b.group ?? "") || a.name.localeCompare(b.name))
+    for (const m of inCol) {
+      positions.set(m.name, { x: x + LANE_PAD, y })
+      y += (heightOf(m) ?? HEAD_H + m.fields.length * ROW_H) + 28
+    }
+    lanes.push({ key: `lane-${i}`, label: i === 0 ? "Base tables" : i === max ? `Level ${i + 1} · most dependent` : `Level ${i + 1}`, x, height: Math.max(y, LANE_HEAD + 80), count: inCol.length })
+  }
+  return { positions, lanes }
+}
+
+export const LANE_W = TABLE_W + 32
+
 export type DbEdge = { id: string; source: string; target: string; field: string; targetField: string | null; selfJoin: boolean }
 
 /// The column a relation points at: the target's primary key, else its `id`,
