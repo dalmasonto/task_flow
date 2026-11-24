@@ -37,7 +37,7 @@ export function OfflineBanner() {
       <WifiOffIcon className="size-4 shrink-0 text-blocked" aria-hidden />
       <p className="min-w-0 flex-1 text-sm">
         <span className="font-medium">{notice === "offline" ? "You're offline." : "Can't reach the server."}</span> Showing what was loaded. Your agents keep working; their updates
-        arrive when you reconnect. Changes you make now may not save.
+        arrive when you reconnect. Messages you send now go then; other changes may not save.
       </p>
       <Button size="sm" variant="outline" onClick={refresh} disabled={!online}>
         Retry now

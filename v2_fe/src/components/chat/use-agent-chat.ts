@@ -7,6 +7,15 @@ import { type AuthUser } from "@/lib/auth-api"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 
+/// The failed-bubble reason that means "queued, sends when back online".
+export const OFFLINE_QUEUED = "Offline · sends when you're back online"
+
+/// fetch rejects with a TypeError when there is no connection at all; a
+/// server's own refusal arrives as a response and is a real failure.
+function isOfflineError(error: unknown): boolean {
+  return (typeof navigator !== "undefined" && navigator.onLine === false) || error instanceof TypeError
+}
+
 
 /// #55: everything the chat needs, independent of where it is rendered.
 ///
@@ -135,6 +144,9 @@ export function useAgentChat({
     return channel.id
   }
 
+  // Sends made with no connection, by nonce, with what the bubble can't hold.
+  const offlineQueue = useRef(new Map<string, { files: File[]; targets: { kind: TargetMember["kind"]; id: number }[] }>())
+
   const sendLiveMessage = async (
     chat: AgentChatContext,
     body: string,
@@ -213,6 +225,17 @@ export function useAgentChat({
       // Keep the previews: the failed bubble still shows what was staged. Carry
       // the server's reason (e.g. "…too large…") onto the bubble so the user
       // learns WHY, not just that it failed.
+      // Stage 5: no connection is not a failure. The bubble waits, marked
+      // as queued, and goes (same nonce, files and targets) when the
+      // browser is back online; the composer clears as if it had sent.
+      if (isOfflineError(error)) {
+        offlineQueue.current.set(nonce, { files, targets: targets.map((t) => ({ kind: t.kind, id: t.id })) })
+        onWorkspaceUpdate((workspace) => ({
+          ...workspace,
+          agentMessages: markFailed(workspace.agentMessages, nonce, OFFLINE_QUEUED),
+        }))
+        return
+      }
       const reason = error instanceof Error ? error.message : undefined
       onWorkspaceUpdate((workspace) => ({
         ...workspace,
@@ -243,6 +266,7 @@ export function useAgentChat({
       agentMessages: markRetrying(workspace.agentMessages, nonce),
     }))
 
+    const queued = offlineQueue.current.get(nonce)
     try {
       const saved = await sendTaskflowAgentMessage({
         channel: failed.channel,
@@ -251,7 +275,9 @@ export function useAgentChat({
         client_nonce: nonce,          // same nonce: the send endpoint is idempotent
         is_design: failed.is_design ?? false, // preserve the design flag across a retry
         reply_to: failed.reply_to ?? null, // #317: and what it replied to
-      })
+        ...(queued ? { targets: queued.targets } : {}),
+      }, queued?.files)
+      offlineQueue.current.delete(nonce)
       onWorkspaceUpdate((workspace) => ({
         ...workspace,
         agentMessages: reconcile(workspace.agentMessages, saved),
@@ -264,14 +290,33 @@ export function useAgentChat({
       // previews the failed attempt was still showing.
       revokeBlobUrls(failed.attachments)
     } catch (error) {
-      const reason = error instanceof Error ? error.message : undefined
+      const offline = isOfflineError(error)
+      const reason = offline ? OFFLINE_QUEUED : error instanceof Error ? error.message : undefined
       onWorkspaceUpdate((workspace) => ({
         ...workspace,
         agentMessages: markFailed(workspace.agentMessages, nonce, reason),
       }))
-      setMessageError(reason ?? "Could not send the message.")
+      if (!offline) setMessageError(reason ?? "Could not send the message.")
     }
   }
+
+  // Back online: every queued bubble goes, oldest first.
+  const retryRef = useRef(retryLiveMessage)
+  const messagesRef = useRef(liveWorkspace?.agentMessages)
+  useEffect(() => {
+    retryRef.current = retryLiveMessage
+    messagesRef.current = liveWorkspace?.agentMessages
+  })
+  useEffect(() => {
+    const flush = () => {
+      const waiting = (messagesRef.current ?? []).filter(
+        (m) => isPending(m) && m.status === "failed" && m.error === OFFLINE_QUEUED
+      )
+      void waiting.reduce<Promise<void>>((chain, m) => chain.then(() => isPending(m) ? retryRef.current(m.client_nonce) : undefined), Promise.resolve())
+    }
+    window.addEventListener("online", flush)
+    return () => window.removeEventListener("online", flush)
+  }, [])
 
   // Drop a failed optimistic bubble from the view. The message never reached the
   // server (or was rejected), so there is nothing to delete server-side — just

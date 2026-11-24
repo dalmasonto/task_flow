@@ -44,3 +44,19 @@ createRoot(document.getElementById('root')!).render(
     </BrowserRouter>
   </StrictMode>,
 )
+
+// Local-first cache, stage 5: the offline app shell (public/sw.js). Built
+// app only: in dev it would fight Vite's module serving and HMR.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker
+      .register("/sw.js")
+      .then(() => navigator.serviceWorker.ready)
+      .then((reg) => {
+        // What this page loaded before the worker was in control.
+        const urls = performance.getEntriesByType("resource").map((e) => e.name)
+        reg.active?.postMessage({ type: "cache-assets", urls })
+      })
+      .catch(() => {})
+  })
+}
