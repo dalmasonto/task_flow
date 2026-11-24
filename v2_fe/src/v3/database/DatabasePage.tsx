@@ -54,12 +54,13 @@ import { RoomConversation } from "../chat/RoomConversation"
 
 const NODE_TYPES = { table: DbTableNode, lane: DbLaneNode }
 
-/// A column lane behind the Columns view: a soft panel with its label.
+/// A group lane behind the Columns view: a soft panel with the group name.
 function DbLaneNode({ data }: NodeProps) {
-  const { label, count, height } = data as { label: string; count: number; height: number }
+  const { label, count, height, dot } = data as { label: string; count: number; height: number; dot: string }
   return (
     <div style={{ width: LANE_W, height }} className="pointer-events-none rounded-xl border border-dashed border-border bg-muted/40">
-      <div className="flex items-center gap-2 px-4 pt-3 text-xs font-semibold text-muted-foreground">
+      <div className="flex items-center gap-2 px-4 pt-3 text-xs font-semibold text-foreground">
+        <span className={cn("size-2 rounded-full", dot)} aria-hidden />
         {label}
         <span className="rounded-full bg-background px-1.5 font-normal tabular-nums">{count}</span>
       </div>
@@ -185,7 +186,7 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
         id: l.key,
         type: "lane",
         position: { x: l.x, y: 0 },
-        data: { label: l.label, count: l.count, height: l.height },
+        data: { label: l.label, count: l.count, height: l.height, dot: l.group ? toneFor(doc, l.group).dot : "bg-muted-foreground/50" },
         // Keep React Flow's measurement, or it hides the node as unmeasured.
         measured: measured.get(l.key),
         draggable: false,
