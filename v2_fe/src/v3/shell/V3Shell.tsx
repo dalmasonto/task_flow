@@ -29,9 +29,6 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   SidebarProvider,
   SidebarTrigger,
   useSidebar,
@@ -41,7 +38,6 @@ import { serverLabel } from "@/lib/server-choice"
 import { initialsFor } from "@/lib/user-display"
 import { cn } from "@/lib/utils"
 
-import { VIEWS } from "../board/board-logic"
 import { ActorAvatar } from "../components/actor-avatar"
 import { DetailSheetHost } from "../components/DetailSheet"
 import { useDetail } from "../lib/use-detail"
@@ -93,25 +89,7 @@ function NavLink({ item, active, counts, mention }: { item: NavItem; active: boo
           {badgeText(n)}
         </SidebarMenuBadge>
       ) : null}
-      {/* The design opens the board's views only while you are on it. */}
-      {item.id === "board" && active ? <BoardViews /> : null}
     </SidebarMenuItem>
-  )
-}
-
-/// The design's saved views under Board. They are the board's own presets
-/// (board-logic VIEWS); views people save themselves need a backend.
-function BoardViews() {
-  return (
-    <SidebarMenuSub>
-      {VIEWS.filter((v) => v.id !== "all").map((v) => (
-        <SidebarMenuSubItem key={v.id}>
-          <SidebarMenuSubButton className="h-7 text-sidebar-foreground/75" render={<Link to={`/v3/board?view=${v.id}`} />}>
-            <span>{v.label}</span>
-          </SidebarMenuSubButton>
-        </SidebarMenuSubItem>
-      ))}
-    </SidebarMenuSub>
   )
 }
 
