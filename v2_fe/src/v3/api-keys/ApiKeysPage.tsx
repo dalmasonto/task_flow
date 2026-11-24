@@ -17,7 +17,7 @@
 /// denials aren't recorded anywhere.
 import { useMemo, useState } from "react"
 import { Link } from "react-router-dom"
-import { BanIcon, KeyRoundIcon, PlusIcon } from "lucide-react"
+import { BanIcon, ChevronRightIcon, KeyRoundIcon, PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import type { TaskflowAgent, TaskflowAgentCredential } from "@/api/client"
@@ -103,6 +103,12 @@ export function AgentKeyRow({ agent, keyRow, canManage, canKeys, open, onToggle,
             )}
           </p>
         </div>
+        {!embedded ? (
+          <Button size="sm" variant="ghost" nativeButton={false} render={<Link to={`/v3/agents/${agent.id}`} />}>
+            Open agent
+            <ChevronRightIcon />
+          </Button>
+        ) : null}
         {keyRow && embedded ? null : keyRow ? (
           <Button size="sm" variant="outline" onClick={onToggle} aria-expanded={open}>
             {open ? "Close" : canManage || canKeys ? "Manage" : "View"}
