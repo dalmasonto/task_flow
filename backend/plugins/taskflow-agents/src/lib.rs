@@ -23,6 +23,7 @@ pub mod agent_auth;
 pub mod answers;
 // #5918: room edit, remove/leave, archive.
 pub mod channel_admin;
+pub mod channel_marks;
 // #5949: pins and reactions.
 pub mod pins;
 // #5983: per-room unread and mention counts.
@@ -92,6 +93,7 @@ impl Plugin for TaskflowAgentsPlugin {
             umbral::migrate::ModelMeta::for_::<models::TaskflowMessageReaction>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowThreadFollow>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowMessageDelivery>(),
+            umbral::migrate::ModelMeta::for_::<models::TaskflowChannelUserMark>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowMessageClaim>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowWakeRule>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowChannelState>(),

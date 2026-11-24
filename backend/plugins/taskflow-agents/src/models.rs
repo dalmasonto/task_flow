@@ -1101,3 +1101,33 @@ pub struct TaskflowMessageDelivery {
     #[umbral(noedit, auto_now_add)]
     pub delivered_at: Option<DateTime<Utc>>,
 }
+
+/// How a person has marked a channel for themselves. One mark per (channel,
+/// person); new marks (muted, …) are new variants. Personal: it never changes
+/// the room for anyone else (the room-wide, read-only archive is
+/// `TaskflowAgentChannel::archived`, the admins' action).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
+#[choices(rename_all = "snake_case")]
+pub enum TaskflowChannelMark {
+    /// Listed first, under Favorites.
+    Favorite,
+    /// Out of my main list (under Archived) until I unarchive it.
+    Archived,
+}
+
+/// A person's own mark on a channel (`channel_marks.rs`).
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+#[umbral(unique_together = [["channel", "user"]])]
+pub struct TaskflowChannelUserMark {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    #[umbral(on_delete = "cascade")]
+    pub channel: ForeignKey<TaskflowAgentChannel>,
+    #[umbral(on_delete = "cascade")]
+    pub user: ForeignKey<AuthUser>,
+    #[umbral(choices, default = "favorite")]
+    pub mark: TaskflowChannelMark,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
+}

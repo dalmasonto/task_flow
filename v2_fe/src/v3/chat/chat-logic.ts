@@ -19,6 +19,8 @@ export type ChatRow = {
   faces?: { name: string; agent: boolean }[]
   /// Rooms: how many members it has (for the avatar group's "+N").
   memberCount?: number
+  /// Archived for everyone (read-only): my own archive can't undo it.
+  roomArchived?: boolean
 }
 
 /// One list row. The preview is the last message as "Who: text", flattened

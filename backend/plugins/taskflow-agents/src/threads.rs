@@ -225,17 +225,23 @@ pub async fn release_replies_of(roots: &[i64]) {
     }
 }
 
-/// One thread: the root, its replies in order, and the count.
+/// One thread: the root, its replies in order, and the count. Asked for by a
+/// REPLY's id, it answers that reply's thread (threads are one level deep),
+/// so "open this message" works for a file or quote that lives in a thread.
 pub async fn thread_rows(channel_id: i64, root: i64) -> Result<(TaskflowAgentMessage, Vec<TaskflowAgentMessage>), StatusCode> {
-    let root_row = TaskflowAgentMessage::objects()
-        .filter(taskflow_agent_message::ID.eq(root) & taskflow_agent_message::CHANNEL.eq(channel_id))
-        .first()
-        .await
-        .map_err(internal)?
-        .ok_or(StatusCode::NOT_FOUND)?;
-    if root_row.thread_root.is_some() {
-        return Err(StatusCode::NOT_FOUND); // not a root
+    let find = |id: i64| {
+        TaskflowAgentMessage::objects()
+            .filter(taskflow_agent_message::ID.eq(id) & taskflow_agent_message::CHANNEL.eq(channel_id))
+            .first()
+    };
+    let mut root_row = find(root).await.map_err(internal)?.ok_or(StatusCode::NOT_FOUND)?;
+    if let Some(parent) = root_row.thread_root {
+        root_row = find(parent).await.map_err(internal)?.ok_or(StatusCode::NOT_FOUND)?;
+        if root_row.thread_root.is_some() {
+            return Err(StatusCode::NOT_FOUND); // not one level deep: corrupt
+        }
     }
+    let root = root_row.id;
     let replies = TaskflowAgentMessage::objects()
         .filter(taskflow_agent_message::THREAD_ROOT.eq(root) & taskflow_agent_message::CHANNEL.eq(channel_id))
         .order_by(taskflow_agent_message::ID.asc())

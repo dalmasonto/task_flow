@@ -6,9 +6,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { RoomConversation } from "./RoomConversation"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
-import { ArrowLeftIcon, HashIcon, MessagesSquareIcon, PaletteIcon, MessageSquarePlusIcon, SearchIcon, UsersIcon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PaletteIcon, MessageSquarePlusIcon, SearchIcon, StarIcon, StarOffIcon, UsersIcon } from "lucide-react"
 
 import { toast } from "sonner"
+
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 import { NewConversationPanel, type ConversationCandidate } from "@/components/chat/new-conversation"
 import { useAgentChat } from "@/components/chat/use-agent-chat"
@@ -34,7 +36,7 @@ import { byRecent, chatRow, filterChats, followLine, listTime, rowBadge, withMen
 import { useChatSummary } from "./use-chat-summary"
 import { useTypers } from "./use-typing"
 import { typingText } from "@/lib/typing"
-import type { FollowedThread } from "@/lib/chat-summary-api"
+import { setChannelMark, type ChannelMark, type FollowedThread } from "@/lib/chat-summary-api"
 import { focusComposerIn } from "./focus"
 import { type Actor } from "./ActorDetails"
 import { ThreadPanel } from "./ThreadPanel"
@@ -123,8 +125,12 @@ function RoomMembers({ row, runtimeOf }: { row: ChatRow; runtimeOf: (title: stri
   )
 }
 
-function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidates, onCreate, following, roomTitle, onOpenThread, typingIn }: {
+function ChatList({ rows, archived, favorites, onMark, activeId, onOpen, runtimeOf, onNew, candidates, onCreate, following, roomTitle, onOpenThread, typingIn }: {
   rows: ChatRow[]
+  /// My favorites' chat ids: listed first, under Favorites.
+  favorites: Set<string>
+  /// Set or clear my own mark on a row's channel.
+  onMark: (row: ChatRow, mark: ChannelMark | null) => void
   /// "X is writing" for a room, replacing its preview (chat.html, #5988).
   typingIn: (channel: number) => string | null
   /// The server's mention counts are in (#5983): show the Mentions tab.
@@ -133,7 +139,8 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
   following: FollowedThread[] | null
   roomTitle: (channel: number) => string | null
   onOpenThread: (channel: number, root: number) => void
-  /// Archived rooms' chat ids: listed last, folded away (#5951).
+  /// Archived chat ids (the room-wide archive or my own): listed last,
+  /// folded away (#5951).
   archived: Set<string>
   activeId: string | null
   onOpen: (id: string) => void
@@ -166,8 +173,10 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
   const shown = all.filter((r) => !archived.has(r.id))
   const archivedRows = all.filter((r) => archived.has(r.id))
   const [showArchived, setShowArchived] = useState(false)
-  const rooms = shown.filter((r) => r.kind === "room")
-  const dms = shown.filter((r) => r.kind !== "room").sort(byRecent)
+  const favored = shown.filter((r) => favorites.has(r.id)).sort(byRecent)
+  const rest = shown.filter((r) => !favorites.has(r.id))
+  const rooms = rest.filter((r) => r.kind === "room")
+  const dms = rest.filter((r) => r.kind !== "room").sort(byRecent)
   const unread = rows.filter((r) => r.unread > 0).length
   const mentioned = rows.filter((r) => r.mentions > 0).length
   const q = query.trim().toLowerCase()
@@ -178,8 +187,10 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
   const item = (r: ChatRow) => {
     const badge = rowBadge(r)
     const writing = r.channelId != null ? typingIn(r.channelId) : null
+    const fav = favorites.has(r.id)
+    const arch = archived.has(r.id)
     return (
-    <li key={r.id}>
+    <li key={r.id} className="group/row relative">
       <button
         type="button"
         onClick={() => onOpen(r.id)}
@@ -214,6 +225,35 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
           </span>
         </span>
       </button>
+      {r.channelId != null ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="secondary"
+                size="icon-xs"
+                aria-label={`Actions for ${r.title}`}
+                className="absolute top-1.5 right-1.5 opacity-0 shadow-sm group-hover/row:opacity-100 focus-visible:opacity-100 data-[popup-open]:opacity-100"
+              />
+            }
+          >
+            <EllipsisIcon />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem onClick={() => onMark(r, fav ? null : "favorite")}>
+              {fav ? <StarOffIcon /> : <StarIcon />}
+              {fav ? "Remove from favorites" : "Add to favorites"}
+            </DropdownMenuItem>
+            {/* My own archive; a room archived for everyone stays so. */}
+            {!r.roomArchived ? (
+              <DropdownMenuItem onClick={() => onMark(r, arch ? null : "archived")}>
+                {arch ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+                {arch ? "Unarchive" : "Archive for me"}
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
     </li>
     )
   }
@@ -263,6 +303,12 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
             <p className="px-2.5 py-6 text-center text-xs text-muted-foreground">{q ? "Nothing matches." : "You aren't following any threads. Reply in one, or open it and choose Follow."}</p>
           )
         ) : null}
+        {favored.length ? (
+          <>
+            <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted-foreground">Favorites</p>
+            <ul className="mb-2 space-y-0.5">{favored.map(item)}</ul>
+          </>
+        ) : null}
         {rooms.length ? (
           <>
             <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted-foreground">Rooms</p>
@@ -290,7 +336,7 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
             {showArchived ? <ul className="space-y-0.5 opacity-80">{archivedRows.map(item)}</ul> : null}
           </>
         ) : null}
-        {active !== "threads" && !rooms.length && !dms.length && !archivedRows.length ? <p className="px-2.5 py-6 text-center text-xs text-muted-foreground">{query || active !== "all" ? "Nothing matches." : "No conversations yet."}</p> : null}
+        {active !== "threads" && !favored.length && !rooms.length && !dms.length && !archivedRows.length ? <p className="px-2.5 py-6 text-center text-xs text-muted-foreground">{query || active !== "all" ? "Nothing matches." : "No conversations yet."}</p> : null}
       </div>
     </div>
   )
@@ -545,11 +591,14 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
       toast.error(e instanceof Error ? e.message : "Couldn't unarchive the room.")
     }
   }
+  /// Scroll to a message on screen, or (not loaded yet, however far back)
+  /// open it in the side panel, loaded by id, as a pin does. Files, room
+  /// search and pins all come through here.
   const jumpTo = (id: number) => {
     const el = pane.current?.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
     if (!el) {
-      toast.info("That message is further back", { description: "Scroll up to load older messages, then try again." })
-      return false
+      openThread(String(id))
+      return true
     }
     el.scrollIntoView({ block: "center", behavior: "smooth" })
     el.classList.add("bg-accent")
@@ -603,7 +652,28 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
       />
     ) : null
 
-  const archivedIds = useMemo(() => new Set((live?.agentChannels ?? []).filter((c) => c.archived).map((c) => `live:channel:${c.id}`)), [live?.agentChannels])
+  // My own marks (favorite / archived), from the room summary, overlaid by
+  // the ones I just set until the summary catches up.
+  const [markEdits, setMarkEdits] = useState<Map<number, ChannelMark | null>>(() => new Map())
+  const markOf = (channel: number): ChannelMark | null =>
+    markEdits.has(channel) ? (markEdits.get(channel) ?? null) : (chatSummary.summary?.find((s) => s.channel === channel)?.my_mark ?? null)
+  const idsWhere = (pred: (channel: number) => boolean) => new Set((live?.agentChannels ?? []).filter((c) => pred(c.id)).map((c) => `live:channel:${c.id}`))
+  const roomArchived = new Set((live?.agentChannels ?? []).filter((c) => c.archived).map((c) => c.id))
+  const archivedIds = idsWhere((id) => roomArchived.has(id) || markOf(id) === "archived")
+  const favoriteIds = idsWhere((id) => markOf(id) === "favorite")
+  const markRow = (row: ChatRow, mark: ChannelMark | null) => {
+    const ch = row.channelId
+    if (ch == null) return
+    const before = markOf(ch)
+    setMarkEdits((m) => new Map(m).set(ch, mark))
+    setChannelMark(ch, mark)
+      .then(() => chatSummary.reload())
+      .catch((e: unknown) => {
+        setMarkEdits((m) => new Map(m).set(ch, before))
+        toast.error(e instanceof Error ? e.message : "Couldn't update the room.")
+      })
+  }
+  const listRows = rows.map((r) => (r.channelId != null && roomArchived.has(r.channelId) ? { ...r, roomArchived: true } : r))
 
   // Drag the right panel's left edge to resize it (double-click: default).
   const sideHandle = (
@@ -633,8 +703,10 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
         {showList ? (
           <aside className="min-h-0 border-border lg:border-r" aria-label="Conversations">
             <ChatList
-              rows={rows}
+              rows={listRows}
               archived={archivedIds}
+              favorites={favoriteIds}
+              onMark={markRow}
               activeId={selectedId}
               onOpen={open}
               runtimeOf={runtimeOf}
@@ -740,6 +812,11 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
               following={chatSummary.following ? chatSummary.following.some((t) => t.root === threadParam) : null}
               onFollowChanged={chatSummary.reload}
               openedByTap={threadTapped}
+              onRoot={(r) => {
+                const next = new URLSearchParams(params)
+                next.set("thread", String(r))
+                setParams(next, { replace: true })
+              }}
             />
           </aside>
         ) : null}

@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from "react"
 import { useLocation } from "react-router-dom"
 
 import { useLivenessNow } from "@/hooks/use-liveness-now"
-import { fetchMyUnread, fetchRoomSummaries, unreadTitle, type RoomSummary } from "@/lib/chat-summary-api"
+import { CHANNEL_MARKS_EVENT, fetchMyUnread, fetchRoomSummaries, unreadTitle, type RoomSummary } from "@/lib/chat-summary-api"
 import { loadMeta, saveMeta } from "@/lib/local-cache"
 import { liveId } from "@/lib/live-mappers"
 
@@ -55,7 +55,14 @@ export function useSidebarData() {
 
   // Two reads with their own triggers, so opening a room (which moves my read
   // cursor) refetches only the room summary, not the inbox and decisions.
-  const summarySignal = `${lastMessage}|${myCursors}`
+  // A mark set in Chat (favorite / archived) moves the summary too.
+  const [markTick, setMarkTick] = useState(0)
+  useEffect(() => {
+    const bump = () => setMarkTick((t) => t + 1)
+    window.addEventListener(CHANNEL_MARKS_EVENT, bump)
+    return () => window.removeEventListener(CHANNEL_MARKS_EVENT, bump)
+  }, [])
+  const summarySignal = `${lastMessage}|${myCursors}|${markTick}`
   // Not lastMessage: loading another room's history moves it, and these
   // two don't depend on chat reads (prompts and section changes do).
   const needsSignal = `${section}|${promptSig}`

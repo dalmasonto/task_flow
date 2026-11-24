@@ -122,9 +122,12 @@ async fn a_thread_reply_reaches_its_participants_and_no_one_else() {
     let at = app.get_as_agent(&bystander_key, &format!("/api/taskflow/agents/channels/{room}/messages/{root_id}/thread")).await;
     assert_eq!(at.status(), 200);
     assert_eq!(at.json().await["reply_count"], 4);
-    // A reply is not a root.
-    let not_root = app.get_as(person, &format!("/api/taskflow/channels/{room}/messages/{}/thread", a["id"])).await;
-    assert_eq!(not_root.status(), 404);
+    // Asked for by a reply, it answers that reply's thread.
+    let by_reply = app.get_as(person, &format!("/api/taskflow/channels/{room}/messages/{}/thread", a["id"])).await;
+    assert_eq!(by_reply.status(), 200);
+    let by_reply = by_reply.json().await;
+    assert_eq!(by_reply["root"]["id"], root_id);
+    assert_eq!(by_reply["reply_count"], 4);
 
     // The summary: one root with replies, one without (absent).
     let (_, lone) = person_send(&app, person, json!({ "channel": room, "body_markdown": "unrelated" })).await;

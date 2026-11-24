@@ -39,11 +39,21 @@ function counts(summary: RoomSummary[] | null, channel: number | undefined) {
   return { unread, mentions: Math.min(s?.mentions ?? 0, unread) }
 }
 
+const markOf = (summary: RoomSummary[] | null, channel: number | null | undefined) =>
+  channel == null ? null : (summary?.find((s) => s.channel === channel)?.my_mark ?? null)
+
+/// My own marks: archived chats leave the sidebar, favorites go first.
+function byMarks<T extends { channel: number | null | undefined }>(rows: T[], summary: RoomSummary[] | null): T[] {
+  const kept = rows.filter((r) => markOf(summary, r.channel) !== "archived")
+  return [...kept.filter((r) => markOf(summary, r.channel) === "favorite"), ...kept.filter((r) => markOf(summary, r.channel) !== "favorite")]
+}
+
 export function sidebarRooms(live: TaskflowWorkspace | null, user: AuthUser | null, summary: RoomSummary[] | null): SidebarChat[] {
   if (!live?.agentChannelsLoaded) return []
   // Archived rooms leave the sidebar (they stay under Archived in Chat).
   const archived = new Set(live.agentChannels.filter((c) => c.archived).map((c) => c.id))
-  return mapLiveChannelChats(live, user).filter((c) => c.liveChannelId == null || !archived.has(c.liveChannelId)).map((c) => ({
+  const rows = mapLiveChannelChats(live, user).filter((c) => c.liveChannelId == null || !archived.has(c.liveChannelId))
+  return byMarks(rows.map((c) => ({ c, channel: c.liveChannelId })), summary).map(({ c }) => ({
     id: c.id,
     title: c.title,
     href: `/v3/chat/${chatIdToSlug(c.id)}`,
@@ -56,7 +66,7 @@ export function sidebarRooms(live: TaskflowWorkspace | null, user: AuthUser | nu
 
 export function sidebarDms(live: TaskflowWorkspace | null, user: AuthUser | null, summary: RoomSummary[] | null, now: number): SidebarChat[] {
   if (!live?.agentChannelsLoaded) return []
-  return mapLiveDirectChats(live, user, now).map((c) => {
+  return byMarks(mapLiveDirectChats(live, user, now).map((c) => ({ c, channel: c.liveChannelId })), summary).map(({ c }) => {
     const agent = c.liveAgentId == null ? undefined : live.agents.find((a) => a.id === c.liveAgentId)
     return {
       id: c.id,

@@ -88,6 +88,7 @@ pub fn router() -> Router {
         .route("/api/taskflow/agents/channels/{channel}/messages/{message}/reactions", post(crate::pins::agent_react))
         .route("/api/taskflow/agents/channels/{channel}/reactions", get(crate::pins::agent_reactions))
         .route("/api/taskflow/channels/{channel}/unarchive", post(crate::channel_admin::unarchive))
+        .route("/api/taskflow/channels/{channel}/mark", put(crate::channel_marks::put).delete(crate::channel_marks::delete))
         // #660: a conversation's files, newest first — the Files tab's source.
         // A dedicated route (not auto-REST) because each item carries the
         // SENDER of the message it arrived on, and because the tab wants a

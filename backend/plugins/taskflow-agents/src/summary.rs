@@ -5,7 +5,8 @@
 //! `GET /api/taskflow/agents/channels/summary` (agents) return, for every room
 //! the caller can see (a private room only on its roster):
 //!
-//! `[{channel, is_design, archived, unread, mentions, last: {id, excerpt, sender_label, created_at} | null}]`
+//! `[{channel, is_design, archived, unread, mentions, my_mark, last: {id, excerpt, sender_label, created_at} | null}]`
+//! (`my_mark`: the caller's own `favorite` / `archived`, or null)
 //! (every visible room, the design room and archived rooms included; the
 //! client decides what to show). `excerpt` is plain text, at most 140
 //! characters, with mention chips reduced to `@Name`.
@@ -173,6 +174,11 @@ async fn summarise(project: i64, me: Me) -> Result<Vec<Value>, ApiError> {
         .into_iter()
         .map(|c| (c.channel.id(), c.last_read_message.map(|m| m.id()).unwrap_or(0)))
         .collect();
+    // #marks: a person's own favorite/archived per room (agents have none).
+    let marks = match me {
+        Me::User(u) => crate::channel_marks::marks_of(u, project).await.map_err(internal)?,
+        Me::Agent(_) => Default::default(),
+    };
     let mut out = Vec::with_capacity(rooms.len());
     for room in rooms {
         let after = cursors.get(&room.id).copied().unwrap_or(0);
@@ -219,6 +225,7 @@ async fn summarise(project: i64, me: Me) -> Result<Vec<Value>, ApiError> {
             "archived": room.archived,
             "unread": unread,
             "mentions": mentions,
+            "my_mark": marks.get(&room.id).copied(),
             "last": last.map(|m| json!({
                 "id": m.id,
                 "excerpt": excerpt(&m.body_markdown),
@@ -253,7 +260,7 @@ pub async fn me_unread(RequireAuth(user): RequireAuth<i64>) -> Result<Response, 
         let Ok(project) = pid.parse::<i64>() else { continue };
         let (mut unread, mut mentions, mut rooms) = (0i64, 0i64, 0i64);
         for r in summarise(project, Me::User(user)).await? {
-            if r["archived"] == true {
+            if r["archived"] == true || r["my_mark"] == "archived" {
                 continue;
             }
             let u = r["unread"].as_i64().unwrap_or(0);

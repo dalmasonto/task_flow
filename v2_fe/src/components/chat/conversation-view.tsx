@@ -183,13 +183,19 @@ export function AgentsConversationView({
   }
 
   /// #317: scroll a quoted parent into view and flash it. A parent outside the
-  /// rendered window (an older page) has no element yet, so this is a no-op.
-  const jumpToMessage = (id: string) => {
+  /// rendered window (an older page) has no element yet: it opens in the side
+  /// panel instead (loaded from the server by id, as pins do), where a room
+  /// has one.
+  const scrollToMessage = (id: string): boolean => {
     const node = threadRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`)
-    if (!node) return
+    if (!node) return false
     node.scrollIntoView({ block: "center", behavior: "smooth" })
     node.classList.add("ring-2", "ring-primary/40", "rounded-lg")
     setTimeout(() => node.classList.remove("ring-2", "ring-primary/40", "rounded-lg"), 1200)
+    return true
+  }
+  const jumpToMessage = (id: string) => {
+    if (!scrollToMessage(id)) onOpenThread?.(id)
   }
 
   // Auto-grow the single-line pill textarea with its content, up to ~136px.
@@ -531,7 +537,12 @@ export function AgentsConversationView({
   const jumpToFileMessage = (messageId: number): boolean => {
     const list = messages ?? []
     const index = list.findIndex((message) => message.id === String(messageId))
-    if (index < 0) return false
+    if (index < 0) {
+      // Not loaded: open it in the side panel by id, where the room has one.
+      if (!onOpenThread) return false
+      onOpenThread(String(messageId))
+      return true
+    }
     if (index < messageCount - visibleCount) setVisibleCount(messageCount - index)
     setChatTab("messages")
     setFileJumpTarget(String(messageId))
@@ -542,7 +553,7 @@ export function AgentsConversationView({
   useEffect(() => {
     if (!fileJumpTarget) return
     const frame = requestAnimationFrame(() => {
-      jumpToMessage(fileJumpTarget)
+      scrollToMessage(fileJumpTarget)
       setFileJumpTarget(null)
     })
     return () => cancelAnimationFrame(frame)

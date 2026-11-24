@@ -12,8 +12,26 @@ export type RoomSummary = {
   archived: boolean
   unread: number
   mentions: number
+  /// My own mark on this room (favorite / archived), or null. Absent on an
+  /// older server.
+  my_mark?: ChannelMark | null
   last: { id: number; excerpt: string; sender_label: string; created_at: string | null } | null
 }
+
+export type ChannelMark = "favorite" | "archived"
+
+/// Mark a channel for myself (favorite / archived), or clear my mark (null).
+export async function setChannelMark(channel: number, mark: ChannelMark | null): Promise<void> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/taskflow/channels/${channel}/mark`,
+    withBearer(mark ? { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ mark }) } : { method: "DELETE" }),
+  )
+  if (!res.ok) throw new Error(`Couldn't update the room (${res.status}).`)
+  window.dispatchEvent(new Event(CHANNEL_MARKS_EVENT))
+}
+
+/// Fired after a mark changes, so the sidebar's summary refetches.
+export const CHANNEL_MARKS_EVENT = "taskflow:channel-marks"
 
 export type FollowedThread = {
   channel: number

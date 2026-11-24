@@ -57,7 +57,7 @@ function Row({ m, me, now }: { m: ThreadMessage; me: number | null; now: number 
   )
 }
 
-export function ThreadPanel({ channel, root, currentUser, onClose, following = null, onFollowChanged, openedByTap = false, context, onShowActor }: {
+export function ThreadPanel({ channel, root, currentUser, onClose, following = null, onFollowChanged, openedByTap = false, context, onShowActor, onRoot }: {
   channel: number
   /// #1092: opened by a click or tap (not a deep link), so even a touch
   /// screen may focus the reply box.
@@ -75,6 +75,10 @@ export function ThreadPanel({ channel, root, currentUser, onClose, following = n
   context?: ComponentProps<typeof RoomConversation>["context"]
   /// Mentions inside the thread open the person in the side panel.
   onShowActor?: (kind: "user" | "agent", id: number) => void
+  /// Opened by a REPLY's id (a file or quote in a thread): the server answers
+  /// its thread, and this hands back the real root so the panel reopens on it
+  /// (replies, follows and live updates all key on the root).
+  onRoot?: (root: number) => void
 }) {
   const now = useLivenessNow()
   // #1092: opening a thread puts the cursor in its reply box (same guards as
@@ -143,9 +147,14 @@ export function ThreadPanel({ channel, root, currentUser, onClose, following = n
   useEffect(() => {
     const ctl = new AbortController()
     fetchThread(channel, root, ctl.signal)
-      .then((t) => setLoaded({ key, thread: t, error: null }))
+      .then((t) => {
+        if (t && t.root.id !== root && onRoot) return onRoot(t.root.id)
+        setLoaded({ key, thread: t, error: null })
+      })
       .catch((e: unknown) => !ctl.signal.aborted && setLoaded({ key, thread: null, error: e instanceof Error ? e.message : "Couldn't load the thread." }))
     return () => ctl.abort()
+    // onRoot is the parent's setter; the thread's identity is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel, root, key])
 
   // Live replies and deletions from App's stream.
