@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm"
 
 import { cn } from "@/lib/utils"
 import { parseRefHref, refHref, splitRefs } from "@/lib/refs"
-import { ActorMentionContext, TaskChipContext, GithubRepoContext, MessageRefContext, PageMentionContext } from "@/lib/markdown-contexts"
+import { ActorMentionContext, ActorNameContext, TaskChipContext, GithubRepoContext, MessageRefContext, PageMentionContext } from "@/lib/markdown-contexts"
 import { MENTION_URL, parseMentionHref, type MentionKind } from "@/lib/mention-tokens"
 
 /// Remark plugin: rewrite typed reference tags (`#TSK12`, `#MSG34`, `#GHI5`,
@@ -28,7 +28,7 @@ function plainMentions(value: string): any[] {
   for (let m = re.exec(value); m; m = re.exec(value)) {
     const start = m.index + m[1].length
     if (start > last) out.push({ type: "text", value: value.slice(last, start) })
-    out.push({ type: "emphasis", data: { hName: "span", hProperties: { className: MENTION_CHIP, "data-mention": "plain" } }, children: [{ type: "text", value: `@${m[2]}` }] })
+    out.push({ type: "link", url: `mention-name:${m[2]}`, children: [{ type: "text", value: `@${m[2]}` }] })
     last = start + 1 + m[2].length
   }
   if (!out.length) return [{ type: "text", value }]
@@ -170,10 +170,26 @@ function MentionChip({ kind, id, children }: { kind: MentionKind; id: string; ch
   )
 }
 
+/// A plain `@name`: the same pill, and clickable when the name resolves to a
+/// person or agent here (ActorNameContext) and an opener is provided.
+function PlainMention({ name, children }: { name: string; children?: ReactNode }) {
+  const resolve = useContext(ActorNameContext)
+  const openActor = useContext(ActorMentionContext)
+  const who = resolve?.(name) ?? null
+  if (who && openActor) {
+    return (
+      <button type="button" className={cn(MENTION_CHIP, "cursor-pointer hover:bg-primary/85")} title={`${name}: see details`} data-mention={`${who.kind}:${who.id}`} onClick={() => openActor(who.kind, who.id)}>
+        {children}
+      </button>
+    )
+  }
+  return <span className={MENTION_CHIP} data-mention="plain">{children}</span>
+}
+
 /// Keep mention URLs (`agent:`, `user:`, `page:`) — react-markdown's default
 /// transform would blank them as unknown protocols — and sanitise every other
 /// URL exactly as before.
-const urlTransform = (url: string) => (MENTION_URL.test(url) ? url : defaultUrlTransform(url))
+const urlTransform = (url: string) => (MENTION_URL.test(url) || url.startsWith("mention-name:") ? url : defaultUrlTransform(url))
 
 type MarkdownRendererProps = {
   content: string
@@ -196,6 +212,7 @@ const markdownComponents: Components = {
     </blockquote>
   ),
   a: ({ children, href }) => {
+    if (href?.startsWith("mention-name:")) return <PlainMention name={href.slice("mention-name:".length)}>{children}</PlainMention>
     const mention = parseMentionHref(href)
     if (mention) return <MentionChip kind={mention.kind} id={mention.id}>{children}</MentionChip>
     const ref = parseRefHref(href)

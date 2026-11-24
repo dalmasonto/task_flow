@@ -474,10 +474,16 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   const showActor = useCallback(
     (kind: "user" | "agent", id: number) => {
       setActor({ kind, id })
+      // Replaces whatever the side column shows, a thread included.
+      if (params.has("thread")) {
+        const next = new URLSearchParams(params)
+        next.delete("thread")
+        setParams(next, { replace: true })
+      }
       if (isWide) setPanelPref(true)
       else setPanelSheet(true)
     },
-    [isWide, setPanelPref],
+    [isWide, setPanelPref, params, setParams],
   )
   const messageActor = (a: Actor) => {
     setActor(null)
@@ -715,6 +721,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
             {sideHandle}
             <ThreadPanel
               context={outletContext}
+              onShowActor={showActor}
               key={`${channelId}:${threadParam}`}
               channel={channelId!}
               root={threadParam!}

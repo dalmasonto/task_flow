@@ -46,3 +46,7 @@ export const MessageRefContext = createContext<((messageId: number) => void) | n
 /// v3 chat: clicking an @person / @agent chip opens their details (chat.html's
 /// right panel). Absent: the chip stays a plain label, as before.
 export const ActorMentionContext = createContext<((kind: "user" | "agent", id: number) => void) | null>(null)
+
+/// Resolves a plain-typed `@name` (what agents write) to the person or agent it
+/// names, so its chip opens the same details as a picked mention.
+export const ActorNameContext = createContext<((name: string) => { kind: "user" | "agent"; id: number } | null) | null>(null)

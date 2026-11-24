@@ -8,12 +8,12 @@
 /// and people in its own side panels; a surface without one gets a thread
 /// sheet here and people open on their own pages. The Design chat adds its
 /// comment cards, selection chip and page mentions through `viewProps`.
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react"
 import { useNavigate } from "react-router-dom"
 
 import { AgentsConversationView } from "@/components/chat/conversation-view"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
-import { ActorMentionContext } from "@/lib/markdown-contexts"
+import { ActorMentionContext, ActorNameContext } from "@/lib/markdown-contexts"
 import { subscribeThreadEvents } from "@/lib/thread-bus"
 import { fetchThreadSummaries } from "@/lib/threads-api"
 import { sendTyping, TYPING_LIVE, typingText } from "@/lib/typing"
@@ -144,6 +144,17 @@ export function RoomConversation({
   const typers = useTypers(currentUser ? `user:${currentUser.id}` : null)
   const signalTyping = TYPING_LIVE && canSignalTyping && channelId != null && !readOnly
 
+  // A plain `@name` resolves by display name (agents first), case-insensitive.
+  const resolveName = useCallback(
+    (name: string) => {
+      const n = name.toLowerCase()
+      const a = (live?.agents ?? []).find((x) => x.display_name.toLowerCase() === n || x.display_name.toLowerCase().split(" ")[0] === n)
+      if (a) return { kind: "agent" as const, id: a.id }
+      const m = (live?.members ?? []).find((x) => x.user != null && x.display_name.toLowerCase() === n)
+      return m ? { kind: "user" as const, id: m.user! } : null
+    },
+    [live?.agents, live?.members],
+  )
   // @mentions open the person: in the caller's panel, or on their page.
   const showActor = onShowActor ?? ((kind: "user" | "agent", id: number) => navigate(kind === "agent" ? `/v3/agents/${id}` : `/v3/chat?user=${id}`))
 
@@ -152,6 +163,7 @@ export function RoomConversation({
       {/* A pin opens in the side panel (the thread panel, loaded from the
           server by id), so it works however far back the message is. */}
       {!inThread && extras.pins?.length ? <PinBar key={channelId ?? 0} pins={extras.pins} onJump={(id) => openThread(String(id))} /> : null}
+      <ActorNameContext.Provider value={resolveName}>
       <ActorMentionContext.Provider value={showActor}>
         <AgentsConversationView
           {...context}
@@ -173,6 +185,7 @@ export function RoomConversation({
           {...viewProps}
         />
       </ActorMentionContext.Provider>
+      </ActorNameContext.Provider>
       {!onOpenThread && channelId != null ? (
         <Sheet open={sheetThread != null} onOpenChange={(o) => !o && setSheetThread(null)}>
           <SheetContent side="right" showCloseButton={false} className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md">

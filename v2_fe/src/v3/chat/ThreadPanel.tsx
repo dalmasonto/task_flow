@@ -57,7 +57,7 @@ function Row({ m, me, now }: { m: ThreadMessage; me: number | null; now: number 
   )
 }
 
-export function ThreadPanel({ channel, root, currentUser, onClose, following = null, onFollowChanged, openedByTap = false, context }: {
+export function ThreadPanel({ channel, root, currentUser, onClose, following = null, onFollowChanged, openedByTap = false, context, onShowActor }: {
   channel: number
   /// #1092: opened by a click or tap (not a deep link), so even a touch
   /// screen may focus the reply box.
@@ -73,6 +73,8 @@ export function ThreadPanel({ channel, root, currentUser, onClose, following = n
   /// conversation view as the room (bubbles, composer, mentions, emoji,
   /// attachments, file drop); replies go out with thread_root.
   context?: ComponentProps<typeof RoomConversation>["context"]
+  /// Mentions inside the thread open the person in the side panel.
+  onShowActor?: (kind: "user" | "agent", id: number) => void
 }) {
   const now = useLivenessNow()
   // #1092: opening a thread puts the cursor in its reply box (same guards as
@@ -236,6 +238,7 @@ export function ThreadPanel({ channel, root, currentUser, onClose, following = n
           channelId={channel}
           canSignalTyping={false}
           inThread
+          onShowActor={onShowActor}
           viewProps={{
             aboveComposer: (
               <label className="flex items-center gap-2 px-4 pb-1 text-xs text-muted-foreground">
