@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { RoomConversation } from "./RoomConversation"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
-import { ArrowLeftIcon, HashIcon, MessagesSquareIcon, PaletteIcon, PencilIcon, SearchIcon, UsersIcon } from "lucide-react"
+import { ArrowLeftIcon, HashIcon, MessagesSquareIcon, PaletteIcon, MessageSquarePlusIcon, SearchIcon, UsersIcon } from "lucide-react"
 
 import { toast } from "sonner"
 
@@ -225,11 +225,12 @@ function ChatList({ rows, archived, activeId, onOpen, runtimeOf, onNew, candidat
       <div className="relative shrink-0 border-b border-border">
         <div className="flex h-14 items-center gap-2 border-b border-border px-3">
           <div className="relative min-w-0 flex-1">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a room or person" aria-label="Find a room or person" className="h-8 pl-8" />
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            {/* 13px, not the input's 14px: it sits over 12px filter pills. */}
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a room or person" aria-label="Find a room or person" className="h-8 rounded-full pl-8 text-[13px] md:text-[13px]" />
           </div>
-          <Button variant="outline" size="icon-sm" aria-label="New conversation" aria-expanded={newOpen} onClick={() => setNewOpen((o) => !o)}>
-            <PencilIcon />
+          <Button variant="outline" size="icon-sm" aria-label="New conversation" title="New conversation" aria-expanded={newOpen} onClick={() => setNewOpen((o) => !o)}>
+            <MessageSquarePlusIcon />
           </Button>
         </div>
         {newOpen ? <div className="border-b border-border p-3"><NewConversationPanel key={newMode} initialMode={newMode} candidates={candidates} onCreate={onCreate} onClose={() => setNewOpen(false)} /></div> : null}
