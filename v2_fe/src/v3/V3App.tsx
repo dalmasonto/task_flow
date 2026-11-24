@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/empty";
 import { Toaster } from "@/components/ui/sonner";
 
+import { SettingsLayout } from "./settings/SettingsLayout";
 import { activeNavId, V2_FALLBACK, V3_NAV } from "./shell/nav";
 import { useIsDark } from "./shell/theme-action";
 import { V3Shell } from "./shell/V3Shell";
@@ -248,35 +249,23 @@ export function V3App() {
             <Route path="/v3/media" element={<MediaPage />} />
             <Route path="/v3/toolbox" element={<ToolboxPage />} />
             <Route path="/v3/api-keys" element={<ApiKeysPage />} />
-            <Route path="/v3/project/settings" element={<ProjectSettingsPage />} />
-            <Route path="/v3/project/instructions" element={<ProjectInstructionsPage />} />
-            <Route path="/v3/project/workflow" element={<ProjectWorkflowPage />} />
-            <Route path="/v3/project/repos" element={<ProjectReposPage />} />
-            <Route path="/v3/project/github" element={<ProjectGithubPage />} />
-            <Route path="/v3/project/endpoints" element={<ProjectEndpointsPage />} />
             <Route path="/v3/project" element={<Navigate to="/v3/project/settings" replace />} />
-            <Route
-              path="/v3/account"
-              element={<Navigate to="/v3/account/profile" replace />}
-            />
-            <Route
-              path="/v3/account/invitations"
-              element={<InvitationsPage />}
-            />
-            <Route path="/v3/account/security" element={<SecurityPage />} />
-            <Route
-              path="/v3/account/servers"
-              element={<ServerAccountsPage />}
-            />
-            <Route
-              path="/v3/account/connections"
-              element={<ConnectionsPage />}
-            />
-            <Route
-              path="/v3/account/settings"
-              element={<AccountSettingsPage />}
-            />
-            <Route path="/v3/account/profile" element={<ProfilePage />} />
+            <Route path="/v3/account" element={<Navigate to="/v3/account/profile" replace />} />
+            <Route path="/v3/account/servers" element={<ServerAccountsPage />} />
+            {/* Project and account settings share one layout: grouped nav + <Outlet/>. */}
+            <Route element={<SettingsLayout />}>
+              <Route path="/v3/project/settings" element={<ProjectSettingsPage />} />
+              <Route path="/v3/project/instructions" element={<ProjectInstructionsPage />} />
+              <Route path="/v3/project/workflow" element={<ProjectWorkflowPage />} />
+              <Route path="/v3/project/repos" element={<ProjectReposPage />} />
+              <Route path="/v3/project/github" element={<ProjectGithubPage />} />
+              <Route path="/v3/project/endpoints" element={<ProjectEndpointsPage />} />
+              <Route path="/v3/account/invitations" element={<InvitationsPage />} />
+              <Route path="/v3/account/security" element={<SecurityPage />} />
+              <Route path="/v3/account/connections" element={<ConnectionsPage />} />
+              <Route path="/v3/account/settings" element={<AccountSettingsPage />} />
+              <Route path="/v3/account/profile" element={<ProfilePage />} />
+            </Route>
             {/* Daily update is retired. */}
             <Route path="/v3/daily-update/*" element={<Navigate to="/v3/dashboard" replace />} />
             <Route path="*" element={<NotPortedYet />} />
