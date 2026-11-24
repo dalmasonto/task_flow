@@ -1,6 +1,6 @@
 import { type AgentsOutletContext } from "@/pages/agents"
 import { PROJECT_ROOM_TITLE, type AgentChatContext, type MessagePriority, type Project, type TargetMember } from "@/lib/workspace-view"
-import { addChannelMember, answerAgentPrompt, cancelAgentPrompt, createTaskflowChannel, editTaskflowAgentMessage, fetchAttachmentsForMessages, fetchChannelMessages, sendTaskflowAgentMessage, type TaskflowWorkspace } from "@/lib/taskflow-api"
+import { addChannelMember, answerAgentPrompt, cancelAgentPrompt, reopenAgentPrompt, createTaskflowChannel, editTaskflowAgentMessage, fetchAttachmentsForMessages, fetchChannelMessages, sendTaskflowAgentMessage, type TaskflowWorkspace } from "@/lib/taskflow-api"
 import { addPending, dismissPending, findPending, isPending, markFailed, markRetrying, reconcile, type PendingAttachment } from "@/lib/message-store"
 import { liveId, mapLiveChannelChats, mapLiveDirectChats, mapLiveTerminalSessions, revokeBlobUrls, toLiveMessagePriority, upsertById, type LiveChannelChat } from "@/lib/live-mappers"
 import { type AuthUser } from "@/lib/auth-api"
@@ -346,6 +346,27 @@ export function useAgentChat({
       .sort((a, b) => b.id - a.id)[0]
   }, [selectedChat, liveWorkspace, currentUser])
 
+  // Questions a person dismissed in the last day, for this agent: they can be
+  // reopened (POST /prompts/{id}/reopen) so a query cleared by mistake isn't
+  // lost. Hidden while another question is pending (one at a time).
+  const dismissedPrompts = useMemo(() => {
+    const agentId = selectedChat?.liveAgentId
+    if (!agentId || !liveWorkspace || pendingPrompt) return []
+    const dayAgo = Date.now() - 24 * 3600_000
+    return liveWorkspace.agentPrompts
+      .filter(
+        (prompt) =>
+          prompt.agent === agentId &&
+          prompt.status === "cancelled" &&
+          prompt.answered_by != null &&
+          prompt.answer == null &&
+          !prompt.answer_json &&
+          Date.parse(prompt.answered_at ?? prompt.created_at ?? "") > dayAgo &&
+          (prompt.target_user == null || prompt.target_user === currentUser?.id)
+      )
+      .sort((a, b) => b.id - a.id)
+  }, [selectedChat, liveWorkspace, pendingPrompt, currentUser])
+
   // #56: last page fetched per channel. A ref for the same reasons as the board
   // cursor: it guards a fetch, must not be stale inside a scroll handler, and
   // has no business causing a render.
@@ -483,6 +504,8 @@ export function useAgentChat({
     pendingPrompt,
     onAnswerPrompt: handleAnswerPrompt,
     onDismissPrompt: handleDismissPrompt,
+    dismissedPrompts,
+    onReopenPrompt: reopenAgentPrompt,
     onLoadOlder: loadOlderMessages,
     onCreateTask: createTaskFromMessage,
     onEditMessage: editLiveMessage,

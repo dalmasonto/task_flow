@@ -1,5 +1,5 @@
 import { AgentChatBubble, StagedFileList } from "@/components/chat/bubbles"
-import { AgentPromptCard } from "@/components/chat/prompt-card"
+import { AgentPromptCard, DismissedPromptsBar } from "@/components/chat/prompt-card"
 import { AgentTerminalPanel } from "@/components/chat/terminal"
 import { ChatFilesTab } from "@/components/chat/files-tab"
 import { QuestionActionButton, QuestionDialog } from "@/components/chat/structured-question"
@@ -58,6 +58,8 @@ export function AgentsConversationView({
   pendingPrompt,
   onAnswerPrompt,
   onDismissPrompt,
+  dismissedPrompts,
+  onReopenPrompt,
   onLoadOlder,
   onCreateTask,
   onEditMessage,
@@ -937,6 +939,11 @@ export function AgentsConversationView({
         {chatTab === "messages" && pendingPrompt ? (
           <div className="shrink-0 border-t bg-background px-3 pt-3">
             <AgentPromptCard prompt={pendingPrompt} onAnswer={onAnswerPrompt} onDismiss={onDismissPrompt} readOnly={!mayDrive(pendingPrompt.agent)} />
+          </div>
+        ) : null}
+        {chatTab === "messages" && !pendingPrompt && dismissedPrompts?.length && onReopenPrompt ? (
+          <div className="shrink-0 border-t bg-background px-3 pt-3">
+            <DismissedPromptsBar prompts={dismissedPrompts} onReopen={onReopenPrompt} canReopen={mayDrive(dismissedPrompts[0]!.agent)} />
           </div>
         ) : null}
 

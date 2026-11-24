@@ -1725,6 +1725,18 @@ export async function cancelAgentPrompt(promptId: number): Promise<void> {
   }
 }
 
+/// Reopen a prompt a person dismissed (within a day): it becomes pending again,
+/// the agent's message queue is held again, and the card comes back.
+export async function reopenAgentPrompt(promptId: number): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/taskflow/prompts/${promptId}/reopen`, {
+    method: "POST",
+    credentials: "include",
+    headers: bearerHeaders(),
+    body: JSON.stringify({}),
+  })
+  if (!response.ok) throw new Error(await readErrorDetail(response, `Could not reopen the question (${response.status}).`))
+}
+
 /// Create a channel and its roster in one authorized call. The caller is added
 /// server-side, so `members` lists only the OTHER participants.
 ///

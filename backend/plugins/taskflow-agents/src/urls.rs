@@ -284,6 +284,12 @@ pub fn router() -> Router {
             "/api/taskflow/prompts/{prompt}/cancel",
             post(views::cancel_prompt),
         )
+        // Human-authed: REOPEN a prompt a person dismissed (within a day), so
+        // a question cleared by mistake can still be answered.
+        .route(
+            "/api/taskflow/prompts/{prompt}/reopen",
+            post(views::reopen_prompt),
+        )
         .route(
             "/api/taskflow/agents/sessions/{session}/close",
             post(views::close_session),

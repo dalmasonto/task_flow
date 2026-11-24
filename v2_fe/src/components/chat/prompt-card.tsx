@@ -1,4 +1,5 @@
-import { CheckIcon, ChevronDownIcon, MessageCircleQuestionIcon } from "lucide-react"
+import { CheckIcon, ChevronDownIcon } from "lucide-react"
+import { QuestionBeacon } from "@/components/chat/structured-question"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { type TaskflowWorkspace } from "@/lib/taskflow-api"
@@ -258,10 +259,7 @@ export function AgentPromptCard({
   const shell = (body: ReactNode, footer: ReactNode) => (
     <section aria-label="Question from the agent" className="mb-3 overflow-hidden rounded-xl border border-primary/30 bg-card shadow-sm ring-1 ring-primary/10">
       <header className="flex items-center gap-2 border-b border-border bg-primary/5 px-3 py-2">
-        <span className="relative flex size-5 items-center justify-center" aria-hidden>
-          <span className="absolute inline-flex size-2.5 animate-ping rounded-full bg-primary/40 motion-reduce:animate-none" />
-          <MessageCircleQuestionIcon className="relative size-4 text-primary" />
-        </span>
+        {readOnly ? null : <QuestionBeacon />}
         <p className="min-w-0 flex-1 truncate text-sm font-medium">
           {readOnly ? "The agent is waiting on an answer" : "The agent is waiting on you"}
           {collapsed && questions[current] ? <span className="font-normal text-muted-foreground">: {questions[current].question}</span> : null}
@@ -410,4 +408,63 @@ export function AgentPromptCard({
   )
 
   return shell(body, footer)
+}
+
+
+/// Questions a person dismissed: still owed an answer, so they flash (the same
+/// red beacon as structured questions) and can be reopened, newest first.
+export function DismissedPromptsBar({
+  prompts,
+  onReopen,
+  canReopen,
+}: {
+  prompts: TaskflowWorkspace["agentPrompts"]
+  onReopen: (promptId: number) => Promise<void>
+  canReopen: boolean
+}) {
+  const [busy, setBusy] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  const shown = open ? prompts : prompts.slice(0, 1)
+  const reopen = async (id: number) => {
+    setBusy(id)
+    setError(null)
+    try {
+      await onReopen(id)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't reopen it.")
+    } finally {
+      setBusy(null)
+    }
+  }
+  return (
+    <section aria-label="Dismissed questions" className="mb-3 rounded-xl border border-red-300/70 bg-red-50/40 px-3 py-2 dark:border-red-500/30 dark:bg-red-950/20">
+      <div className="flex items-center gap-2">
+        <QuestionBeacon />
+        <p className="min-w-0 flex-1 text-sm font-medium">
+          {prompts.length === 1 ? "You dismissed a question without answering it" : `You dismissed ${prompts.length} questions without answering them`}
+        </p>
+        {prompts.length > 1 ? (
+          <Button type="button" size="sm" variant="ghost" onClick={() => setOpen((o) => !o)}>
+            {open ? "Show less" : "Show all"}
+          </Button>
+        ) : null}
+      </div>
+      <ul className="mt-1.5 space-y-1">
+        {shown.map((p) => (
+          <li key={p.id} className="flex items-center gap-2 text-sm">
+            <span className="min-w-0 flex-1 truncate text-muted-foreground" title={p.question}>
+              “{p.question}”
+            </span>
+            {canReopen ? (
+              <Button type="button" size="sm" variant="outline" disabled={busy != null} onClick={() => void reopen(p.id)}>
+                {busy === p.id ? "Reopening…" : "Reopen"}
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {error ? <p className="mt-1 text-xs text-destructive">{error}</p> : null}
+    </section>
+  )
 }

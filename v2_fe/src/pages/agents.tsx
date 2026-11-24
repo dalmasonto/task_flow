@@ -47,6 +47,9 @@ export type AgentsOutletContext = {
   /// terminal already resolved. It types nothing into the terminal; it re-opens
   /// the agent's message queue, which is held while the prompt is pending.
   onDismissPrompt: (promptId: number) => Promise<void>
+  /// Questions a person dismissed in the last day; each can be reopened.
+  dismissedPrompts?: TaskflowWorkspace["agentPrompts"]
+  onReopenPrompt?: (promptId: number) => Promise<void>
   /// #56: fetch the next page of older messages for the open conversation.
   onLoadOlder: () => void
   /// Turn a message into a task — first line as the title, the rest as the body.

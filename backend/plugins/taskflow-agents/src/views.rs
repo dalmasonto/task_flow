@@ -5922,8 +5922,69 @@ pub async fn cancel_prompt(
     // Already answered / already cancelled → nothing to unblock, and nothing to
     // report as a failure either. The helper returns the row untouched, so the
     // caller can reconcile its card from the response.
-    let settled = cancel_prompt_row(prompt).await?;
+    let settled = cancel_prompt_row(prompt, Some(user_id)).await?;
     Ok((StatusCode::OK, Json(settled)).into_response())
+}
+
+/// How long a person-dismissed prompt can still be reopened.
+const REOPEN_WINDOW_HOURS: i64 = 24;
+
+/// Reopen a prompt a PERSON dismissed (cancelled, `answered_by` set, no
+/// answer), so a question cleared by mistake isn't lost. Same permission as
+/// answering. Refused when the agent already has another pending prompt (it can
+/// only be stopped at one question at a time), when it was cleared by the
+/// agent itself (nobody attributed: it left the screen), or after 24 hours.
+/// Saved with `Manager::save` so `post_save` broadcasts `:prompts` and a
+/// running agent's MCP holds its message queue again. Answering it later still
+/// goes through the MCP's screen check, which refuses to type into a screen
+/// that no longer shows the question.
+pub async fn reopen_prompt(
+    RequireAuth(user_id): RequireAuth<i64>,
+    Path(prompt_id): Path<i64>,
+) -> Result<Response, StatusCode> {
+    let mut prompt = TaskflowAgentPrompt::objects()
+        .filter(taskflow_agent_prompt::ID.eq(prompt_id))
+        .first()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if !may_drive_prompt_agent(user_id, &prompt).await? {
+        return Ok(not_allowed_to_drive());
+    }
+    let refuse = |detail: &str| {
+        Ok((StatusCode::CONFLICT, Json(serde_json::json!({ "detail": detail }))).into_response())
+    };
+    if prompt.status == TaskflowPromptStatus::Pending {
+        return Ok((StatusCode::OK, Json(prompt)).into_response());
+    }
+    let dismissed_by_person = prompt.status == TaskflowPromptStatus::Cancelled
+        && prompt.answered_by.is_some()
+        && prompt.answer.is_none()
+        && prompt.answer_json.is_none();
+    if !dismissed_by_person {
+        return refuse("Only a question someone dismissed can be reopened; this one was answered or left the agent's screen.");
+    }
+    let stamp = prompt.answered_at.or(prompt.created_at);
+    if stamp.is_some_and(|t| chrono::Utc::now() - t > chrono::Duration::hours(REOPEN_WINDOW_HOURS)) {
+        return refuse("This question was dismissed more than a day ago and can't be reopened.");
+    }
+    let agent_id = prompt.agent.id();
+    let other_pending = TaskflowAgentPrompt::objects()
+        .filter(taskflow_agent_prompt::AGENT.eq(agent_id) & taskflow_agent_prompt::STATUS.eq(PENDING_PROMPT))
+        .first()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if other_pending.is_some() {
+        return refuse("The agent is already waiting on another question. Answer that one first.");
+    }
+    prompt.status = TaskflowPromptStatus::Pending;
+    prompt.answered_by = None;
+    prompt.answered_at = None;
+    let saved = TaskflowAgentPrompt::objects()
+        .save(prompt)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok((StatusCode::OK, Json(saved)).into_response())
 }
 
 /// One option as stored in `options_json`.
@@ -5950,13 +6011,23 @@ const PENDING_PROMPT: &str = "pending";
 /// `mcp/src/events.ts`, is what opens a RUNNING agent's message gate without a
 /// reconnect. A queryset `update_values` would fire `bulk_post_save` instead,
 /// which `Expose` never sees: the row would move and no agent would be un-gated.
+///
+/// `by` is the person who dismissed it (None when the agent cleared its own
+/// prompt). It is recorded in `answered_by` with no answer, which is what makes
+/// a dismissal reopenable (`reopen_prompt`); the MCP's `isAnsweredPrompt`
+/// still ignores it because there is no answer to replay.
 async fn cancel_prompt_row(
     mut row: TaskflowAgentPrompt,
+    by: Option<i64>,
 ) -> Result<TaskflowAgentPrompt, StatusCode> {
     if row.status != TaskflowPromptStatus::Pending {
         return Ok(row);
     }
     row.status = TaskflowPromptStatus::Cancelled;
+    if let Some(user) = by {
+        row.answered_by = Some(ForeignKey::new(user));
+        row.answered_at = Some(chrono::Utc::now());
+    }
     TaskflowAgentPrompt::objects()
         .save(row)
         .await
@@ -5980,7 +6051,7 @@ async fn cancel_pending_prompts(session_id: i64) -> Result<usize, StatusCode> {
 
     let count = pending.len();
     for row in pending {
-        let _ = cancel_prompt_row(row).await;
+        let _ = cancel_prompt_row(row, None).await;
     }
     Ok(count)
 }
