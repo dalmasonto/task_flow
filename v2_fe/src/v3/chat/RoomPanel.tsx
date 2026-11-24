@@ -12,6 +12,7 @@ import { toast } from "sonner"
 import type { TaskflowAgentChannel } from "@/api/client"
 import { ChatFilesTab } from "@/components/chat/files-tab"
 import { TerminalTranscript } from "@/components/chat/terminal"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
@@ -228,6 +229,42 @@ export function RoomPanel({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <About key={`${channel.id}:${channel.title}:${channel.topic ?? ""}:${editRequest}`} channel={channel} powers={powers} onSaved={saved} startEditing={editRequest > 0} />
 
+        {/* Single-purpose rooms get archived when the work is done: read-only,
+            out of the sidebar, kept under "Archived" in the chat list. */}
+        {powers.archive ? (
+          <section className="border-b border-border px-4 py-3">
+            {channel.archived ? (
+              <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/50 px-3 py-2.5">
+                <ArchiveIcon className="size-4 shrink-0 text-muted-foreground" />
+                <p className="min-w-0 flex-1 text-xs text-muted-foreground">Archived. Read-only, and hidden from the sidebar.</p>
+                <Button size="sm" variant="outline" disabled={busy === "archive"} onClick={() => void archive(false)}>
+                  <ArchiveRestoreIcon />
+                  Unarchive
+                </Button>
+              </div>
+            ) : (
+              <AlertDialog>
+                <AlertDialogTrigger render={<Button variant="outline" size="sm" className="w-full justify-start" disabled={busy === "archive"} />}>
+                  <ArchiveIcon />
+                  Archive this room
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Archive #{channel.title}?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      Nobody can post in it any more, people or agents, and it leaves the sidebar. Its messages and files stay, under Archived in the chat list. You can unarchive it any time.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => void archive(true)}>Archive room</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+          </section>
+        ) : null}
+
         {liveTerms.length ? (
           <Section title="Live in this room" action={<span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className="size-1.5 rounded-full bg-running" />{working.length} working</span>}>
             <div className="grid gap-2">
@@ -373,14 +410,6 @@ export function RoomPanel({
           <ChatFilesTab channelId={channel.id} messages={messages} currentUserId={meUser} dense onJumpToMessage={onJumpToMessage} />
         </Section>
 
-        {powers.archive ? (
-          <section className="px-4 py-4">
-            <Button variant="ghost" size="sm" className="text-muted-foreground" disabled={busy === "archive"} onClick={() => void archive(!channel.archived)}>
-              {channel.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-              {channel.archived ? "Unarchive this room" : "Archive this room"}
-            </Button>
-          </section>
-        ) : null}
       </div>
     </div>
   )

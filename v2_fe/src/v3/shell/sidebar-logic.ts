@@ -41,7 +41,9 @@ function counts(summary: RoomSummary[] | null, channel: number | undefined) {
 
 export function sidebarRooms(live: TaskflowWorkspace | null, user: AuthUser | null, summary: RoomSummary[] | null): SidebarChat[] {
   if (!live?.agentChannelsLoaded) return []
-  return mapLiveChannelChats(live, user).map((c) => ({
+  // Archived rooms leave the sidebar (they stay under Archived in Chat).
+  const archived = new Set(live.agentChannels.filter((c) => c.archived).map((c) => c.id))
+  return mapLiveChannelChats(live, user).filter((c) => c.liveChannelId == null || !archived.has(c.liveChannelId)).map((c) => ({
     id: c.id,
     title: c.title,
     href: `/v3/chat/${chatIdToSlug(c.id)}`,
