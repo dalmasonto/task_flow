@@ -147,10 +147,14 @@ export function useSidebarData() {
 
   const current = remote?.project === project ? remote : null
   const summary = current?.summary ?? null
-  const rooms = useMemo(() => sidebarRooms(live, currentUser, summary), [live, currentUser, summary])
-  const dms = useMemo(() => sidebarDms(live, currentUser, summary, now), [live, currentUser, summary, now])
+  const allRooms = useMemo(() => sidebarRooms(live, currentUser, summary), [live, currentUser, summary])
+  const allDms = useMemo(() => sidebarDms(live, currentUser, summary, now), [live, currentUser, summary, now])
+  // My favorites get their own section; they leave Rooms and DMs.
+  const favorites = useMemo(() => [...allRooms, ...allDms].filter((r) => r.favorite), [allRooms, allDms])
+  const rooms = useMemo(() => allRooms.filter((r) => !r.favorite), [allRooms])
+  const dms = useMemo(() => allDms.filter((r) => !r.favorite), [allDms])
   const agents = useMemo(() => liveAgents(live, projectTasks, now), [live, projectTasks, now])
-  const chat = useMemo(() => chatBadge([...rooms, ...dms]), [rooms, dms])
+  const chat = useMemo(() => chatBadge([...allRooms, ...allDms]), [allRooms, allDms])
 
-  return { rooms, dms, agents, chat, inbox: current?.inbox ?? 0, decisions: current?.decisions ?? 0, waiting: current?.waiting ?? [] }
+  return { favorites, rooms, dms, agents, chat, inbox: current?.inbox ?? 0, decisions: current?.decisions ?? 0, waiting: current?.waiting ?? [] }
 }

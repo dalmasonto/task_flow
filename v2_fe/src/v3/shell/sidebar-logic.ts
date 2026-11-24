@@ -23,6 +23,10 @@ export type SidebarChat = {
   agentModel: ModelId | null
   agentId: number | null
   online: boolean
+  /// A DM (drawn with an avatar) rather than a room (#).
+  dm: boolean
+  /// My favorite: listed under Favorites instead.
+  favorite: boolean
 }
 
 export type LiveAgent = {
@@ -61,6 +65,8 @@ export function sidebarRooms(live: TaskflowWorkspace | null, user: AuthUser | nu
     agentModel: null,
     agentId: null,
     online: false,
+    dm: false,
+    favorite: markOf(summary, c.liveChannelId) === "favorite",
   }))
 }
 
@@ -76,6 +82,8 @@ export function sidebarDms(live: TaskflowWorkspace | null, user: AuthUser | null
       agentModel: agent ? (guessModel(agent.runtime) ?? guessModel(agent.display_name)) : null,
       agentId: agent?.id ?? null,
       online: agent ? isAgentOnline(agent.id, live.agents, [], now) : false,
+      dm: true,
+      favorite: markOf(summary, c.liveChannelId) === "favorite",
     }
   })
 }

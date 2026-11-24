@@ -174,9 +174,9 @@ function ChatBadge({ row }: { row: SidebarChat }) {
   )
 }
 
-function ChatSection({ title, rows, pathname, action, avatars }: { title: string; rows: SidebarChat[]; pathname: string; action: { label: string; to: string }; avatars?: boolean }) {
+function ChatSection({ title, rows, pathname, action }: { title: string; rows: SidebarChat[]; pathname: string; action?: { label: string; to: string } }) {
   // Already in a conversation: open the panel there instead of jumping rooms.
-  if (pathname.startsWith("/v3/chat/")) action = { ...action, to: `${pathname}${action.to.slice(action.to.indexOf("?"))}` }
+  if (action && pathname.startsWith("/v3/chat/")) action = { ...action, to: `${pathname}${action.to.slice(action.to.indexOf("?"))}` }
   if (!rows.length) return null
   const unread = rows.filter((r) => r.unread > 0).length
   // Unread first so nothing waiting falls below the fold, then the list's order.
@@ -188,7 +188,7 @@ function ChatSection({ title, rows, pathname, action, avatars }: { title: string
         {shown.map((r) => (
           <SidebarMenuItem key={r.id}>
             <SidebarMenuButton isActive={pathname === r.href} render={<Link to={r.href} />} className={cn(ITEM, r.unread ? "font-medium" : "text-sidebar-foreground/75")}>
-              {avatars ? <ActorAvatar model={r.agentModel} name={r.title} status={r.agentId != null ? (r.online ? "running" : "offline") : undefined} size="xs" /> : <HashIcon className="text-muted-foreground" />}
+              {r.dm ? <ActorAvatar model={r.agentModel} name={r.title} status={r.agentId != null ? (r.online ? "running" : "offline") : undefined} size="xs" /> : <HashIcon className="text-muted-foreground" />}
               <span>{r.title}</span>
             </SidebarMenuButton>
             <ChatBadge row={r} />
@@ -483,8 +483,9 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
             )
           })}
           <RailAgents agents={side.agents} />
+          <ChatSection title="Favorites" rows={side.favorites} pathname={pathname} />
           <ChatSection title="Rooms" rows={side.rooms} pathname={pathname} action={{ label: "New room", to: "/v3/chat?new=room" }} />
-          <ChatSection title="Direct messages" rows={side.dms} pathname={pathname} action={{ label: "New message", to: "/v3/chat?new=dm" }} avatars />
+          <ChatSection title="Direct messages" rows={side.dms} pathname={pathname} action={{ label: "New message", to: "/v3/chat?new=dm" }} />
         </SidebarContent>
         <SidebarFooter className="gap-0 p-0">
           {V3_NAV.filter((g) => g.pinned).map((group) => (

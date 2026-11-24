@@ -6,10 +6,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { RoomConversation } from "./RoomConversation"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
-import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PaletteIcon, MessageSquarePlusIcon, SearchIcon, StarIcon, StarOffIcon, UsersIcon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, ChevronRightIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PaletteIcon, MessageSquarePlusIcon, SearchIcon, StarIcon, StarOffIcon, UsersIcon } from "lucide-react"
 
 import { toast } from "sonner"
 
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 import { NewConversationPanel, type ConversationCandidate } from "@/components/chat/new-conversation"
@@ -328,13 +329,17 @@ function ChatList({ rows, archived, favorites, onMark, activeId, onOpen, runtime
           </>
         ) : null}
         {archivedRows.length ? (
-          <>
-            <button type="button" onClick={() => setShowArchived((v) => !v)} aria-expanded={showArchived} className="mt-3 flex w-full items-center gap-1 px-2.5 pb-1.5 text-left text-xs font-medium text-muted-foreground hover:text-foreground">
-              Archived <span className="tabular-nums">{archivedRows.length}</span>
-              <span className="ml-auto">{showArchived ? "Hide" : "Show"}</span>
-            </button>
-            {showArchived ? <ul className="space-y-0.5 opacity-80">{archivedRows.map(item)}</ul> : null}
-          </>
+          <Collapsible open={showArchived} onOpenChange={setShowArchived} className="group/arch mt-3 border-t border-border pt-2">
+            <CollapsibleTrigger className="flex h-8 w-full items-center gap-1.5 rounded-md px-2.5 text-left text-xs font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+              <ChevronRightIcon className="size-3.5 transition-transform group-data-[open]/arch:rotate-90" aria-hidden />
+              <ArchiveIcon className="size-3.5" aria-hidden />
+              Archived
+              <span className="ml-auto rounded-full bg-muted px-1.5 tabular-nums">{archivedRows.length}</span>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <ul className="mt-1 space-y-0.5 opacity-80">{archivedRows.map(item)}</ul>
+            </CollapsibleContent>
+          </Collapsible>
         ) : null}
         {active !== "threads" && !favored.length && !rooms.length && !dms.length && !archivedRows.length ? <p className="px-2.5 py-6 text-center text-xs text-muted-foreground">{query || active !== "all" ? "Nothing matches." : "No conversations yet."}</p> : null}
       </div>
@@ -622,6 +627,29 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   }, [msgParam, loadedCount, selectedId])
 
   const typers = useTypers(currentUser ? `user:${currentUser.id}` : null)
+  // My own marks (favorite / archived), from the room summary, overlaid by
+  // the ones I just set until the summary catches up.
+  const [markEdits, setMarkEdits] = useState<Map<number, ChannelMark | null>>(() => new Map())
+  const markOf = (channel: number): ChannelMark | null =>
+    markEdits.has(channel) ? (markEdits.get(channel) ?? null) : (chatSummary.summary?.find((s) => s.channel === channel)?.my_mark ?? null)
+  const idsWhere = (pred: (channel: number) => boolean) => new Set((live?.agentChannels ?? []).filter((c) => pred(c.id)).map((c) => `live:channel:${c.id}`))
+  const roomArchived = new Set((live?.agentChannels ?? []).filter((c) => c.archived).map((c) => c.id))
+  const archivedIds = idsWhere((id) => roomArchived.has(id) || markOf(id) === "archived")
+  const favoriteIds = idsWhere((id) => markOf(id) === "favorite")
+  const markRow = (row: ChatRow, mark: ChannelMark | null) => {
+    if (row.channelId != null) markChannel(row.channelId, mark)
+  }
+  function markChannel(ch: number, mark: ChannelMark | null) {
+    const before = markOf(ch)
+    setMarkEdits((m) => new Map(m).set(ch, mark))
+    setChannelMark(ch, mark)
+      .then(() => chatSummary.reload())
+      .catch((e: unknown) => {
+        setMarkEdits((m) => new Map(m).set(ch, before))
+        toast.error(e instanceof Error ? e.message : "Couldn't update the room.")
+      })
+  }
+  const listRows = rows.map((r) => (r.channelId != null && roomArchived.has(r.channelId) ? { ...r, roomArchived: true } : r))
   const panelOpen = !!channel && (isWide ? panelPref && !threadOpen : panelSheet)
   const panel =
     channel && members && powers ? (
@@ -649,31 +677,11 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
         onActor={setActor}
         onMessage={messageActor}
         editRequest={editRequest}
+        myMark={markOf(channel.id)}
+        onMark={(mark) => markChannel(channel.id, mark)}
       />
     ) : null
 
-  // My own marks (favorite / archived), from the room summary, overlaid by
-  // the ones I just set until the summary catches up.
-  const [markEdits, setMarkEdits] = useState<Map<number, ChannelMark | null>>(() => new Map())
-  const markOf = (channel: number): ChannelMark | null =>
-    markEdits.has(channel) ? (markEdits.get(channel) ?? null) : (chatSummary.summary?.find((s) => s.channel === channel)?.my_mark ?? null)
-  const idsWhere = (pred: (channel: number) => boolean) => new Set((live?.agentChannels ?? []).filter((c) => pred(c.id)).map((c) => `live:channel:${c.id}`))
-  const roomArchived = new Set((live?.agentChannels ?? []).filter((c) => c.archived).map((c) => c.id))
-  const archivedIds = idsWhere((id) => roomArchived.has(id) || markOf(id) === "archived")
-  const favoriteIds = idsWhere((id) => markOf(id) === "favorite")
-  const markRow = (row: ChatRow, mark: ChannelMark | null) => {
-    const ch = row.channelId
-    if (ch == null) return
-    const before = markOf(ch)
-    setMarkEdits((m) => new Map(m).set(ch, mark))
-    setChannelMark(ch, mark)
-      .then(() => chatSummary.reload())
-      .catch((e: unknown) => {
-        setMarkEdits((m) => new Map(m).set(ch, before))
-        toast.error(e instanceof Error ? e.message : "Couldn't update the room.")
-      })
-  }
-  const listRows = rows.map((r) => (r.channelId != null && roomArchived.has(r.channelId) ? { ...r, roomArchived: true } : r))
 
   // Drag the right panel's left edge to resize it (double-click: default).
   const sideHandle = (

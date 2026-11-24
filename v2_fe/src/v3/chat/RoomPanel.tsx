@@ -6,7 +6,9 @@
 /// server decides who may do what; `roomPowers` only hides controls that
 /// would be refused.
 import { useState } from "react"
-import { ArchiveIcon, ArchiveRestoreIcon, PencilIcon, PlusIcon, UserMinusIcon, XIcon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, PencilIcon, PlusIcon, StarIcon, StarOffIcon, UserMinusIcon, XIcon } from "lucide-react"
+
+import type { ChannelMark } from "@/lib/chat-summary-api"
 import { toast } from "sonner"
 
 import type { TaskflowAgentChannel } from "@/api/client"
@@ -146,7 +148,12 @@ export function RoomPanel({
   onActor,
   onMessage,
   editRequest = 0,
+  myMark = null,
+  onMark,
 }: {
+  /// My own mark on this room (favorite / archived) and how to change it.
+  myMark?: ChannelMark | null
+  onMark?: (mark: ChannelMark | null) => void
   /// Someone picked in Members or from an @mention: show who they are.
   actor?: Actor | null
   onActor?: (a: Actor | null) => void
@@ -228,6 +235,26 @@ export function RoomPanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <About key={`${channel.id}:${channel.title}:${channel.topic ?? ""}:${editRequest}`} channel={channel} powers={powers} onSaved={saved} startEditing={editRequest > 0} />
+
+        {/* Mine alone: favorites list first; archiving for me only tidies my
+            list (the room-wide archive below makes it read-only for all). */}
+        {onMark ? (
+          <section className="border-b border-border px-4 py-3">
+            <p className="mb-2 text-xs font-medium text-muted-foreground">For you</p>
+            <div className="grid gap-1.5">
+              <Button variant="outline" size="sm" className="w-full justify-start" aria-pressed={myMark === "favorite"} onClick={() => onMark(myMark === "favorite" ? null : "favorite")}>
+                {myMark === "favorite" ? <StarOffIcon /> : <StarIcon />}
+                {myMark === "favorite" ? "Remove from favorites" : "Add to favorites"}
+              </Button>
+              {!channel.archived ? (
+                <Button variant="outline" size="sm" className="w-full justify-start" aria-pressed={myMark === "archived"} onClick={() => onMark(myMark === "archived" ? null : "archived")}>
+                  {myMark === "archived" ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+                  {myMark === "archived" ? "Unarchive for me" : "Archive for me"}
+                </Button>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
 
         {/* Single-purpose rooms get archived when the work is done: read-only,
             out of the sidebar, kept under "Archived" in the chat list. */}
