@@ -71,7 +71,7 @@ export function AgentPage() {
               <EmptyTitle>This agent isn't in the project</EmptyTitle>
               <EmptyDescription>It may have been deleted, or it belongs to another project.</EmptyDescription>
             </EmptyHeader>
-            <Button variant="outline" render={<Link to="/v3/agents" />} nativeButton={false}>
+            <Button variant="outline" render={<Link to="/v3/api-keys" />} nativeButton={false}>
               All agents
             </Button>
           </Empty>
@@ -259,7 +259,7 @@ export function AgentPage() {
                   .then(() => {
                     applyLiveUpdate((w) => ({ ...w, agents: w.agents.filter((a) => a.id !== agentId) }))
                     toast.success(`${agent.display_name} deleted`)
-                    navigate("/v3/agents", { replace: true })
+                    navigate("/v3/api-keys", { replace: true })
                   })
                   .catch((e: unknown) => toast.error("Couldn't delete the agent", { description: e instanceof Error ? e.message : undefined }))
               }}

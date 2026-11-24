@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils"
 import { ActorAvatar } from "../components/actor-avatar"
 import { guessModel } from "../components/actor-models"
 import { useLoad } from "../lib/use-load"
+import { DashboardTitle } from "../dashboard/DashboardTitle"
 import { V3Shell } from "../shell/V3Shell"
 import { useWorkspace } from "../workspace"
 import { fetchUsage, fetchUsageSettings, money, saveUsageSettings, tokens, totalTokens, type UsageSettings } from "./usage-api"
@@ -157,7 +158,7 @@ export function UsagePage() {
 
   return (
     <V3Shell
-      title="Usage"
+      title={<DashboardTitle tab="usage" />}
       actions={
         <Button variant="outline" size="sm" onClick={exportCsv} disabled={!byAgent.data?.groups.length}>
           <ArrowDownIcon />

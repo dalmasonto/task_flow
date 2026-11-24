@@ -8,7 +8,7 @@
 /// services. No card invents a number.
 import { useState } from "react"
 import { Link } from "react-router-dom"
-import { CalendarClockIcon, CircleCheckIcon, CircleIcon, ChevronRightIcon, EyeIcon, HelpCircleIcon, MessageSquareIcon, PlusIcon, ScaleIcon, ShieldAlertIcon, XIcon } from "lucide-react"
+import { CircleCheckIcon, CircleIcon, ChevronRightIcon, EyeIcon, HelpCircleIcon, MessageSquareIcon, PlusIcon, ScaleIcon, ShieldAlertIcon, XIcon } from "lucide-react"
 
 import type { TaskflowAgentMessage, TaskflowTaskActivity } from "@/api/client"
 import { Button } from "@/components/ui/button"
@@ -24,11 +24,10 @@ import { guessModel } from "../components/actor-models"
 import { agentRows } from "../agents/agents-logic"
 import { useAgentSlices } from "../agents/use-agent-slices"
 import { verbOf } from "../activity/activity-logic"
-import { listDailyUpdates } from "../daily/daily-api"
-import { todayIn } from "../daily/daily-logic"
 import { fetchInbox, type InboxItem } from "../inbox/inbox-api"
 import { timeAgo } from "../lib/time"
 import { useLoad } from "../lib/use-load"
+import { DashboardTitle } from "../dashboard/DashboardTitle"
 import { V3Shell } from "../shell/V3Shell"
 import { fetchUsage, money, tokens, totalTokens } from "../usage/usage-api"
 import { useWorkspace } from "../workspace"
@@ -60,17 +59,17 @@ function CardLink({ to, children }: { to: string; children: React.ReactNode }) {
   )
 }
 
-function needRow(i: InboxItem): { icon: React.ReactNode; title: string; meta: string; to: string; cta: string } {
+function needRow(i: InboxItem): { icon: React.ReactNode; title: string; meta: string; to: string; cta: string } | null {
   switch (i.kind) {
     case "prompt":
     case "prompt_withdrawn":
-      return { icon: <ShieldAlertIcon />, title: i.question.split("\n")[0], meta: `${i.agent_label ?? `Agent ${i.agent}`} needs your permission`, to: "/v3/inbox", cta: "Answer" }
+      return { icon: <ShieldAlertIcon />, title: i.question.split("\n")[0], meta: `${i.agent_label ?? `Agent ${i.agent}`} needs your permission`, to: `/v3/chat/agent-${i.agent}`, cta: "Answer" }
     case "decision":
       return { icon: <ScaleIcon />, title: i.question, meta: `${i.asked_by_label} asks for a ruling`, to: `/v3/decisions?key=${encodeURIComponent(i.key)}`, cta: "Decide" }
     case "review_request":
       return { icon: <EyeIcon />, title: `Review #${i.task}`, meta: `${i.requester_label} asked you`, to: "/v3/reviews", cta: "Review" }
     case "daily_update":
-      return { icon: <CalendarClockIcon />, title: `Daily update for ${i.date}`, meta: `Drafted by ${i.drafted_by_label}`, to: `/v3/daily-update/${i.date}`, cta: "Review" }
+      return null
     case "question":
       return { icon: <HelpCircleIcon />, title: i.snippet, meta: `${i.sender_label} asked you`, to: `/v3/chat/channel-${i.channel}`, cta: "Answer" }
     case "mention":
@@ -94,7 +93,6 @@ export function OverviewPage() {
   const inbox = useLoad(project ? `inbox-${project}` : null, (s) => fetchInbox("needs_you", project, s))
   // fetchProjectStats takes no signal; useLoad drops a stale result anyway.
   const stats = useLoad(project ? `stats-${project}` : null, () => fetchProjectStats(project!, "30d"))
-  const daily = useLoad(project ? `daily-${project}` : null, (s) => listDailyUpdates(project!, s))
   // Local midnight; as a string it only changes once a day, so it's the key.
   const dayKey = new Date(now).toDateString()
   const spend = useLoad(project ? `spend-${project}-${dayKey}` : null, (s) => fetchUsage(project!, { from: new Date(dayKey), group: "agent" }, s))
@@ -129,8 +127,6 @@ export function OverviewPage() {
   const days = stats.data ? lastDays(stats.data.tasks_closed_by_day, 14, new Date(now)) : []
   const finished = days.reduce((n, d) => n + d.count, 0)
   const peak = Math.max(1, ...days.map((d) => d.count))
-  const today = todayIn(undefined, new Date(now))
-  const todays = daily.data?.find((u) => u.date === today) ?? null
   const agentName = (id: string) => live?.agents.find((a) => String(a.id) === id)?.display_name ?? `Agent ${id}`
   const fresh = !live?.agents.length && board.total === 0
 
@@ -184,7 +180,7 @@ export function OverviewPage() {
 
   return (
     <V3Shell
-      title="Overview"
+      title={<DashboardTitle tab="overview" />}
       actions={
         <Button size="sm" render={<NewTaskLink />} nativeButton={false}>
           <PlusIcon />
@@ -213,7 +209,7 @@ export function OverviewPage() {
                 <h3 className="text-sm font-semibold">Needs you</h3>
                 {inbox.data?.counts.needs_you ? <span className="rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground tabular-nums">{inbox.data.counts.needs_you}</span> : null}
                 <span className="ml-auto">
-                  <CardLink to="/v3/inbox">Inbox</CardLink>
+                  <CardLink to="/v3/chat">Chat</CardLink>
                 </span>
               </div>
               {inbox.loading ? (
@@ -224,6 +220,7 @@ export function OverviewPage() {
                 <ul className="divide-y divide-border">
                   {needs.slice(0, 5).map((i, k) => {
                     const n = needRow(i)
+                    if (!n) return null
                     return (
                       <li key={k} className="flex items-center gap-3 px-4 py-3">
                         <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground [&_svg]:size-4">{n.icon}</span>
@@ -245,7 +242,7 @@ export function OverviewPage() {
               )}
             </section>
 
-            <Card title="Working now" action={<CardLink to="/v3/agents">All agents</CardLink>}>
+            <Card title="Working now" action={<CardLink to="/v3/api-keys">All agents</CardLink>}>
               {working.length ? (
                 <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {working.slice(0, 6).map((r) => (
@@ -311,18 +308,12 @@ export function OverviewPage() {
                 </>
               )}
             </Card>
-
-            {todays ? (
-              <Card title="Today's update" action={<CardLink to={`/v3/daily-update/${todays.date}`}>{todays.status === "draft" ? "Review and post" : "Open"}</CardLink>}>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">{todays.excerpt}</p>
-              </Card>
-            ) : null}
           </div>
 
           <div className="min-w-0 space-y-5">
             {checklistCard}
 
-            <Card title="Agent spend today" action={<CardLink to="/v3/usage">Usage</CardLink>}>
+            <Card title="Agent spend today" action={<CardLink to="/v3/dashboard/usage">Usage</CardLink>}>
               {spend.loading ? (
                 <Skeleton className="mt-3 h-24" />
               ) : spend.error ? (

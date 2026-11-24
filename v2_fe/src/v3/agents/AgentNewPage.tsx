@@ -202,7 +202,7 @@ export function AgentNewPage() {
           </FieldSet>
         </FieldGroup>
         <div className="flex justify-end gap-2 border-t border-border pt-4">
-          <Button variant="ghost" render={<Link to="/v3/agents" />} nativeButton={false} disabled={pending}>
+          <Button variant="ghost" render={<Link to="/v3/api-keys" />} nativeButton={false} disabled={pending}>
             Cancel
           </Button>
           <Button type="submit" disabled={pending || !live}>

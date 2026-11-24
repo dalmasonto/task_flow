@@ -233,7 +233,7 @@ export function ApiKeysPage() {
     <V3Shell
       title="API keys"
       actions={
-        <Button size="sm" nativeButton={false} render={<Link to="/v3/agents/new" />}>
+        <Button size="sm" nativeButton={false} render={<Link to="/v3/api-keys/new" />}>
           <PlusIcon />
           Add agent
         </Button>
@@ -259,7 +259,7 @@ export function ApiKeysPage() {
               <EmptyDescription>Add an agent to get its key. The key is shown once, when it&apos;s made.</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Button nativeButton={false} render={<Link to="/v3/agents/new" />}>
+              <Button nativeButton={false} render={<Link to="/v3/api-keys/new" />}>
                 Add agent
               </Button>
             </EmptyContent>

@@ -3,7 +3,7 @@
 /// workspace data, never a placeholder.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
-import { BotIcon, GlobeIcon, InboxIcon, PanelLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, CircleDotIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon } from "lucide-react"
+import { BotIcon, GlobeIcon, PanelLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, CircleDotIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon } from "lucide-react"
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -142,7 +142,7 @@ function LiveNow({ agents }: { agents: LiveAgent[] }) {
         ))}
         {rest.length ? (
           <SidebarMenuItem>
-            <SidebarMenuButton size="sm" className="text-xs text-muted-foreground" render={<Link to="/v3/agents" />}>
+            <SidebarMenuButton size="sm" className="text-xs text-muted-foreground" render={<Link to="/v3/api-keys" />}>
               <span className="flex -space-x-1">
                 {rest.slice(0, 4).map((a) => (
                   <ActorAvatar key={a.id} model={a.model} name={a.name} size="xs" />
@@ -340,7 +340,7 @@ function LiveStatus() {
 function LiveChip({ agents }: { agents: LiveAgent[] }) {
   if (!agents.length) return null
   return (
-    <Link to="/v3/agents" className="hidden items-center gap-1.5 rounded-full border border-border py-0.5 pr-2 pl-0.5 hover:bg-accent sm:flex" aria-label={`${agents.length} agents live`} title={agents.map((a) => a.name).join(", ")}>
+    <Link to="/v3/api-keys" className="hidden items-center gap-1.5 rounded-full border border-border py-0.5 pr-2 pl-0.5 hover:bg-accent sm:flex" aria-label={`${agents.length} agents live`} title={agents.map((a) => a.name).join(", ")}>
       <span className="flex -space-x-1">
         {agents.slice(0, 3).map((a) => (
           <ActorAvatar key={a.id} model={a.model} name={a.name} size="xs" className="ring-1 ring-background" />
@@ -349,16 +349,6 @@ function LiveChip({ agents }: { agents: LiveAgent[] }) {
       <span className="size-1.5 rounded-full bg-running" aria-hidden />
       <span className="text-xs tabular-nums">{agents.length}</span>
     </Link>
-  )
-}
-
-/// tf-shell's inbox bell, with a dot while something waits on you.
-function InboxBell({ waiting }: { waiting: number }) {
-  return (
-    <Button variant="ghost" size="icon-sm" className="relative" nativeButton={false} aria-label={waiting ? `Inbox, ${waiting} waiting on you` : "Inbox"} title="Inbox" render={<Link to="/v3/inbox" />}>
-      <InboxIcon />
-      {waiting ? <span className="absolute top-1 right-1 size-2 rounded-full bg-primary ring-2 ring-background" aria-hidden /> : null}
-    </Button>
   )
 }
 
@@ -413,7 +403,14 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
                   ))}
               </SidebarMenu>
             )
-            const block = !group.collapsible ? (
+            const block = group.tinted ? (
+              <SidebarGroup key={group.title} className="px-2 py-1.5">
+                <div className="rounded-lg border border-sidebar-border/70 bg-sidebar-accent/40 p-1 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0">
+                  <SidebarGroupLabel className={cn(LABEL, "h-7")}>{group.title}</SidebarGroupLabel>
+                  <SidebarGroupContent>{menu}</SidebarGroupContent>
+                </div>
+              </SidebarGroup>
+            ) : !group.collapsible ? (
               <SidebarGroup key={group.title}>
                 <SidebarGroupLabel className={LABEL}>{group.title}</SidebarGroupLabel>
                 <SidebarGroupContent>{menu}</SidebarGroupContent>
@@ -431,8 +428,8 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
                 </SidebarGroup>
               </Collapsible>
             )
-            // The design puts Live now straight under Work.
-            return gi === 0 ? (
+            // Live now sits under the Project block (Work, Project, Live now, ...).
+            return gi === 1 ? (
               <div key={group.title} className="contents">
                 {block}
                 <LiveNow agents={side.agents} />
@@ -461,7 +458,6 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
             {actions}
             <LiveStatus />
             <LiveChip agents={side.agents} />
-            <InboxBell waiting={side.inbox} />
           </div>
         </header>
         <OfflineBanner />

@@ -58,17 +58,17 @@ function waitingRow(i: InboxItem, projectName: (id: number) => string) {
   switch (i.kind) {
     case "prompt":
     case "prompt_withdrawn":
-      return { icon: <ShieldAlertIcon />, title: i.question.split("\n")[0], meta: `${i.agent_label ?? `Agent ${i.agent}`}${where}`, cta: "Answer", to: "/v3/inbox" }
+      return { icon: <ShieldAlertIcon />, title: i.question.split("\n")[0], meta: `${i.agent_label ?? `Agent ${i.agent}`}${where}`, cta: "Answer", to: "/v3/chat" }
     case "decision":
-      return { icon: <ScaleIcon />, title: i.question, meta: `${i.asked_by_label}${where}`, cta: "Decide", to: "/v3/inbox" }
+      return { icon: <ScaleIcon />, title: i.question, meta: `${i.asked_by_label}${where}`, cta: "Decide", to: "/v3/chat" }
     case "review_request":
-      return { icon: <EyeIcon />, title: `Review #${i.task}`, meta: `${i.requester_label}${where}`, cta: "Open review", to: "/v3/inbox" }
+      return { icon: <EyeIcon />, title: `Review #${i.task}`, meta: `${i.requester_label}${where}`, cta: "Open review", to: "/v3/chat" }
     case "daily_update":
-      return { icon: <CalendarClockIcon />, title: `Daily update for ${i.date}`, meta: `${i.drafted_by_label}${where}`, cta: "Review", to: "/v3/inbox" }
+      return { icon: <CalendarClockIcon />, title: `Daily update for ${i.date}`, meta: `${i.drafted_by_label}${where}`, cta: "Review", to: "/v3/chat" }
     case "question":
-      return { icon: <HelpCircleIcon />, title: i.snippet, meta: `${i.sender_label}${where}`, cta: "Answer", to: "/v3/inbox" }
+      return { icon: <HelpCircleIcon />, title: i.snippet, meta: `${i.sender_label}${where}`, cta: "Answer", to: "/v3/chat" }
     case "mention":
-      return { icon: <AtSignIcon />, title: i.snippet, meta: `${i.sender_label}${where}`, cta: "Open chat", to: "/v3/inbox" }
+      return { icon: <AtSignIcon />, title: i.snippet, meta: `${i.sender_label}${where}`, cta: "Open chat", to: "/v3/chat" }
   }
 }
 

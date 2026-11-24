@@ -111,13 +111,11 @@ const SessionsPage = lazyNamed(
   "SessionsPage",
 );
 const ChatPage = lazyNamed(() => import("./chat/ChatPage"), "ChatPage");
-const AgentsPage = lazyNamed(() => import("./agents/AgentsPage"), "AgentsPage");
 const AgentPage = lazyNamed(() => import("./agents/AgentPage"), "AgentPage");
 const AgentNewPage = lazyNamed(
   () => import("./agents/AgentNewPage"),
   "AgentNewPage",
 );
-const InboxPage = lazyNamed(() => import("./inbox/InboxPage"), "InboxPage");
 const WakeupsPage = lazyNamed(
   () => import("./agents/WakeupsPage"),
   "WakeupsPage",
@@ -141,10 +139,6 @@ const DatabasePage = lazyNamed(
 const DecisionsPage = lazyNamed(
   () => import("./decisions/DecisionsPage"),
   "DecisionsPage",
-);
-const DailyUpdatePage = lazyNamed(
-  () => import("./daily/DailyUpdatePage"),
-  "DailyUpdatePage",
 );
 const OverviewPage = lazyNamed(
   () => import("./overview/OverviewPage"),
@@ -231,9 +225,12 @@ export function V3App() {
             {/* Agents & chat (group 5). */}
             <Route path="/v3/chat" element={<ChatPage />} />
             <Route path="/v3/chat/:slug" element={<ChatPage />} />
-            <Route path="/v3/inbox" element={<InboxPage />} />
-            <Route path="/v3/agents" element={<AgentsPage />} />
-            <Route path="/v3/agents/new" element={<AgentNewPage />} />
+            {/* Inbox is gone: mentions and questions live in Chat. */}
+            <Route path="/v3/inbox" element={<Navigate to="/v3/chat" replace />} />
+            {/* The Agents list is gone: agents are added and keyed on API keys. */}
+            <Route path="/v3/agents" element={<Navigate to="/v3/api-keys" replace />} />
+            <Route path="/v3/agents/new" element={<Navigate to="/v3/api-keys/new" replace />} />
+            <Route path="/v3/api-keys/new" element={<AgentNewPage />} />
             <Route path="/v3/agents/wakeups" element={<WakeupsPage />} />
             {/* The design names the wake-up rules page /subscriptions. */}
             <Route path="/v3/subscriptions" element={<Navigate to="/v3/agents/wakeups" replace />} />
@@ -243,8 +240,10 @@ export function V3App() {
             <Route path="/v3/reviews" element={<ReviewsPage />} />
             <Route path="/v3/decisions" element={<DecisionsPage />} />
             <Route path="/v3/database" element={<DatabasePage />} />
-            <Route path="/v3/overview" element={<OverviewPage />} />
-            <Route path="/v3/usage" element={<UsagePage />} />
+            <Route path="/v3/dashboard" element={<OverviewPage />} />
+            <Route path="/v3/dashboard/usage" element={<UsagePage />} />
+            <Route path="/v3/overview" element={<Navigate to="/v3/dashboard" replace />} />
+            <Route path="/v3/usage" element={<Navigate to="/v3/dashboard/usage" replace />} />
             <Route path="/v3/invites" element={<InvitesPage />} />
             <Route path="/v3/media" element={<MediaPage />} />
             <Route path="/v3/toolbox" element={<ToolboxPage />} />
@@ -278,11 +277,8 @@ export function V3App() {
               element={<AccountSettingsPage />}
             />
             <Route path="/v3/account/profile" element={<ProfilePage />} />
-            <Route path="/v3/daily-update" element={<DailyUpdatePage />} />
-            <Route
-              path="/v3/daily-update/:date"
-              element={<DailyUpdatePage />}
-            />
+            {/* Daily update is retired. */}
+            <Route path="/v3/daily-update/*" element={<Navigate to="/v3/dashboard" replace />} />
             <Route path="*" element={<NotPortedYet />} />
           </Routes>
         </Suspense>

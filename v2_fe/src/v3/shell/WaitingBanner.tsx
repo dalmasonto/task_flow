@@ -31,9 +31,11 @@ export function WaitingBanner({ waiting }: { waiting: WaitingPrompt[] }) {
   const { pathname } = useLocation()
   const now = useLivenessNow()
   const summary = waitingSummary(waiting)
-  // On the inbox the questions are right there; a banner pointing at it is noise.
-  if (!summary || pathname.startsWith("/v3/inbox")) return null
+  if (!summary) return null
   const oldest = waiting.reduce((min, w) => (Date.parse(w.at) < Date.parse(min.at) ? w : min), waiting[0]!)
+  // The question is answered in the agent's DM; inside it the card is right there.
+  const dm = `/v3/chat/agent-${oldest.agent}`
+  if (pathname === dm) return null
   return (
     <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-3 border-b border-primary/30 bg-primary/10 px-4 py-2.5 lg:px-6">
       <span className="relative flex size-4 shrink-0 items-center justify-center" aria-hidden>
@@ -46,7 +48,7 @@ export function WaitingBanner({ waiting }: { waiting: WaitingPrompt[] }) {
           Waiting {waitedFor(oldest.at, now)}: “{oldest.question.length > 90 ? `${oldest.question.slice(0, 89)}…` : oldest.question}”
         </span>
       </p>
-      <Button size="sm" nativeButton={false} render={<Link to="/v3/inbox" />}>
+      <Button size="sm" nativeButton={false} render={<Link to={dm} />}>
         Answer
       </Button>
     </div>

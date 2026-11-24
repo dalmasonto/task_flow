@@ -390,7 +390,7 @@ export function ProfilePage() {
             return (
               <li key={m.id}>
                 <Link
-                  to="/v3/overview"
+                  to="/v3/dashboard"
                   onClick={() => chooseProject(String(m.project))}
                   className="flex items-center gap-3 px-4 py-3 hover:bg-muted/50"
                 >

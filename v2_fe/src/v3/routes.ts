@@ -32,14 +32,14 @@ const GATE_MAP: [prefix: string, v2: string | string[]][] = [
   ["/v3/sessions", "/dashboard/board"],
   ["/v3/reviews", "/dashboard/reviews"],
   ["/v3/chat", "/dashboard/agents"],
-  ["/v3/inbox", "/dashboard/agents"],
   // Agents pages need presence (sessions), settings (keys) and the board
   // (what each agent is working on); chat/terminal come from the mount flag.
   ["/v3/agents", ["/dashboard/api", "/dashboard/board"]],
   // Overview: presence (who is working) and the board (totals, their tasks).
-  ["/v3/overview", ["/dashboard/api", "/dashboard/board"]],
+  ["/v3/dashboard", ["/dashboard/api", "/dashboard/board"]],
   ["/v3/design", "/dashboard/design"],
-  ["/v3/api-keys", "/dashboard/api"],
+  // Adding an agent (/v3/api-keys/new) shows what each is working on.
+  ["/v3/api-keys", ["/dashboard/api", "/dashboard/board"]],
   // Media names the room each file was shared in. The design gate loads the
   // channel list alone (2 queries, not the 6 of the chat slice).
   ["/v3/media", "/dashboard/design"],

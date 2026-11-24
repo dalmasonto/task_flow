@@ -3,14 +3,10 @@
 /// so the shell never links to something that isn't there.
 import {
   ActivityIcon,
-  BotIcon,
   CheckCheckIcon,
   DatabaseIcon,
-  FileTextIcon,
-  GaugeIcon,
   HouseIcon,
   ImageIcon,
-  InboxIcon,
   KanbanIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
@@ -42,6 +38,8 @@ export type NavItem = {
 export type NavGroup = {
   title: string
   collapsible?: boolean
+  /// Drawn on a light tinted card so it reads as its own block.
+  tinted?: boolean
   items: NavItem[]
 }
 
@@ -50,79 +48,33 @@ export const V3_NAV: NavGroup[] = [
     title: "Work",
     items: [
       { id: "home", label: "Home", icon: HouseIcon, href: "/v3/home", paletteOnly: true },
-      { id: "inbox", label: "Inbox", icon: InboxIcon, href: "/v3/inbox", count: "inbox" },
-      {
-        id: "overview",
-        label: "Overview",
-        icon: LayoutDashboardIcon,
-        href: "/v3/overview",
-      },
+      // Overview and Usage are one Dashboard (tabs inside it).
+      { id: "dashboard", label: "Dashboard", icon: LayoutDashboardIcon, href: "/v3/dashboard" },
       { id: "board", label: "Board", icon: KanbanIcon, href: "/v3/board" },
       { id: "chat", label: "Chat", icon: MessagesSquareIcon, href: "/v3/chat", count: "chat" },
-      {
-        id: "agents",
-        label: "Agents",
-        icon: BotIcon,
-        href: "/v3/agents",
-        count: "onlineAgents",
-        live: true,
-      },
-      {
-        id: "reviews",
-        label: "Reviews",
-        icon: CheckCheckIcon,
-        href: "/v3/reviews",
-        count: "pendingReviews",
-      },
+      { id: "reviews", label: "Reviews", icon: CheckCheckIcon, href: "/v3/reviews", count: "pendingReviews" },
+    ],
+  },
+  {
+    // A standalone, tinted section (not folded): the project's own tools.
+    title: "Project",
+    tinted: true,
+    items: [
+      { id: "design", label: "Design", icon: PaletteIcon, href: "/v3/design", count: "designUnread" },
+      { id: "database", label: "Database", icon: DatabaseIcon, href: "/v3/database" },
+      { id: "toolbox", label: "Toolbox", icon: WrenchIcon, href: "/v3/toolbox" },
+      { id: "media", label: "Media", icon: ImageIcon, href: "/v3/media" },
+      { id: "invites", label: "Invites", icon: UserPlusIcon, href: "/v3/invites", count: "pendingInvites" },
+      // Agents are added and keyed here (the old Agents page is gone).
+      { id: "api", label: "Agents & keys", icon: KeyRoundIcon, href: "/v3/api-keys" },
+      { id: "settings", label: "Settings", icon: SettingsIcon, href: "/v3/project/settings" },
     ],
   },
   {
     title: "Insights",
     items: [
-      { id: "usage", label: "Usage", icon: GaugeIcon, href: "/v3/usage" },
       { id: "decisions", label: "Decisions", icon: ScaleIcon, href: "/v3/decisions", count: "decisions" },
       { id: "activity", label: "Activity", icon: ActivityIcon, href: "/v3/activity" },
-      { id: "daily-update", label: "Daily update", icon: FileTextIcon, href: "/v3/daily-update" },
-    ],
-  },
-  {
-    title: "Project",
-    collapsible: true,
-    items: [
-      {
-        id: "design",
-        label: "Design",
-        icon: PaletteIcon,
-        href: "/v3/design",
-        count: "designUnread",
-      },
-      { id: "database", label: "Database", icon: DatabaseIcon, href: "/v3/database" },
-      {
-        id: "toolbox",
-        label: "Toolbox",
-        icon: WrenchIcon,
-        href: "/v3/toolbox",
-      },
-      { id: "media", label: "Media", icon: ImageIcon, href: "/v3/media" },
-      {
-        id: "invites",
-        label: "Invites",
-        icon: UserPlusIcon,
-        href: "/v3/invites",
-        count: "pendingInvites",
-      },
-      {
-        id: "api",
-        label: "API keys",
-        icon: KeyRoundIcon,
-        href: "/v3/api-keys",
-      },
-      {
-        id: "settings",
-        label: "Settings",
-        icon: SettingsIcon,
-        href: "/v3/project/settings",
-      },
     ],
   },
 ]
@@ -134,6 +86,7 @@ export function activeNavId(pathname: string): string | null {
     const hit = pathname === item.href || pathname.startsWith(`${item.href}/`)
     if (hit && (!best || item.href.length > best.href.length)) best = item
   }
+  if (!best && pathname.startsWith("/v3/agents")) return "api"
   if (!best && (pathname.startsWith("/v3/tasks") || pathname.startsWith("/v3/sessions"))) return "board"
   if (!best && (pathname === "/v3/project" || pathname.startsWith("/v3/project/"))) return "settings"
   return best?.id ?? null
@@ -141,11 +94,9 @@ export function activeNavId(pathname: string): string | null {
 
 /// The v2 page that still serves a v3 route that isn't ported yet.
 export const V2_FALLBACK: Record<string, string> = {
-  inbox: "/dashboard/agents",
-  overview: "/dashboard/overview",
+  dashboard: "/dashboard/overview",
   board: "/dashboard/board",
   chat: "/dashboard/agents",
-  agents: "/dashboard/agents",
   reviews: "/dashboard/reviews",
   activity: "/dashboard/activity",
   design: "/dashboard/design",

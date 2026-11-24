@@ -120,7 +120,7 @@ export function ProjectInstructionsPage() {
               </ol>
             </Section>
             <Section title="Role instructions" description="Each agent also has its own. Edit them on the agent's page.">
-              <Button variant="outline" className="justify-self-start" nativeButton={false} render={<Link to="/v3/agents" />}>
+              <Button variant="outline" className="justify-self-start" nativeButton={false} render={<Link to="/v3/api-keys" />}>
                 Open agents
               </Button>
             </Section>

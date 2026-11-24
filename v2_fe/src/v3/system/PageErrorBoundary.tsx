@@ -56,7 +56,7 @@ export class PageErrorBoundary extends Component<{ children: ReactNode }, State>
                 Try again
               </Button>
             )}
-            <Button variant="outline" nativeButton={false} render={<a href="/v3/overview" />}>
+            <Button variant="outline" nativeButton={false} render={<a href="/v3/dashboard" />}>
               Go to overview
             </Button>
           </div>
