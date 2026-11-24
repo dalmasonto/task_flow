@@ -27,6 +27,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { DatePicker } from "@/components/ui/date-picker"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -316,14 +317,13 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
                 </Select>
               </Prop>
               <Prop label="Due">
-                <Input
-                  type="date"
+                <DatePicker
                   defaultValue={toDateInput(raw?.due_at)}
                   key={raw?.due_at ?? "none"}
                   aria-label="Due date"
+                  placeholder="No due date"
                   className="h-8"
-                  onChange={(e) => {
-                    const v = e.target.value
+                  onChange={(v) => {
                     // End of that local day, so "due Nov 3" isn't overdue at 00:01.
                     void save({ due_at: v ? new Date(`${v}T23:59:59`).toISOString() : null }, "due date").catch(() => undefined)
                   }}

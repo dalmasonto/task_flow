@@ -6,7 +6,8 @@
 /// or a cancellation sentence the agent reads.
 
 import * as React from "react"
-import { CalendarIcon, CheckIcon, CircleHelpIcon, SendIcon, XIcon } from "lucide-react"
+import { CheckIcon, CircleHelpIcon, SendIcon, XIcon } from "lucide-react"
+import { DatePicker } from "@/components/ui/date-picker"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -299,16 +300,7 @@ function QuestionField({
       ) : null}
 
       {question.type === "date" ? (
-        <div className="flex items-center gap-2">
-          <CalendarIcon className="size-4 text-muted-foreground" />
-          <input
-            type="date"
-            aria-label={question.label}
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            className="rounded-lg border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-ring"
-          />
-        </div>
+        <DatePicker aria-label={question.label} value={value} onChange={onChange} className="h-8 w-56" />
       ) : null}
     </fieldset>
   )

@@ -3,6 +3,7 @@ import { type AttachableFile } from "@/components/attachable-textarea"
 import { Button } from "@/components/ui/button"
 import { CheckIcon, ClipboardCheckIcon, FileJsonIcon, FileTextIcon, FolderKanbanIcon, PencilIcon, PlusIcon, Trash2Icon, UserRoundPlusIcon, XIcon } from "lucide-react"
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog"
+import { DateTimePicker } from "@/components/ui/date-picker"
 import { Input } from "@/components/ui/input"
 import { MarkdownRenderer } from "@/components/markdown-renderer"
 import { ProjectFormError } from "@/lib/taskflow-api"
@@ -352,11 +353,7 @@ export function WorkspaceDialog({
                 </Select>
               </FormField>
               <FormField label="Due">
-                <Input
-                  type="datetime-local"
-                  value={taskDue}
-                  onChange={(event) => onTaskDueChange(event.target.value)}
-                />
+                <DateTimePicker value={taskDue} onChange={onTaskDueChange} placeholder="No due date" />
               </FormField>
               <FormField label="Estimate">
                 <Input name="estimate" placeholder="minutes, e.g. 90" defaultValue={editTask?.estimate} />

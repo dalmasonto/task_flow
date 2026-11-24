@@ -17,6 +17,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
+import { DatePicker } from "@/components/ui/date-picker"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
@@ -373,7 +374,7 @@ export function TaskNewForm({
               <FieldLabel htmlFor="t-due">
                 <Optional>Due</Optional>
               </FieldLabel>
-              <Input id="t-due" name="due" type="date" className="h-9" defaultValue={dayOf(task?.due_at)} />
+              <DatePicker id="t-due" name="due" className="h-9" defaultValue={dayOf(task?.due_at)} placeholder="No due date" />
             </Field>
             <Field>
               <FieldLabel htmlFor="t-est">
