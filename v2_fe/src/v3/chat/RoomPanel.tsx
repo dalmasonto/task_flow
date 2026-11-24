@@ -391,13 +391,14 @@ export function RoomPanel({
 
         {linkedTasks.length ? (
           <Section title="Linked tasks">
-            <ul className="grid gap-1">
+            <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
               {linkedTasks.map((t) => (
-                <li key={t.id}>
-                  <TaskLink task={t.id} className="flex items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted/60">
-                    <TaskStatusChip status={t.status} />
-                    <span className="min-w-0 truncate">
-                      #{t.id} {t.title}
+                <li key={t.id} className="min-w-0">
+                  {/* Long titles wrap (no x-scroll); the chip stays on the first line. */}
+                  <TaskLink task={t.id} className="flex min-w-0 items-start gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted/60">
+                    <TaskStatusChip status={t.status} className="mt-px shrink-0" />
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                      <span className="font-mono text-xs text-muted-foreground">#{t.id}</span> {t.title}
                     </span>
                   </TaskLink>
                 </li>
