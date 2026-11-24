@@ -7,7 +7,8 @@
 /// which the model editor takes over while a model is open. A field a person
 /// changes becomes theirs and locked; agents must ask before touching it.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
-import { Background, Controls, type Edge, MarkerType, MiniMap, type Node, type NodeChange, ReactFlow, ReactFlowProvider, applyNodeChanges, useReactFlow, useViewport } from "@xyflow/react"
+import { Background, Controls, type Edge, MarkerType, MiniMap, type Node, type NodeChange, ReactFlow, ReactFlowProvider, type Viewport, applyNodeChanges, useOnViewportChange, useReactFlow, useViewport } from "@xyflow/react"
+import { readViewportRow, writeViewportRow } from "@/pages/design/design-ui-state"
 import "@xyflow/react/dist/style.css"
 import { DatabaseIcon, GitBranchIcon, HashIcon, HistoryIcon, MessageSquareIcon, MinusIcon, MousePointerClickIcon, PlusIcon, RefreshCwIcon, TableIcon, XIcon } from "lucide-react"
 
@@ -100,6 +101,10 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
   const [versionsOpen, setVersionsOpen] = useState(false)
   // Remembered per user in IndexedDB (taskflow_design_ui.panelPrefs).
   const [chatOpen, setChatOpen] = usePanelOpen("db.chat", currentUser?.id ?? null, true)
+  // The map's last pan and zoom (per user, per project), mirrored in
+  // localStorage so the first paint already uses it.
+  const viewKey = `db.${projectId ?? 0}`
+  const [savedView] = useState(() => readViewMirror(currentUser?.id ?? null, viewKey))
   // #1083: both sides resizable, the same default width, remembered per user.
   const { rowRef: panelRow, leftWidth, rightWidth, leftHandle, rightHandle } = useSidePanels(DB_CHAT_PANEL, DB_SIDE_PANEL, currentUser?.id ?? null, { left: chatOpen, right: true })
   const [groupDialog, setGroupDialog] = useState<{ slug: string | null } | null>(null)
@@ -328,7 +333,10 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
                   onNodesChange={onNodesChange}
                   onNodeClick={(_, node) => open(node.id)}
                   onPaneClick={() => open(null)}
-                  fitView
+                  // The last pan and zoom you left the map at (ViewportMemory);
+                  // a first visit fits the whole schema.
+                  fitView={!savedView}
+                  defaultViewport={savedView ?? undefined}
                   minZoom={0.2}
                   proOptions={{ hideAttribution: true }}
                   nodesConnectable={false}
@@ -341,6 +349,7 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
                   className="[--xy-controls-button-background-color:var(--card)] [--xy-controls-button-background-color-hover:var(--accent)] [--xy-controls-button-border-color:var(--border)] [--xy-controls-button-color:var(--foreground)] [--xy-minimap-background-color:var(--card)]"
                 >
                   <Background gap={20} size={1} />
+                  <ViewportMemory userId={currentUser?.id ?? null} viewKey={viewKey} />
                   {/* Zoom in / out, fit (centre) and lock, bottom right. */}
                   <Controls position="bottom-right" showInteractive aria-label="Map controls" />
                   <MiniMap position="top-left" pannable zoomable nodeColor="var(--muted-foreground)" maskColor="color-mix(in oklab, var(--background) 70%, transparent)" className="!h-24 !w-36 rounded-md border border-border" />
@@ -474,6 +483,45 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
       ) : null}
     </div>
   )
+}
+
+const viewMirrorKey = (userId: number | null, key: string) => `taskflow.viewport.${userId ?? "anon"}.${key}`
+
+function readViewMirror(userId: number | null, key: string): Viewport | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(viewMirrorKey(userId, key)) ?? "null") as Viewport | null
+    return v && [v.x, v.y, v.zoom].every(Number.isFinite) && v.zoom > 0 ? v : null
+  } catch {
+    return null
+  }
+}
+
+/// Remembers the map's pan and zoom when you stop moving it (IndexedDB,
+/// taskflow_design_ui.viewports, plus the localStorage mirror), and restores
+/// the stored one when this device has no mirror yet.
+function ViewportMemory({ userId, viewKey }: { userId: number | null; viewKey: string }) {
+  const flow = useReactFlow()
+  useEffect(() => {
+    if (userId == null || readViewMirror(userId, viewKey)) return
+    let cancelled = false
+    void readViewportRow(userId, viewKey).then((v) => {
+      if (!cancelled && v) void flow.setViewport(v)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [userId, viewKey, flow])
+  useOnViewportChange({
+    onEnd: (v) => {
+      try {
+        localStorage.setItem(viewMirrorKey(userId, viewKey), JSON.stringify(v))
+      } catch {
+        /* private mode */
+      }
+      if (userId != null) void writeViewportRow(userId, viewKey, v)
+    },
+  })
+  return null
 }
 
 /// database.html's "− 100% +" in the toolbar.

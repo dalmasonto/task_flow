@@ -99,6 +99,9 @@ export function parseUIState(raw: unknown, userId: number, projectId: number): D
 /// `db.side`…), so a reload keeps them. They sit with the canvas settings.
 export type PanelWidthRow = { userId: number; key: string; width: number; updatedAt: number }
 
+/// A canvas's last pan and zoom, per user and per canvas (`db.<project>`).
+export type ViewportRow = { userId: number; key: string; x: number; y: number; zoom: number; updatedAt: number }
+
 /// Panel open/closed state, per user and per panel (`design.chat.wide`,
 /// `db.chat`, `chat.side`…), beside the widths.
 export type PanelPrefRow = { userId: number; key: string; open: boolean; updatedAt: number }
@@ -107,6 +110,7 @@ const db = new Dexie("taskflow_design_ui") as Dexie & {
   canvas: Table<DesignUIState, DesignUIKey>
   panels: Table<PanelWidthRow, [number, string]>
   panelPrefs: Table<PanelPrefRow, [number, string]>
+  viewports: Table<ViewportRow, [number, string]>
 }
 db.version(1).stores({ canvas: "[userId+projectId]" })
 // v2 adds `panels`. Never edit the v1 line: installed browsers upgrade by
@@ -114,6 +118,8 @@ db.version(1).stores({ canvas: "[userId+projectId]" })
 db.version(2).stores({ canvas: "[userId+projectId]", panels: "[userId+key]" })
 // v3 adds `panelPrefs` (which panels are open).
 db.version(3).stores({ canvas: "[userId+projectId]", panels: "[userId+key]", panelPrefs: "[userId+key]" })
+// v4 adds `viewports` (the Database map's pan and zoom).
+db.version(4).stores({ canvas: "[userId+projectId]", panels: "[userId+key]", panelPrefs: "[userId+key]", viewports: "[userId+key]" })
 
 export { db }
 
@@ -168,5 +174,22 @@ export async function writePanelOpenRow(userId: number, key: string, open: boole
     await db.panelPrefs.put({ userId, key, open, updatedAt: Date.now() })
   } catch {
     // A panel state that doesn't stick is not worth surfacing.
+  }
+}
+
+export async function readViewportRow(userId: number, key: string): Promise<{ x: number; y: number; zoom: number } | null> {
+  try {
+    const row = await db.viewports.get([userId, key])
+    return row && [row.x, row.y, row.zoom].every(Number.isFinite) && row.zoom > 0 ? { x: row.x, y: row.y, zoom: row.zoom } : null
+  } catch {
+    return null
+  }
+}
+
+export async function writeViewportRow(userId: number, key: string, v: { x: number; y: number; zoom: number }): Promise<void> {
+  try {
+    await db.viewports.put({ userId, key, ...v, updatedAt: Date.now() })
+  } catch {
+    // A view that doesn't stick is not worth surfacing.
   }
 }
