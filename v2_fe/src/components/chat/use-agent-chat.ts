@@ -1,6 +1,6 @@
 import { type AgentsOutletContext } from "@/pages/agents"
 import { PROJECT_ROOM_TITLE, type AgentChatContext, type MessagePriority, type Project, type TargetMember } from "@/lib/workspace-view"
-import { addChannelMember, answerAgentPrompt, cancelAgentPrompt, reopenAgentPrompt, createTaskflowChannel, editTaskflowAgentMessage, fetchAttachmentsForMessages, fetchChannelMessages, sendTaskflowAgentMessage, type TaskflowWorkspace } from "@/lib/taskflow-api"
+import { addChannelMember, answerAgentPrompt, cancelAgentPrompt, reopenAgentPrompt, createTaskflowChannel, editTaskflowAgentMessage, fetchAttachmentsForMessages, fetchChannelMessages, fetchChannelMessagesSince, sendTaskflowAgentMessage, type TaskflowWorkspace } from "@/lib/taskflow-api"
 import { addPending, dismissPending, findPending, isPending, markFailed, markRetrying, reconcile, type PendingAttachment } from "@/lib/message-store"
 import { liveId, mapLiveChannelChats, mapLiveDirectChats, mapLiveTerminalSessions, revokeBlobUrls, toLiveMessagePriority, upsertById, type LiveChannelChat } from "@/lib/live-mappers"
 import { type AuthUser } from "@/lib/auth-api"
@@ -352,7 +352,7 @@ export function useAgentChat({
   const dismissedPrompts = useMemo(() => {
     const agentId = selectedChat?.liveAgentId
     if (!agentId || !liveWorkspace || pendingPrompt) return []
-    const dayAgo = Date.now() - 24 * 3600_000
+    const dayAgo = livenessNow - 24 * 3600_000
     return liveWorkspace.agentPrompts
       .filter(
         (prompt) =>
@@ -365,7 +365,7 @@ export function useAgentChat({
           (prompt.target_user == null || prompt.target_user === currentUser?.id)
       )
       .sort((a, b) => b.id - a.id)
-  }, [selectedChat, liveWorkspace, pendingPrompt, currentUser])
+  }, [selectedChat, liveWorkspace, pendingPrompt, currentUser, livenessNow])
 
   // #56: last page fetched per channel. A ref for the same reasons as the board
   // cursor: it guards a fetch, must not be stale inside a scroll handler, and
@@ -429,10 +429,22 @@ export function useAgentChat({
       return
     }
     channelPageState.current[key] = "pending"
-    void fetchChannelMessages(channelId, 1)
+    // Stage 3: rows already here (painted from the local cache) mean only
+    // what's newer is asked for; a gap wider than a page takes page 1.
+    const newest = liveWorkspace.agentMessages.reduce<{ id: number; at: string } | null>(
+      (best, m) => (!isPending(m) && m.channel === channelId && m.created_at && (!best || m.id > best.id) ? { id: m.id, at: m.created_at } : best),
+      null
+    )
+    const firstPage =
+      newest
+        ? fetchChannelMessagesSince(channelId, newest.at).then((delta) =>
+            delta.count > delta.pageSize ? fetchChannelMessages(channelId, 1) : delta
+          )
+        : fetchChannelMessages(channelId, 1)
+    void firstPage
       .then(async ({ rows }) => {
         await mergeChannelPage(rows)
-        channelPageState.current[key] = rows.length ? "loaded" : "empty"
+        channelPageState.current[key] = rows.length || newest ? "loaded" : "empty"
         messagePages.current[channelId] = 1
         setSettledChannels((current) => (current.has(key) ? current : new Set(current).add(key)))
       })

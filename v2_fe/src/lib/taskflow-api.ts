@@ -638,6 +638,20 @@ export async function fetchChannelMessages(channelId: number, page = 1): Promise
   return { rows: res.results, count: res.count, pageSize: res.page_size, totalPages: res.total_pages }
 }
 
+/// Local-first cache, stage 3: only the room's messages from `since` on
+/// (the newest one the browser already holds; `gte` so a same-instant
+/// neighbour isn't skipped, the merge dedupes it), newest first, one page.
+/// `count` > `pageSize` means the gap is wider than a page; the caller falls
+/// back to the plain first page.
+export async function fetchChannelMessagesSince(channelId: number, since: string): Promise<ServerPage<TaskflowAgentMessage>> {
+  const res = await taskflowApi
+    .from(taskflowTables.agentMessages)
+    .filter({ channel: channelId, in_channel: true, created_at__gte: since })
+    .orderBy("-created_at", "-id")
+    .list()
+  return { rows: res.results, count: res.count, pageSize: res.page_size, totalPages: res.total_pages }
+}
+
 /// #56: every distinct `action` in a project's activity feed.
 ///
 /// The tool filter is applied server-side, so the rows it returns depend on the
