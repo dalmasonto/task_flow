@@ -12,33 +12,34 @@ import { cn } from "@/lib/utils"
 
 import { ActorAvatar } from "../components/actor-avatar"
 import { TaskStatusChip } from "../components/status-chip"
-import { pageGroupOf, statusOf } from "../lib/task-status"
+import { statusOf } from "../lib/task-status"
 import { timeAgo } from "../lib/time"
 import { V3Shell } from "../shell/V3Shell"
-import { useWorkspace } from "../workspace"
 import { filterIsActive } from "./board-logic"
 import { BoardToolbar } from "./BoardPage"
 import { PriorityMark } from "./TaskCard"
-import { columnKeyOf, columnStats } from "./columns"
+import { columnKeyOf } from "./columns"
 import { useBoardColumns } from "./use-board-columns"
 import { useBoardData, useBoardFilter } from "./use-board-data"
+import { useColumnFeeds } from "./use-column-feeds"
 import { NewTaskLink, TaskLink } from "../components/task-link"
 
 const GRID = "grid grid-cols-[1rem_3.5rem_minmax(0,1fr)_1.5rem] items-center gap-3 md:grid-cols-[1rem_3.5rem_minmax(0,1fr)_9rem_5rem_6rem]"
 
 export function BoardListPage() {
-  const { board } = useWorkspace()
   const now = useLivenessNow()
   const [filter, setFilter] = useBoardFilter()
-  const { shown, card, count, repos, all, rawById } = useBoardData(filter)
+  const { shown, card, repos, rawById } = useBoardData(filter)
   // #5933: one section per board column, flat statuses (Paused is its own).
   const cols = useBoardColumns()
   const keyOfTask = (t: Task) => columnKeyOf(cols.columns, statusOf(t), rawById.get(t.id)?.status_column)
+  const visibleCols = cols.columns.filter((col) => !col.hidden)
+  const feeds = useColumnFeeds([...new Set(visibleCols.map((c) => c.kind))], filter)
 
   return (
     <V3Shell title="Board" flush>
       <div className="flex h-full min-h-0 flex-col">
-        <BoardToolbar view="list" filter={filter} onFilter={setFilter} repos={repos} shown={shown.length} count={count} />
+        <BoardToolbar view="list" filter={filter} onFilter={setFilter} repos={repos} />
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className={cn(GRID, "sticky top-0 z-10 border-b border-border bg-background px-4 py-2 text-xs font-medium text-muted-foreground lg:px-6")}>
             <span>
@@ -50,13 +51,16 @@ export function BoardListPage() {
             <span className="hidden md:block">Due</span>
             <span className="hidden text-right md:block">Updated</span>
           </div>
-          {cols.columns.filter((col) => !col.hidden && (filter.statuses.length === 0 || filter.statuses.includes(col.kind))).map((col) => {
+          {visibleCols.map((col) => {
             const rows = shown.filter((t) => keyOfTask(t) === col.key)
-            const loaded = all.filter((t) => keyOfTask(t) === col.key).length
-            const group = pageGroupOf(col.kind)
-            const groupLoaded = all.filter((t) => pageGroupOf(statusOf(t)) === group).length
-            const { total, more } = columnStats(col, cols.custom, loaded, groupLoaded, board.columnTotals[group] ?? groupLoaded)
-            const shownTotal = total ?? (more ? `${loaded}+` : loaded)
+            // Its own feed: the status's server count under the filter.
+            const kindShown = shown.filter((t) => statusOf(t) === col.kind).length
+            const feed = feeds.stat(col.kind, kindShown)
+            const siblings = visibleCols.filter((c) => c.kind === col.kind).length > 1
+            const total = siblings ? (filterIsActive(filter) ? null : col.count) : feed.count
+            const more = feed.more
+            const loading = feed.loading || feed.pending
+            const shownTotal = feed.pending ? "…" : (total ?? (more ? `${rows.length}+` : rows.length))
             const canAdd = col.kind !== "archived"
             return (
               <Collapsible key={col.key} defaultOpen={col.kind !== "done"} className="group/section border-b border-border">
@@ -64,7 +68,7 @@ export function BoardListPage() {
                   <CollapsibleTrigger className="inline-flex items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-ring" aria-label={`${col.label}, ${rows.length} shown`}>
                     <ChevronRightIcon className="size-4 text-muted-foreground transition-transform group-data-[open]/section:rotate-90" aria-hidden />
                     {cols.custom ? <span className="text-sm font-medium">{col.label}</span> : <TaskStatusChip status={col.kind} />}
-                    <span className="text-xs tabular-nums text-muted-foreground">{filterIsActive(filter) ? `${rows.length} of ${shownTotal}` : shownTotal}</span>
+                    <span className="text-xs tabular-nums text-muted-foreground">{shownTotal}</span>
                   </CollapsibleTrigger>
                   {canAdd ? (
                     <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={`Add a task to ${col.label}`} render={<NewTaskLink status={col.kind} column={cols.custom ? col.key : null} />} nativeButton={false}>
@@ -108,12 +112,12 @@ export function BoardListPage() {
                       })}
                     </ul>
                   ) : (
-                    <p className="px-4 py-3 text-xs text-muted-foreground lg:px-6">{filterIsActive(filter) ? "Nothing here matches." : "Nothing here yet."}</p>
+                    <p className="px-4 py-3 text-xs text-muted-foreground lg:px-6">{loading ? "Loading…" : filterIsActive(filter) ? "Nothing here matches." : "Nothing here yet."}</p>
                   )}
-                  {more ? (
+                  {more && rows.length ? (
                     <div className="px-4 pb-2 lg:px-6">
-                      <Button variant="ghost" size="sm" disabled={board.loadingColumns.has(group)} onClick={() => board.loadMore(group, groupLoaded)}>
-                        {board.loadingColumns.has(group) ? "Loading…" : total != null ? `Load more (${total - loaded} left)` : "Load more"}
+                      <Button variant="ghost" size="sm" disabled={loading} onClick={() => feeds.loadMore(col.kind, kindShown)}>
+                        {loading ? "Loading…" : feed.count != null ? `Load more (${feed.count - kindShown} left)` : "Load more"}
                       </Button>
                     </div>
                   ) : null}

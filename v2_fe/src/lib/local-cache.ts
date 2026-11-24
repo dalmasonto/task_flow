@@ -6,7 +6,7 @@
 /// account or another server never reads these rows, and signing out deletes
 /// them (`clearLocalCache`).
 ///
-/// Stage 2 stores a per-project snapshot of the workspace's people, agents,
+/// Stage 2 stores a per-project snapshot of the workspace's tasks, people, agents,
 /// rooms, rosters, read cursors, prompts and the newest messages per room
 /// (capped), plus the project list. Heavy or presence-only slices (terminal
 /// frames, sessions, activity, credentials) are never stored: they are either
@@ -83,6 +83,10 @@ export function snapshotOf(ws: TaskflowWorkspace): Partial<TaskflowWorkspace> {
     channelReadCursors: ws.channelReadCursors,
     agentPrompts: ws.agentPrompts,
     taskReviews: ws.taskReviews,
+    // The board: the loaded task pages and their totals.
+    tasks: ws.tasks,
+    taskCounts: ws.taskCounts,
+    statusCounts: ws.statusCounts,
   }
 }
 

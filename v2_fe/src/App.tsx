@@ -43,7 +43,7 @@ import { emitDesignRealtimeEvent } from "@/lib/design-realtime"
 import { publishThreadEvent } from "@/lib/thread-bus"
 import { publishTyping } from "@/lib/typing"
 import { BATCH_LIVE, batchGroups, batchKindOf, publishBatchEvent } from "@/lib/batch-live"
-import { emptyWorkspaceFor, archiveTaskflowProject, deleteProject, createTaskflowChannel, createTaskflowProjectInvite, createTaskflowTaskActivity, createTaskflowTask, createTaskflowProject, fetchMyInvites, fetchTaskflowProjectSummary, fetchTaskflowWorkspace, fetchBoardColumn, fetchWorkspaceBoard, fetchWorkspacePresence, fetchWorkspaceChat, fetchWorkspaceChannels, fetchTaskTitles, fetchWorkspaceTerminalFrames, fetchWorkspaceSettings, fetchWorkspaceReviews, fetchWorkspaceTaskDetail, fetchWorkspaceActivity, fetchActivityActions, openTaskflowRealtimeStream, taskflowRealtimeGroups, isScopeDenial, realtimeEventHasInlineRow, reviewTask as submitTaskReview, revokeTaskflowProjectInvite, taskflowApi, taskflowTables, updateTaskflowProject, updateTaskflowTask, uploadTaskAttachment, umbralErrorMessage, type RealtimeStatus, type TaskflowRealtimeEvent, type TaskflowTaskTitle, type TaskflowWorkspace, type WorkspaceTaskDetailSlice, type PersonActivityAction } from "@/lib/taskflow-api"
+import { emptyWorkspaceFor, archiveTaskflowProject, deleteProject, createTaskflowChannel, createTaskflowProjectInvite, createTaskflowTaskActivity, createTaskflowTask, createTaskflowProject, fetchMyInvites, fetchTaskflowProjectSummary, fetchTaskflowWorkspace, fetchBoardColumn, fetchTaskPage, fetchWorkspaceBoard, fetchWorkspacePresence, fetchWorkspaceChat, fetchWorkspaceChannels, fetchTaskTitles, fetchWorkspaceTerminalFrames, fetchWorkspaceSettings, fetchWorkspaceReviews, fetchWorkspaceTaskDetail, fetchWorkspaceActivity, fetchActivityActions, openTaskflowRealtimeStream, taskflowRealtimeGroups, isScopeDenial, realtimeEventHasInlineRow, reviewTask as submitTaskReview, revokeTaskflowProjectInvite, taskflowApi, taskflowTables, updateTaskflowProject, updateTaskflowTask, uploadTaskAttachment, umbralErrorMessage, type RealtimeStatus, type TaskflowRealtimeEvent, type TaskflowTaskTitle, type TaskflowWorkspace, type WorkspaceTaskDetailSlice, type PersonActivityAction } from "@/lib/taskflow-api"
 import { reconcile, removeMessage } from "@/lib/message-store"
 import { cn } from "@/lib/utils"
 import { formatEstimateMinutes, parseEstimateMinutes } from "@/lib/tasks"
@@ -609,6 +609,11 @@ function App() {
             if (cachedWs?.project) {
               setActiveProjectId((cur) => cur ?? String(cachedWs.project!.id))
               setLiveWorkspace(withCached(emptyWorkspaceFor(cachedWs.project as TaskflowWorkspace["project"]), cachedWs))
+              // The board too: its cards render from the mapped task list.
+              if (cachedWs.tasks?.length) {
+                const mapped = mapLiveTasks(cachedWs.tasks, cachedWs.members ?? [], cachedWs.agents ?? [])
+                setTasks((current) => (current.some((t) => t.projectId === String(cachedWs.project!.id)) ? current : mergeProjectTasks(current, String(cachedWs.project!.id), mapped)))
+              }
             }
           }
         }
@@ -1283,6 +1288,31 @@ function App() {
   // #314: which columns have a page request out — the sentinel spins on THIS,
   // not on merely being scrolled into view.
   const [loadingColumns, setLoadingColumns] = useState<ReadonlySet<BoardColumnId>>(() => new Set())
+  /// The v3 board's per-column pages (any REST filter): the rows go into both
+  /// stores like loadMoreBoardColumn's, and the page's count comes back.
+  const fetchBoardTasks = useCallback(
+    async (params: Record<string, string | number | boolean>, page: number) => {
+      const projectId = activeLiveProjectId
+      if (!projectId) return { count: 0, pageSize: 25 }
+      const { rows, count, pageSize } = await fetchTaskPage(projectId, params, page)
+      if (rows.length) {
+        applyWorkspaceUpdate(projectId, (workspace) => ({
+          ...workspace,
+          tasks: rows.reduce((current, row) => upsertById(current, row), workspace.tasks),
+        }))
+        setTasks((current) => {
+          const mapped = mapLiveTasks(rows, activeLiveWorkspace?.members ?? [], activeLiveWorkspace?.agents ?? [])
+          const byId = new Map(mapped.map((t) => [t.id, t]))
+          const next = current.map((t) => byId.get(t.id) ?? t)
+          const known = new Set(current.map((t) => t.id))
+          const added = mapped.filter((t) => !known.has(t.id))
+          return added.length ? [...next, ...added] : next
+        })
+      }
+      return { count, pageSize }
+    },
+    [activeLiveProjectId, activeLiveWorkspace?.members, activeLiveWorkspace?.agents, applyWorkspaceUpdate]
+  )
   const loadMoreBoardColumn = useCallback(
     async (columnId: BoardColumnId, loaded: number) => {
       const projectId = activeLiveProjectId
@@ -1479,7 +1509,7 @@ function App() {
       slices.board = true
       void fetchWorkspaceBoard(projectId)
         .then((slice) => {
-          applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, tasks: slice.tasks, taskCounts: slice.taskCounts }))
+          applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, tasks: slice.tasks, taskCounts: slice.taskCounts, statusCounts: slice.statusCounts }))
           // The board renders from the flat `tasks` state, not liveWorkspace.tasks
           // — mirror the merge loadLiveWorkspace used to do, now that the board's
           // rows arrive here. members/agents come from the core (already loaded).
@@ -2362,6 +2392,8 @@ function App() {
         syncError: liveSyncError,
         placeTask,
         loadMore: (columnId, loaded) => void loadMoreBoardColumn(columnId, loaded),
+        statusCounts: activeLiveWorkspace?.statusCounts ?? null,
+        fetchTasks: fetchBoardTasks,
       },
       task: {
         open: (taskId) => {

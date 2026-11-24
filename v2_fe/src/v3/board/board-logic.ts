@@ -5,7 +5,6 @@ import type { TaskflowAgent, TaskflowTask } from "@/api/client"
 import { matchesBoardSearch } from "@/lib/board-filter"
 import type { Priority, Task } from "@/lib/workspace-view"
 
-import { statusOf, type TaskStatus } from "../lib/task-status"
 import { guessModel, type ModelId } from "../components/actor-models"
 
 export type CardAssignee = { name: string; model: ModelId | null; isAgent: boolean }
@@ -85,21 +84,34 @@ export function cardInfo(task: Task, raw: TaskflowTask | undefined, agents: Task
   }
 }
 
-export type AssigneeFilter = "all" | "agents" | "people" | "unassigned" | "mine"
+/// Who a task is assigned to: a group, or one agent (`agent:<id>`) or person
+/// (`user:<id>`).
+export type AssigneeFilter = "all" | "agents" | "people" | "unassigned" | "mine" | `agent:${number}` | `user:${number}`
 
-/// `statuses` empty = every status. Flat statuses (#5933): Paused is its own.
-export type BoardFilter = { search: string; priority: Priority | "all"; assignee: AssigneeFilter; repo: string | "all"; statuses: TaskStatus[] }
+export type DueFilter = "any" | "overdue" | "week" | "none"
 
-export const EMPTY_FILTER: BoardFilter = { search: "", priority: "all", assignee: "all", repo: "all", statuses: [] }
+/// The board's filter. It narrows the cards INSIDE every column; it never
+/// hides a column (a task assigned to me can be in any of them).
+export type BoardFilter = { search: string; priorities: Priority[]; assignee: AssigneeFilter; repo: string | "all"; due: DueFilter }
 
-export function filterIsActive(f: BoardFilter): boolean {
-  return f.search.trim() !== "" || f.priority !== "all" || f.assignee !== "all" || f.repo !== "all" || f.statuses.length > 0
+export const EMPTY_FILTER: BoardFilter = { search: "", priorities: [], assignee: "all", repo: "all", due: "any" }
+
+/// How many of the popover's filters are set (search lives outside it).
+export function filterCount(f: BoardFilter): number {
+  return (f.priorities.length > 0 ? 1 : 0) + (f.assignee !== "all" ? 1 : 0) + (f.repo !== "all" ? 1 : 0) + (f.due !== "any" ? 1 : 0)
 }
 
+export function filterIsActive(f: BoardFilter): boolean {
+  return f.search.trim() !== "" || filterCount(f) > 0
+}
+
+/// "#12" or "12": a search by id, which the server can't filter on.
+const ID_SEARCH = /^#?\d+$/
+
 function matchesAssignee(raw: TaskflowTask | undefined, who: AssigneeFilter, me: number | null): boolean {
+  if (who.startsWith("agent:")) return raw?.assigned_agent_id === Number(who.slice(6))
+  if (who.startsWith("user:")) return raw?.assigned_user === Number(who.slice(5))
   switch (who) {
-    case "all":
-      return true
     case "agents":
       return raw?.assigned_agent_id != null
     case "people":
@@ -108,49 +120,86 @@ function matchesAssignee(raw: TaskflowTask | undefined, who: AssigneeFilter, me:
       return raw?.assigned_agent_id == null && raw?.assigned_user == null
     case "mine":
       return me != null && raw?.assigned_user === me
+    default:
+      return true
   }
 }
 
-export function filterBoard(tasks: Task[], rawById: Map<string, TaskflowTask>, f: BoardFilter, me: number | null): Task[] {
+const WEEK = 7 * DAY
+
+function matchesDue(raw: TaskflowTask | undefined, due: DueFilter, now: number): boolean {
+  if (due === "any") return true
+  const t = raw?.due_at ? Date.parse(raw.due_at) : NaN
+  if (due === "none") return !Number.isFinite(t)
+  if (!Number.isFinite(t)) return false
+  return due === "overdue" ? t < now : t >= now && t < now + WEEK
+}
+
+export function filterBoard(tasks: Task[], rawById: Map<string, TaskflowTask>, f: BoardFilter, me: number | null, now = Date.now()): Task[] {
   return tasks.filter((t) => {
     const raw = rawById.get(t.id)
     return (
-      (f.statuses.length === 0 || f.statuses.includes(statusOf(t))) &&
-      (f.priority === "all" || t.priority === f.priority) &&
+      (f.priorities.length === 0 || f.priorities.includes(t.priority)) &&
       (f.repo === "all" || raw?.github_repo === f.repo) &&
       matchesAssignee(raw, f.assignee, me) &&
+      matchesDue(raw, f.due, now) &&
       matchesBoardSearch(t, f.search)
     )
   })
 }
 
-/// The repos on loaded tasks, for the repo chip; only worth a chip when 2+.
+/// The same filter as REST query params, so each column's page and COUNT come
+/// from the server (counting only what's loaded made "4" sit over an empty
+/// column). An id search can't be expressed and stays client-side.
+export function filterParams(f: BoardFilter, me: number | null, now = Date.now()): Record<string, string | number | boolean> {
+  const p: Record<string, string | number | boolean> = {}
+  const q = f.search.trim()
+  if (q && !ID_SEARCH.test(q)) p.title__icontains = q
+  if (f.priorities.length) p.priority__in = f.priorities.join(",")
+  if (f.repo !== "all") p.github_repo = f.repo
+  const who = f.assignee
+  if (who.startsWith("agent:")) p.assigned_agent_id = Number(who.slice(6))
+  else if (who.startsWith("user:")) p.assigned_user = Number(who.slice(5))
+  else if (who === "agents") p.assigned_agent_id__isnull = false
+  else if (who === "people") p.assigned_user__isnull = false
+  else if (who === "mine") p.assigned_user = me ?? -1
+  else if (who === "unassigned") {
+    p.assigned_agent_id__isnull = true
+    p.assigned_user__isnull = true
+  }
+  const iso = (ms: number) => new Date(ms).toISOString()
+  if (f.due === "none") p.due_at__isnull = true
+  else if (f.due === "overdue") p.due_at__lt = iso(now)
+  else if (f.due === "week") {
+    p.due_at__gte = iso(now)
+    p.due_at__lt = iso(now + WEEK)
+  }
+  return p
+}
+
+/// Whether the server can count this filter exactly (an id search can't).
+export function serverCounts(f: BoardFilter): boolean {
+  return !ID_SEARCH.test(f.search.trim())
+}
+
+/// Read a saved filter, including the older shape (single `priority`,
+/// `statuses`), keeping what still applies.
+export function readFilter(saved: unknown): BoardFilter {
+  if (!saved || typeof saved !== "object") return EMPTY_FILTER
+  const o = saved as Partial<BoardFilter> & { priority?: string }
+  const priorities = Array.isArray(o.priorities) ? o.priorities : o.priority && o.priority !== "all" ? [o.priority as Priority] : []
+  return {
+    search: typeof o.search === "string" ? o.search : "",
+    priorities,
+    assignee: (o.assignee as AssigneeFilter) ?? "all",
+    repo: typeof o.repo === "string" ? o.repo : "all",
+    due: (["any", "overdue", "week", "none"] as const).includes(o.due as DueFilter) ? (o.due as DueFilter) : "any",
+  }
+}
+
+/// The repos on loaded tasks, for the repo filter.
 export function boardRepos(raws: Iterable<TaskflowTask>): string[] {
   const set = new Set<string>()
   for (const r of raws) if (r.github_repo) set.add(r.github_repo)
   return [...set].sort()
-}
-
-/// The design's saved views, as built-in presets over the same filter. (Views
-/// people save themselves need a backend; until then these four are fixed.)
-export type ViewId = "all" | "agents" | "review" | "blocked_me"
-
-export const VIEWS: { id: ViewId; label: string; filter: Partial<BoardFilter> }[] = [
-  { id: "all", label: "All tasks", filter: {} },
-  { id: "agents", label: "Agents at work", filter: { assignee: "agents", statuses: ["in_progress"] } },
-  { id: "review", label: "Needs review", filter: { statuses: ["partial_done"] } },
-  { id: "blocked_me", label: "Blocked on me", filter: { assignee: "mine", statuses: ["blocked"] } },
-]
-
-export function viewFilter(id: ViewId): BoardFilter {
-  return { ...EMPTY_FILTER, ...(VIEWS.find((v) => v.id === id)?.filter ?? {}) }
-}
-
-/// Which preset the current filter is exactly, if any (so the tab lights up).
-export function activeView(f: BoardFilter): ViewId | null {
-  for (const v of VIEWS) {
-    const p = viewFilter(v.id)
-    if (p.search === f.search && p.priority === f.priority && p.assignee === f.assignee && p.repo === f.repo && p.statuses.join() === f.statuses.join()) return v.id
-  }
-  return null
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { TaskflowAgent, TaskflowTask } from "@/api/client"
 import type { Task } from "@/lib/workspace-view"
 
-import { activeView, boardRepos, cardInfo, EMPTY_FILTER, filterBoard, filterIsActive, leaseLabel, leaseLeft, viewFilter } from "./board-logic"
+import { boardRepos, cardInfo, EMPTY_FILTER, filterBoard, filterIsActive, filterParams, leaseLabel, leaseLeft, readFilter } from "./board-logic"
 
 const task = (id: string, extra: Partial<Task> = {}) =>
   ({ id, title: `Task ${id}`, priority: "normal", status: "in_progress", owner: "", operatorName: "", tags: [], ...extra }) as Task
@@ -47,7 +47,10 @@ describe("filterBoard", () => {
     expect(ids({ assignee: "mine" }, null)).toEqual([])
   })
   it("combines priority, repo and search", () => {
-    expect(ids({ priority: "high" })).toEqual(["1"])
+    expect(ids({ priorities: ["high"] })).toEqual(["1"])
+    expect(ids({ priorities: ["high", "normal"] })).toEqual(["1", "2", "3"])
+    expect(ids({ assignee: "agent:5" })).toEqual(["1"])
+    expect(ids({ assignee: "user:9" })).toEqual(["2"])
     expect(ids({ repo: "a/y" })).toEqual(["2"])
     expect(ids({ search: "#3" })).toEqual(["3"])
     expect(filterIsActive(EMPTY_FILTER)).toBe(false)
@@ -58,22 +61,23 @@ describe("filterBoard", () => {
   })
 })
 
-describe("saved views", () => {
-  const tasks = [task("1", { status: "in_progress" }), task("2", { status: "blocked" }), task("3", { status: "review" })]
-  const raws = new Map([
-    ["1", raw(1, { assigned_agent_id: 5 })],
-    ["2", raw(2, { assigned_user: 9 })],
-    ["3", raw(3)],
-  ])
-  it("each preset keeps what its name says", () => {
-    expect(filterBoard(tasks, raws, viewFilter("agents"), 9).map((t) => t.id)).toEqual(["1"])
-    expect(filterBoard(tasks, raws, viewFilter("review"), 9).map((t) => t.id)).toEqual(["3"])
-    expect(filterBoard(tasks, raws, viewFilter("blocked_me"), 9).map((t) => t.id)).toEqual(["2"])
+describe("filterParams", () => {
+  const now = Date.parse("2026-11-25T00:00:00Z")
+  it("says the same thing to the server", () => {
+    expect(filterParams(EMPTY_FILTER, 9, now)).toEqual({})
+    expect(filterParams({ ...EMPTY_FILTER, assignee: "mine", priorities: ["high", "low"], search: "login" }, 9, now)).toEqual({
+      assigned_user: 9,
+      priority__in: "high,low",
+      title__icontains: "login",
+    })
+    expect(filterParams({ ...EMPTY_FILTER, assignee: "unassigned" }, 9, now)).toEqual({ assigned_agent_id__isnull: true, assigned_user__isnull: true })
+    expect(filterParams({ ...EMPTY_FILTER, due: "overdue" }, 9, now)).toEqual({ due_at__lt: "2026-11-25T00:00:00.000Z" })
   })
-  it("recognises a preset, and stops once the filter is changed", () => {
-    expect(activeView(viewFilter("review"))).toBe("review")
-    expect(activeView(EMPTY_FILTER)).toBe("all")
-    expect(activeView({ ...viewFilter("review"), search: "x" })).toBeNull()
+  it("leaves an id search to the client", () => {
+    expect(filterParams({ ...EMPTY_FILTER, search: "#12" }, 9, now)).toEqual({})
+  })
+  it("reads the older saved shape", () => {
+    expect(readFilter({ search: "x", priority: "high", assignee: "mine", repo: "all", statuses: ["blocked"] })).toEqual({ ...EMPTY_FILTER, search: "x", priorities: ["high"], assignee: "mine" })
   })
 })
 

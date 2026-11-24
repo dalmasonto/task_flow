@@ -3,39 +3,35 @@
 /// workspace: the optimistic move + write, per-column paging, server totals.
 import { useState, type DragEvent, type ReactNode } from "react"
 import { Link, useNavigate } from "react-router-dom"
-import { ChevronDownIcon, ColumnsIcon, EyeIcon, EyeOffIcon, KanbanIcon, ListIcon, PlusIcon, SearchIcon, TimerIcon, TriangleAlertIcon, XIcon } from "lucide-react"
+import { ColumnsIcon, EyeIcon, EyeOffIcon, KanbanIcon, ListFilterIcon, ListIcon, PlusIcon, SearchIcon, TimerIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { ColumnId, Priority, Task } from "@/lib/workspace-view"
 import { cn } from "@/lib/utils"
 
 import { TaskStatusChip } from "../components/status-chip"
-import { STATUS_LABEL } from "../components/status-tones"
 import { pageGroupOf, statusOf, STATUS_ORDER } from "../lib/task-status"
 import { useMoveTask } from "../lib/use-move-task"
 import { V3Shell } from "../shell/V3Shell"
 import { useWorkspace } from "../workspace"
-import { activeView, EMPTY_FILTER, filterIsActive, VIEWS, viewFilter, type AssigneeFilter, type BoardFilter } from "./board-logic"
-import { columnKeyOf, columnStats, type BoardColumn } from "./columns"
+import { EMPTY_FILTER, filterCount, filterIsActive, type AssigneeFilter, type BoardFilter, type DueFilter } from "./board-logic"
+import { columnKeyOf, type BoardColumn } from "./columns"
 import { useBoardColumns } from "./use-board-columns"
 import { useBoardData, useBoardFilter } from "./use-board-data"
+import { useColumnFeeds } from "./use-column-feeds"
 import { TaskCard } from "./TaskCard"
 import { NewTaskLink } from "../components/task-link"
 
-const ASSIGNEE_LABEL: Record<AssigneeFilter, string> = {
-  all: "Anyone",
-  agents: "Assigned to agents",
-  people: "Assigned to people",
-  unassigned: "Unassigned",
-  mine: "Assigned to me",
-}
-const PRIORITY_LABEL: Record<Priority | "all", string> = { all: "Any priority", critical: "Critical", high: "High", normal: "Normal", low: "Low" }
+const PRIORITIES: Priority[] = ["critical", "high", "normal", "low"]
+const PRIORITY_LABEL: Record<Priority, string> = { critical: "Critical", high: "High", normal: "Normal", low: "Low" }
+const DUE_LABEL: Record<DueFilter, string> = { any: "Any", overdue: "Overdue", week: "Next 7 days", none: "No due date" }
+const ASSIGNEE_GROUPS: Record<string, string> = { all: "Anyone", mine: "Assigned to me", unassigned: "Unassigned", agents: "Any agent", people: "Any person" }
 
 export function ViewTabs({ active }: { active: "board" | "list" }) {
   return (
@@ -64,10 +60,54 @@ export function ViewTabs({ active }: { active: "board" | "list" }) {
   )
 }
 
-function FilterChips({ filter, onChange, repos, shown }: { filter: BoardFilter; onChange: (f: BoardFilter) => void; repos: string[]; shown: number }) {
+function Segmented<T extends string>({ value, options, onChange, label, multi }: { value: T[]; options: [T, string][]; onChange: (v: T[]) => void; label: string; multi?: boolean }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1">
+      {options.map(([v, text]) => {
+        const on = value.includes(v)
+        return (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(multi ? (on ? value.filter((x) => x !== v) : [...value, v]) : [v])}
+            className={cn(
+              "h-7 rounded-full border px-2.5 text-xs transition-colors",
+              on ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+          >
+            {text}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function FilterField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      {children}
+    </div>
+  )
+}
+
+/// The board's filter: search inline, everything else in one popover. It
+/// narrows the cards in every column; columns themselves always stay.
+function BoardFilters({ filter, onChange, repos }: { filter: BoardFilter; onChange: (f: BoardFilter) => void; repos: string[] }) {
+  const { live } = useWorkspace()
+  const n = filterCount(filter)
+  const people = (live?.members ?? []).filter((m) => m.user != null && m.status === "active")
+  const agents = live?.agents ?? []
+  const assigneeItems: Record<string, string> = {
+    ...ASSIGNEE_GROUPS,
+    ...Object.fromEntries(agents.map((a) => [`agent:${a.id}`, a.display_name])),
+    ...Object.fromEntries(people.map((m) => [`user:${m.user}`, m.display_name])),
+  }
   return (
     <>
-      <div className="relative w-full sm:w-56">
+      <div className="relative w-full sm:w-64">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input
           value={filter.search}
@@ -77,125 +117,88 @@ function FilterChips({ filter, onChange, repos, shown }: { filter: BoardFilter; 
           className="h-8 rounded-full pl-8"
         />
       </div>
-      <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto text-sm">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="outline"
-                size="sm"
-                className={cn("h-8 shrink-0 rounded-full font-normal", filter.statuses.length > 0 && "border-ring/50 bg-accent")}
-              />
-            }
-          >
-            {filter.statuses.length === 0
-              ? "Any status"
-              : filter.statuses.length === 1
-                ? STATUS_LABEL[filter.statuses[0]]
-                : `${filter.statuses.length} statuses`}
-            <ChevronDownIcon className="text-muted-foreground" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-48">
-            {STATUS_ORDER.map((st) => (
-              <DropdownMenuCheckboxItem
-                key={st}
-                checked={filter.statuses.includes(st)}
-                onCheckedChange={(on) =>
-                  onChange({
-                    ...filter,
-                    statuses: on ? STATUS_ORDER.filter((x) => x === st || filter.statuses.includes(x)) : filter.statuses.filter((x) => x !== st),
-                  })
-                }
+      <Popover>
+        <PopoverTrigger render={<Button variant="outline" size="sm" className={cn("h-8 rounded-full font-normal", n > 0 && "border-primary/50")} />}>
+          <ListFilterIcon />
+          Filters
+          {n > 0 ? <span className="rounded-full bg-primary px-1.5 text-[11px] font-medium tabular-nums text-primary-foreground">{n}</span> : null}
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-80 gap-4">
+          <FilterField label="Assignee">
+            <Select items={assigneeItems} value={filter.assignee} onValueChange={(v) => onChange({ ...filter, assignee: (v ?? "all") as AssigneeFilter })}>
+              <SelectTrigger className="h-8 w-full" aria-label="Assignee">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(ASSIGNEE_GROUPS).map(([k, v]) => (
+                  <SelectItem key={k} value={k}>
+                    {v}
+                  </SelectItem>
+                ))}
+                {agents.length ? (
+                  <SelectGroup>
+                    <SelectGroupLabel>Agents</SelectGroupLabel>
+                    {agents.map((a) => (
+                      <SelectItem key={a.id} value={`agent:${a.id}`}>
+                        {a.display_name}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                ) : null}
+                {people.length ? (
+                  <SelectGroup>
+                    <SelectGroupLabel>People</SelectGroupLabel>
+                    {people.map((m) => (
+                      <SelectItem key={m.id} value={`user:${m.user}`}>
+                        {m.display_name}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                ) : null}
+              </SelectContent>
+            </Select>
+          </FilterField>
+          <FilterField label="Priority">
+            <Segmented multi label="Priority" value={filter.priorities} options={PRIORITIES.map((p) => [p, PRIORITY_LABEL[p]])} onChange={(priorities) => onChange({ ...filter, priorities })} />
+          </FilterField>
+          <FilterField label="Due">
+            <Segmented label="Due" value={[filter.due]} options={Object.entries(DUE_LABEL) as [DueFilter, string][]} onChange={([due]) => onChange({ ...filter, due: due ?? "any" })} />
+          </FilterField>
+          {repos.length ? (
+            <FilterField label="Repository">
+              <Select
+                items={{ all: "Any repository", ...Object.fromEntries(repos.map((r) => [r, r])) }}
+                value={filter.repo}
+                onValueChange={(v) => onChange({ ...filter, repo: v ?? "all" })}
               >
-                {STATUS_LABEL[st]}
-              </DropdownMenuCheckboxItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Select items={ASSIGNEE_LABEL} value={filter.assignee} onValueChange={(v) => onChange({ ...filter, assignee: (v ?? "all") as AssigneeFilter })}>
-          <SelectTrigger className={cn("h-8 w-auto shrink-0 rounded-full", filter.assignee !== "all" && "border-ring/50 bg-accent")} aria-label="Assignee">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(Object.keys(ASSIGNEE_LABEL) as AssigneeFilter[]).map((k) => (
-              <SelectItem key={k} value={k}>
-                {ASSIGNEE_LABEL[k]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select items={PRIORITY_LABEL} value={filter.priority} onValueChange={(v) => onChange({ ...filter, priority: (v ?? "all") as Priority | "all" })}>
-          <SelectTrigger className={cn("h-8 w-auto shrink-0 rounded-full", filter.priority !== "all" && "border-ring/50 bg-accent")} aria-label="Priority">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(Object.keys(PRIORITY_LABEL) as (Priority | "all")[]).map((k) => (
-              <SelectItem key={k} value={k}>
-                {PRIORITY_LABEL[k]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {repos.length > 1 ? (
-          <Select
-            items={{ all: "Any repo", ...Object.fromEntries(repos.map((r) => [r, r.split("/").pop() ?? r])) }}
-            value={filter.repo}
-            onValueChange={(v) => onChange({ ...filter, repo: v ?? "all" })}
-          >
-            <SelectTrigger className={cn("h-8 w-auto shrink-0 rounded-full", filter.repo !== "all" && "border-ring/50 bg-accent")} aria-label="Repository">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Any repo</SelectItem>
-              {repos.map((r) => (
-                <SelectItem key={r} value={r}>
-                  {r}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : null}
-        {filterIsActive(filter) ? (
-          <Button variant="ghost" size="sm" className="h-8 shrink-0 rounded-full" onClick={() => onChange(EMPTY_FILTER)}>
-            <XIcon />
-            Clear
-          </Button>
-        ) : null}
-      </div>
-      <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground md:inline">
-        {shown} {shown === 1 ? "task" : "tasks"}
-      </span>
+                <SelectTrigger className="h-8 w-full" aria-label="Repository">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Any repository</SelectItem>
+                  {repos.map((r) => (
+                    <SelectItem key={r} value={r}>
+                      {r}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FilterField>
+          ) : null}
+          <div className="flex justify-end border-t border-border pt-3">
+            <Button variant="ghost" size="sm" disabled={n === 0} onClick={() => onChange({ ...EMPTY_FILTER, search: filter.search })}>
+              Reset filters
+            </Button>
+          </div>
+        </PopoverContent>
+      </Popover>
+      {filterIsActive(filter) ? (
+        <Button variant="ghost" size="sm" className="h-8 rounded-full" onClick={() => onChange(EMPTY_FILTER)}>
+          <XIcon />
+          Clear
+        </Button>
+      ) : null}
     </>
-  )
-}
-
-/// The toolbar under the header, shared with the list view.
-function SavedViews({ filter, onFilter, count }: { filter: BoardFilter; onFilter: (f: BoardFilter) => void; count: (f: BoardFilter) => number }) {
-  const active = activeView(filter)
-  // "All" is the server's total; the other views count what's loaded, which
-  // covers them (their columns are small; Done, the big one, isn't in any).
-  const { board } = useWorkspace()
-  return (
-    <div role="tablist" aria-label="Saved views" className="flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b border-border px-4 pt-2 [scrollbar-width:none] lg:px-6">
-      {VIEWS.map((v) => (
-        <button
-          key={v.id}
-          type="button"
-          role="tab"
-          aria-selected={active === v.id}
-          onClick={() => onFilter(viewFilter(v.id))}
-          className={cn(
-            "-mb-px inline-flex h-9 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-sm",
-            active === v.id ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {v.label}
-          <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">
-            {v.id === "all" ? board.total : count(viewFilter(v.id))}
-          </span>
-        </button>
-      ))}
-    </div>
   )
 }
 
@@ -204,8 +207,6 @@ export function BoardToolbar({
   filter,
   onFilter,
   repos,
-  shown,
-  count,
   beside,
 }: {
   /// Next to the Board/List switch (the board's "Show hidden" toggle), so it
@@ -215,19 +216,14 @@ export function BoardToolbar({
   filter: BoardFilter
   onFilter: (f: BoardFilter) => void
   repos: string[]
-  shown: number
-  count: (f: BoardFilter) => number
 }) {
   return (
-    <>
-      <SavedViews filter={filter} onFilter={onFilter} count={count} />
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2 lg:px-6">
-        <ViewTabs active={view} />
-        {beside}
-        <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden />
-        <FilterChips filter={filter} onChange={onFilter} repos={repos} shown={shown} />
-      </div>
-    </>
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2 lg:px-6">
+      <ViewTabs active={view} />
+      {beside}
+      <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden />
+      <BoardFilters filter={filter} onChange={onFilter} repos={repos} />
+    </div>
   )
 }
 
@@ -295,7 +291,7 @@ export function BoardPage() {
   const navigate = useNavigate()
   const { activeProject, isSyncing, board } = useWorkspace()
   const [filter, setFilter] = useBoardFilter()
-  const { shown, card, count, repos, all, rawById } = useBoardData(filter)
+  const { shown, card, repos, all, rawById } = useBoardData(filter)
   const [dragged, setDragged] = useState<string | null>(null)
   const [target, setTarget] = useState<{ column: string; taskId: string | null; position: "before" | "after" } | null>(null)
   const cols = useBoardColumns()
@@ -303,6 +299,8 @@ export function BoardPage() {
   const [showHidden, setShowHidden] = useState(false)
   const rawOf = (id: string) => rawById.get(id)
   const keyOfTask = (t: Task) => columnKeyOf(cols.columns, statusOf(t), rawOf(t.id)?.status_column)
+  const visibleCols = cols.columns.filter((col) => showHidden || !col.hidden)
+  const feeds = useColumnFeeds([...new Set(visibleCols.map((c) => c.kind))], filter)
 
   // #5933/#1b: a drop in another column moves the task to that column's
   // status (and the column itself when the project has named columns). A drop
@@ -360,18 +358,18 @@ export function BoardPage() {
             className="pointer-events-none sticky left-full z-10 order-last -ml-20 hidden h-full w-20 shrink-0 bg-gradient-to-l from-background to-transparent lg:block"
             aria-hidden
           />
-          {cols.columns
-            .filter((col) => (showHidden || !col.hidden) && (filter.statuses.length === 0 || filter.statuses.includes(col.kind)))
-            .map((col) => {
+          {visibleCols.map((col) => {
               const inColumn = shown.filter((t) => keyOfTask(t) === col.key)
-              const loaded = all.filter((t) => keyOfTask(t) === col.key).length
-              // App pages the board by v2's five groups (paused loads with
-              // blocked, archived with done), so "more" is the group's.
-              const group = pageGroupOf(col.kind)
-              const groupLoaded = all.filter((t) => pageGroupOf(statusOf(t)) === group).length
-              const groupTotal = board.columnTotals[group] ?? groupLoaded
-              const { total, more } = columnStats(col, cols.custom, loaded, groupLoaded, groupTotal)
-              const loading = board.loadingColumns.has(group)
+              // The column's own feed (its status, under the filter): the
+              // count is the server's, "more" pages that status alone.
+              const kindShown = shown.filter((t) => statusOf(t) === col.kind).length
+              const feed = feeds.stat(col.kind, kindShown)
+              const siblings = visibleCols.filter((c) => c.kind === col.kind).length > 1
+              // Custom columns sharing a status split its rows; the server's
+              // per-column count applies unfiltered, the loaded rows otherwise.
+              const total = siblings ? (filterIsActive(filter) ? null : col.count) : feed.count
+              const more = feed.more
+              const loading = feed.loading || feed.pending
               const canAdd = col.kind !== "archived"
               return (
                 <section
@@ -394,9 +392,7 @@ export function BoardPage() {
                     ) : (
                       <TaskStatusChip status={col.kind} />
                     )}
-                    <span className="text-xs tabular-nums text-muted-foreground">
-                      {filterIsActive(filter) ? `${inColumn.length} of ${total ?? `${loaded}+`}` : (total ?? (more ? `${loaded}+` : loaded))}
-                    </span>
+                    <span className="text-xs tabular-nums text-muted-foreground">{feed.pending ? "…" : (total ?? (more ? `${inColumn.length}+` : inColumn.length))}</span>
                     {col.hidden ? <span className="text-xs text-muted-foreground">(hidden)</span> : null}
                     {canAdd ? (
                       <Button
@@ -413,7 +409,7 @@ export function BoardPage() {
                   </div>
                   <div
                     className={cn(
-                      "min-h-0 flex-1 space-y-2 overflow-y-auto rounded-xl bg-muted/50 p-2 transition-colors",
+                      "min-h-0 flex-1 space-y-2 overflow-y-auto rounded-xl bg-muted/50 p-2 transition-colors [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]",
                       dragged && target?.column === col.key && "bg-accent/60",
                     )}
                   >
@@ -438,12 +434,12 @@ export function BoardPage() {
                     ))}
                     {!inColumn.length ? (
                       <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-                        {filterIsActive(filter) ? "Nothing here matches." : more ? "None loaded yet." : "Nothing here yet."}
+                        {loading ? "Loading…" : filterIsActive(filter) ? "Nothing here matches." : "Nothing here yet."}
                       </p>
                     ) : null}
-                    {more ? (
-                      <Button variant="ghost" size="sm" className="w-full" disabled={loading} onClick={() => board.loadMore(group, groupLoaded)}>
-                        {loading ? "Loading…" : total != null ? `Load more (${total - loaded} left)` : "Load more"}
+                    {more && inColumn.length ? (
+                      <Button variant="ghost" size="sm" className="w-full" disabled={loading} onClick={() => feeds.loadMore(col.kind, kindShown)}>
+                        {loading ? "Loading…" : feed.count != null ? `Load more (${feed.count - kindShown} left)` : "Load more"}
                       </Button>
                     ) : null}
                   </div>
@@ -464,8 +460,6 @@ export function BoardPage() {
             filter={filter}
             onFilter={setFilter}
             repos={repos}
-            shown={shown.length}
-            count={count}
             beside={
               cols.columns.some((c) => c.hidden) ? (
                 <Button

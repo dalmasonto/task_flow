@@ -1,5 +1,6 @@
 import { Umbral, UmbralError } from "@/api/client"
 import type {
+  TaskflowTaskStatus,
   TaskflowAgent,
   TaskflowAgentChannel,
   TaskflowAgentChannelMember,
@@ -117,6 +118,9 @@ export type TaskflowWorkspace = {
   /// #56: total rows per board column, from the paginated envelope's `count`.
   /// The board needs it to know whether another page exists — `loaded < count`.
   taskCounts: Record<BoardColumnId, number>
+  /// Total rows per flat status (the v3 board's columns), when the board
+  /// slice loaded per status. Absent on older snapshots.
+  statusCounts?: Partial<Record<TaskflowTaskStatus, number>>
   taskActivity: TaskflowTaskActivity[]
   taskSessions: TaskflowTaskSession[]
   taskAttachments: TaskflowTaskAttachment[]
@@ -796,19 +800,36 @@ const EMPTY_TASK_COUNTS = Object.fromEntries(
 /// task row and needs only a title, which it now fetches by id
 /// (`fetchTaskTitles`) instead of paying for five column queries of the fattest
 /// row in the app twice over.
-export type WorkspaceBoardSlice = Pick<TaskflowWorkspace, "tasks" | "taskCounts">
+export type WorkspaceBoardSlice = Pick<TaskflowWorkspace, "tasks" | "taskCounts" | "statusCounts">
+
+/// The flat statuses, in board order.
+const BOARD_STATUSES: TaskflowTaskStatus[] = BOARD_COLUMN_IDS.flatMap((c) => columnStatuses(c))
 
 export async function fetchWorkspaceBoard(projectId: number): Promise<WorkspaceBoardSlice> {
-  // ONE page per column, not every task: each column knows its own total from
-  // the envelope's `count`, which is what tells the scroll sentinel whether
-  // another page exists.
-  const columnPages = await Promise.all(
-    BOARD_COLUMN_IDS.map(async (column) => ({ column, page: await fetchBoardColumn(projectId, column) }))
-  )
+  // ONE page per STATUS, not per v2 group: a group page mixes paused with
+  // blocked and archived with done, so a column could read "4" over an empty
+  // list until "load more" paged the other status out of the way. v2's group
+  // totals are the sums.
+  const pages = await Promise.all(BOARD_STATUSES.map(async (status) => ({ status, page: await fetchTaskPage(projectId, { status }) })))
+  const statusCounts = Object.fromEntries(pages.map(({ status, page }) => [status, page.count])) as Record<TaskflowTaskStatus, number>
   const taskCounts = Object.fromEntries(
-    columnPages.map(({ column, page }) => [column, page.count])
+    BOARD_COLUMN_IDS.map((c) => [c, columnStatuses(c).reduce((n, st) => n + (statusCounts[st] ?? 0), 0)])
   ) as Record<BoardColumnId, number>
-  return { tasks: columnPages.flatMap(({ page }) => page.rows), taskCounts }
+  return { tasks: pages.flatMap(({ page }) => page.rows), taskCounts, statusCounts }
+}
+
+/// One server page of a project's tasks under any filter the REST layer takes
+/// (`status`, `priority__in`, `assigned_user`, `title__icontains`, …), newest
+/// first. The v3 board pages each column through this.
+export async function fetchTaskPage(
+  projectId: number,
+  params: Record<string, string | number | boolean>,
+  page = 1
+): Promise<ServerPage<TaskflowTask>> {
+  let q = taskflowApi.from(taskflowTables.tasks).filter({ project: projectId }).orderBy("-id")
+  for (const [k, v] of Object.entries(params)) q = q.param(k, String(v))
+  const res = await q.param("page", page).list()
+  return { rows: res.results, count: res.count, pageSize: res.page_size, totalPages: res.total_pages }
 }
 
 /// #56: the presence slice — agent SESSIONS (heartbeat rows).
