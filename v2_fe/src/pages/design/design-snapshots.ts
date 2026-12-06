@@ -38,6 +38,8 @@ import { useEffect, useState } from "react"
 import type { DesignManifest } from "@/lib/design-api"
 import { deviceById } from "@/lib/design-devices"
 
+import { requestThumb, serverUnavailable, subscribeThumbs, thumbUrl } from "./server-thumbnails"
+
 import {
   deleteSnapshotRows,
   readSnapshotMeta,
@@ -412,29 +414,37 @@ export function useBoardSnapshot(input: BoardSnapshotInput): string | null {
   const { project, route, device, theme, stamp, wanted } = input
   const key = snapshotKey(project, route, device, theme)
   const getTokenRef = useLatest(input.getSandboxToken)
-  const [url, setUrl] = useState<string | null>(() => snapshotUrlFor(key, stamp))
+  // A server thumbnail first (rendered once per version on the server, so this
+  // device draws nothing); the in-browser capture only when the server has no
+  // renderer. See `server-thumbnails.ts`.
+  const pick = () => thumbUrl(project, route, device, theme, stamp) ?? snapshotUrlFor(key, stamp)
+  const [url, setUrl] = useState<string | null>(pick)
 
   useEffect(() => {
     let cancelled = false
+    let capturing = false
+    const captureLocally = () => {
+      if (capturing || !wanted || !serverUnavailable(project)) return
+      capturing = true
+      void hydrateSnapshot(key, stamp).then(() => {
+        if (cancelled || snapshotUrlFor(key, stamp)) return sync()
+        requestSnapshot({ project, route, device, theme, stamp, getSandboxToken: () => getTokenRef.current() })
+      })
+    }
     const sync = () => {
-      if (!cancelled) setUrl(snapshotUrlFor(key, stamp))
+      if (cancelled) return
+      const next = thumbUrl(project, route, device, theme, stamp) ?? snapshotUrlFor(key, stamp)
+      setUrl(next)
+      if (!next) captureLocally()
     }
     sync()
-    const unsubscribe = subscribeSnapshots(sync)
-    void hydrateSnapshot(key, stamp).then(() => {
-      if (cancelled) return
-      const hydrated = snapshotUrlFor(key, stamp)
-      if (hydrated) {
-        setUrl(hydrated)
-        return
-      }
-      if (wanted) {
-        requestSnapshot({ project, route, device, theme, stamp, getSandboxToken: () => getTokenRef.current() })
-      }
-    })
+    const unsubscribeLocal = subscribeSnapshots(sync)
+    const unsubscribeServer = subscribeThumbs(sync)
+    if (wanted && !serverUnavailable(project)) requestThumb(project, route, device, theme, stamp)
     return () => {
       cancelled = true
-      unsubscribe()
+      unsubscribeLocal()
+      unsubscribeServer()
     }
   }, [key, stamp, wanted, project, route, device, theme, getTokenRef])
 

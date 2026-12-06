@@ -825,3 +825,18 @@ export async function compareDesignVariants(
   }
   return readJson(res)
 }
+
+/// Server thumbnails (design page performance): for each `{route, device,
+/// theme}`, a picture url when one is stored at the route's current version,
+/// else it is queued (`pending`); `unavailable` when the server has no renderer.
+export type ThumbnailAnswer = { ready: Record<string, string>; pending: string[]; unavailable: boolean }
+
+export async function fetchThumbnails(project: number, items: { route: string; device: string; theme: string }[]): Promise<ThumbnailAnswer> {
+  const res = await designFetch(`/api/design/${project}/thumbnails`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ items }),
+  })
+  if (!res.ok) throw new Error(`thumbnails ${res.status}`)
+  return readJson<ThumbnailAnswer>(res)
+}

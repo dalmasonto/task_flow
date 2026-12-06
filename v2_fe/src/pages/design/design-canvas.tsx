@@ -1587,6 +1587,8 @@ export const LazyFrame = memo(function LazyFrame({
         <img
           src={snapshotUrl}
           alt={`${route} — snapshot`}
+          loading="lazy"
+          decoding="async"
           width={width}
           height={height}
           draggable={false}
