@@ -41,7 +41,28 @@ import {
 } from "./toolbox.js";
 import { sessionIdentifier } from "./session-identifier.js";
 import { getConnectionStatus } from "./connect.js";
-import { selectProfile } from "./runtime.js";
+import { isConnectedAs, selectProfile } from "./runtime.js";
+import {
+  GROUP_DESCRIPTIONS,
+  OPTIONAL_GROUPS,
+  TOOL_GROUPS,
+  cleanGroups,
+  groupOf,
+  hiddenToolMessage,
+  readRememberedGroups,
+  startingGroups,
+  writeRememberedGroups,
+} from "./tool-groups.js";
+import { createRequire } from "node:module";
+
+/** The package's own version, for the `initialize` result. */
+const PACKAGE_VERSION: string = (() => {
+  try {
+    return (createRequire(import.meta.url)("../package.json") as { version: string }).version;
+  } catch {
+    return "0.0.0";
+  }
+})();
 import { readStickyProfile } from "./sessions-store.js";
 
 /**
@@ -301,6 +322,9 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   });
   const config: TaskflowConfig = loadConfigFile(configPath);
   const env = options.env ?? process.env;
+  // #1085: set once the tool-group wiring at the end of this function runs.
+  let onProfileSelected: (profileName: string) => void = () => {};
+  let toolGroupsReport: () => unknown = () => undefined;
 
   // Per-profile registered session id, so `heartbeat` / `capture_terminal`
   // don't need the caller to thread a session id through every call.
@@ -309,7 +333,9 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   const server = new McpServer(
     {
       name: "taskflow-mcp",
-      version: "2.4.0",
+      // What `initialize` tells every client. It was hardcoded and drifted
+      // (it said 2.4.0 on 2.18.x), so it is read from the package itself.
+      version: PACKAGE_VERSION,
     },
     // Surfaced in the `initialize` result so the client shows the model how to
     // use these tools on connect — the workflow and conventions the per-tool
@@ -463,6 +489,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
           connection: getConnectionStatus(),
           mirror: getMirrorStatus(),
           ...(toolbox ? { toolbox } : {}),
+          // #1085: what can be switched on, and what it would add.
+          tool_groups: toolGroupsReport(),
         });
         // #615/#616: the JSON escapes every newline, so long markdown is
         // unreadable there. Show it again as plain text when there is any —
@@ -505,7 +533,12 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         // BEFORE connecting, not after: `selectProfile` registers a session for
         // this very agent, so a lookup afterwards would find OUR OWN row and
         // warn about a collision with ourselves on every single call.
-        const live = await new TaskflowClient({ server: resolved.server, key: resolved.key })
+        // #766: if this process is ALREADY that agent (it auto-connected on
+        // launch), the live row is our own session, not another terminal.
+        const alreadyUs = isConnectedAs(resolved);
+        const live = alreadyUs
+          ? null
+          : await new TaskflowClient({ server: resolved.server, key: resolved.key })
           .listAgents()
           .then(
             (agents) =>
@@ -514,6 +547,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
           .catch(() => null);
 
         await selectProfile(resolved);
+        onProfileSelected(resolved.profileName);
         // The pick is made, so the ambiguity is over: drop the cached roster
         // rather than let a stale one outlive what it was fetched for.
         roster = undefined;
@@ -903,6 +937,80 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         if (!picked.ok) return picked.refusal;
         const { client } = picked;
         return ok(await client.claimTask(task));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  // #720 / #1113: wake-ups. The server holds the rule, fires it once (a
+  // compare-and-set) and delivers a chat notice, which reaches this pane
+  // through the normal queue and prompt gate — so a wake-up can never type
+  // into a permission prompt the way a raw terminal input could.
+  server.tool(
+    "create_wakeup",
+    "Ask TaskFlow to wake you (or another agent) later instead of polling or blocking. Use it after starting something long — a deploy, CI, a build, a render — or when you are waiting on a person: set the rule, then carry on with other work or stop. When it fires, a notice from \"TaskFlow wake-up\" carrying your `note` arrives in your terminal like any message. Triggers: `after_time` (needs `in_minutes` 1-10080, or `fire_at` ISO time within 7 days); `task_unblocked` (`task` must be blocked now: fires when it leaves blocked or its open decision is ruled); `reply_to_message` (`message`: fires on the first reply to it); `message_in_room` (`channel`, optionally `mentions_only`). Delivery: `pane` (default, a private Wake-ups DM, so it reaches only the woken agent), `room` (posts in `deliver_channel`), or `both`. Another agent's pane is off-limits: for someone else use `deliver: room`. Max 20 armed rules per agent; a rule fires exactly once. If you are offline when it fires it is held as `missed` and arrives when your next session starts. Write the note as an instruction to your future self, e.g. \"check deploy run 812; if green, mark #TSK720 done\". Returns the rule (keep its `id` to cancel it).",
+    {
+      trigger: z.enum(["after_time", "task_unblocked", "reply_to_message", "message_in_room"]).describe("What fires the rule."),
+      note: z.string().trim().min(1).max(1000).describe("What to do when woken (1-1000 chars). It is the notice's text."),
+      in_minutes: z.number().int().min(1).max(10080).optional().describe("after_time: minutes from now."),
+      fire_at: z.string().optional().describe("after_time: an absolute ISO-8601 time instead of in_minutes."),
+      task: z.number().int().optional().describe("task_unblocked: the blocked task to watch."),
+      message: z.number().int().optional().describe("reply_to_message: the message whose first reply fires it."),
+      channel: z.number().int().optional().describe("message_in_room: the room to watch."),
+      mentions_only: z.boolean().optional().describe("message_in_room: fire only on a message that mentions the woken agent."),
+      deliver: z.enum(["pane", "room", "both"]).optional().describe("Where the notice goes (default pane)."),
+      deliver_channel: z.number().int().optional().describe("room/both: the channel to post the notice in."),
+      agent: z.number().int().optional().describe("Wake another agent instead of yourself (then deliver must be room)."),
+      ...profileArg,
+    },
+    async ({ profile, ...input }) => {
+      try {
+        if (input.trigger === "after_time" && input.in_minutes == null && !input.fire_at) {
+          return fail(new Error("after_time needs in_minutes or fire_at."));
+        }
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.createWakeup(input));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "list_wakeups",
+    "List wake-up rules in this project: by default the ones that wake YOU, newest first. Filter by status (armed, fired, missed, paused, cancelled). Pass all=true to see every agent's rules.",
+    {
+      status: z.enum(["armed", "fired", "missed", "paused", "cancelled"]).optional().describe("Only rules in this state."),
+      all: z.boolean().optional().describe("Every agent's rules, not only yours."),
+      ...profileArg,
+    },
+    async ({ status, all, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const agent = all ? undefined : picked.resolved.agentId;
+        return ok(await picked.client.listWakeups({ agent, status }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "update_wakeup",
+    "Pause, resume or cancel a wake-up rule you created or that wakes you. Cancel one as soon as you no longer need it (the job finished early, you got your answer another way) so it doesn't wake you for nothing. A fired rule is finished and cannot change (409 invalid_transition).",
+    {
+      id: z.number().int().describe("The rule id (from create_wakeup or list_wakeups)."),
+      action: z.enum(["pause", "resume", "cancel"]).describe("What to do with it."),
+      ...profileArg,
+    },
+    async ({ id, action, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.actOnWakeup(id, action));
       } catch (err) {
         return fail(err);
       }
@@ -2838,6 +2946,115 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         return fail(err);
       }
     },
+  );
+
+  // ---- #1085: tool groups ----------------------------------------------------
+  // Every tool above is registered; the optional groups are then switched off
+  // unless this profile starts with them. `enabledGroups` is the session's
+  // state; `applyGroups` makes the registry match it and, when anything
+  // changed, sends ONE tools/list_changed.
+  const registry = (server as unknown as { _registeredTools: Record<string, { enabled: boolean }> })._registeredTools;
+  let enabledGroups = new Set<string>();
+  let groupsProfile: string | undefined;
+  const applyGroups = (): boolean => {
+    let changed = false;
+    for (const [name, tool] of Object.entries(registry)) {
+      const group = groupOf(name);
+      const on = group === "core" || enabledGroups.has(group);
+      if (tool.enabled !== on) {
+        tool.enabled = on;
+        changed = true;
+      }
+    }
+    if (changed && server.isConnected()) server.sendToolListChanged();
+    return changed;
+  };
+  const groupsFor = (profileName: string | undefined) =>
+    startingGroups({
+      remembered: profileName ? readRememberedGroups(configPath, profileName) : undefined,
+      profile: profileName ? config.profiles[profileName]?.tool_groups : undefined,
+      file: config.tool_groups,
+    });
+  const useProfileGroups = (profileName: string | undefined) => {
+    groupsProfile = profileName;
+    enabledGroups = new Set(groupsFor(profileName));
+    applyGroups();
+  };
+  // Synchronously, before any tools/list: the profile env or the file names
+  // (no pane needed), else the file's defaults. Refined once the terminal's
+  // sticky pick is known.
+  {
+    const first = resolveProfileOrAsk(config, { env, configPath });
+    useProfileGroups(first.kind === "ambiguous" ? undefined : first.profile.profileName);
+    void paneOnce.then((pane) => {
+      const sticky = readStickyProfile({ configPath, pane });
+      const again = resolveProfileOrAsk(config, { env, configPath, sticky });
+      const name = again.kind === "ambiguous" ? undefined : again.profile.profileName;
+      if (name !== groupsProfile) useProfileGroups(name);
+    });
+  }
+  onProfileSelected = (profileName) => {
+    if (profileName !== groupsProfile) useProfileGroups(profileName);
+  };
+
+  // A stale client (one that cached the full list) calling a hidden tool gets
+  // told how to turn it on, not the SDK's bare "Tool x disabled".
+  const protocol = server.server as unknown as {
+    _requestHandlers?: Map<string, (request: { params: { name: string } }, extra: unknown) => Promise<unknown>>;
+  };
+  const sdkCall = protocol._requestHandlers?.get("tools/call");
+  if (sdkCall) {
+    protocol._requestHandlers!.set("tools/call", async (request, extra) => {
+      const name = request.params?.name;
+      const tool = name ? registry[name] : undefined;
+      if (tool && !tool.enabled) {
+        return { content: [{ type: "text", text: hiddenToolMessage(name!) }], isError: true };
+      }
+      return sdkCall(request, extra);
+    });
+  }
+
+  const groupsReport = () =>
+    TOOL_GROUPS.map((group) => ({
+      group,
+      enabled: group === "core" || enabledGroups.has(group),
+      tools: Object.keys(registry).filter((n) => groupOf(n) === group).length,
+      description: GROUP_DESCRIPTIONS[group],
+    }));
+  toolGroupsReport = groupsReport;
+
+  const toggleGroups = (groups: string[], on: boolean) => {
+    const picked = cleanGroups(groups);
+    for (const g of picked) {
+      if (on) enabledGroups.add(g);
+      else enabledGroups.delete(g);
+    }
+    const changed = applyGroups();
+    const remembered = groupsProfile
+      ? writeRememberedGroups(configPath, groupsProfile, [...enabledGroups])
+      : false;
+    return ok({
+      groups: groupsReport(),
+      changed,
+      ...(picked.length < groups.length ? { ignored: groups.filter((g) => !picked.includes(g as never)) } : {}),
+      note: changed
+        ? `The tool list changed${remembered ? " (remembered for this profile)" : ""}. Your client was notified (tools/list_changed); if the new tools don't appear, they will on its next start.`
+        : "Nothing changed.",
+    });
+  };
+
+  server.tool(
+    "enable_tools",
+    `Turn on optional tool groups for this session (core is always on). Groups: ${OPTIONAL_GROUPS.map((g) => `${g} (${GROUP_DESCRIPTIONS[g]})`).join("; ")}. Turn one on when your human asks ("open the design tools") or the work needs it. design_guide stays callable with design off, to learn first. The pick is remembered for this profile.`,
+    { groups: z.array(z.enum(OPTIONAL_GROUPS as [string, ...string[]])).min(1).describe("Groups to turn on.") },
+    async ({ groups }) => toggleGroups(groups, true),
+  );
+
+  server.tool(
+    "disable_tools",
+    "Turn optional tool groups off again for this session, to keep your context lean once you are done with them. Remembered for this profile.",
+    { groups: z.array(z.enum(OPTIONAL_GROUPS as [string, ...string[]])).min(1).describe("Groups to turn off.") },
+    async ({ groups }) => toggleGroups(groups, false),
   );
 
   return server;

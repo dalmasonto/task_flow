@@ -42,6 +42,8 @@ const harness = vi.hoisted(() => ({
     last_seen_at: string | null;
   }>,
   listAgentsFails: false,
+  /** #766: the agent id this process is already connected as, if any. */
+  connectedAgentId: null as number | null,
   registered: [] as Array<{ session_identifier: string }>,
   heartbeats: [] as Array<{ session: number; status?: string }>,
   connection: { state: "starting", attempts: 0 } as {
@@ -62,6 +64,7 @@ vi.mock("./tmux.js", async (importOriginal) => ({
 // `selectProfile` is the connect side of `select_profile`; it is recorded rather
 // than run so the ORDER of the lookup and the connect is observable.
 vi.mock("./runtime.js", () => ({
+  isConnectedAs: (p: { agentId: number }) => harness.connectedAgentId === p.agentId,
   selectProfile: async () => {
     harness.calls.push("selectProfile");
   },
@@ -107,6 +110,19 @@ vi.mock("./client.js", async (importOriginal) => {
       harness.calls.push(`heartbeat:${session}`);
       harness.heartbeats.push({ session, status });
       return { id: session, session_identifier: "x", status: "connected" };
+    }
+    async createWakeup(input: unknown) {
+      harness.calls.push("createWakeup");
+      harness.payloads.push(JSON.stringify(input));
+      return { id: 9, status: "armed", ...(input as object) };
+    }
+    async listWakeups(params: { agent?: number; status?: string }) {
+      harness.calls.push(`listWakeups:${params.agent ?? "all"}:${params.status ?? "any"}`);
+      return { results: [], count: 0 };
+    }
+    async actOnWakeup(rule: number, action: string) {
+      harness.calls.push(`actOnWakeup:${rule}:${action}`);
+      return { id: rule, status: action === "cancel" ? "cancelled" : action === "pause" ? "paused" : "armed" };
     }
     async listTasks() {
       harness.calls.push("listTasks");
@@ -256,6 +272,7 @@ vi.mock("./client.js", async (importOriginal) => {
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 
 import {
   ambiguityRefusal,
@@ -365,7 +382,7 @@ describe("collisionWarning", () => {
 // ---- end to end, over an in-memory MCP transport ----
 
 /** A throwaway repo whose `.taskflow.json` defines two identities. */
-function twoProfileRepo(): string {
+function twoProfileRepo(toolGroups: string[] | null = ["design", "db", "toolbox", "agents-admin", "terminal"]): string {
   const dir = mkdtempSync(join(tmpdir(), "taskflow-server-"));
   const configPath = join(dir, ".taskflow.json");
   writeFileSync(
@@ -374,6 +391,9 @@ function twoProfileRepo(): string {
       server: "http://localhost:8000",
       project: 2,
       default_profile: "main",
+      // #1085: these cases exercise every tool, so every group starts on; the
+      // tool-group cases below build with null (core only).
+      ...(toolGroups ? { tool_groups: toolGroups } : {}),
       profiles: {
         main: { agent_id: 1, key: "tfk_main", display_name: "Claude (main)" },
         reviewer: { agent_id: 2, key: "tfk_rev", display_name: "Reviewer" },
@@ -384,10 +404,10 @@ function twoProfileRepo(): string {
 }
 
 /** A connected MCP client talking to a server built over `twoProfileRepo()`. */
-async function connectedClient(): Promise<Client> {
+async function connectedClient(configPath: string = twoProfileRepo()): Promise<Client> {
   // `env: {}` and an explicit configPath: the real environment must not decide
   // which identity this server resolves to.
-  const server = buildServer({ configPath: twoProfileRepo(), env: {} });
+  const server = buildServer({ configPath, env: {} });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "taskflow-test", version: "0.0.0" });
   await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
@@ -417,6 +437,7 @@ beforeEach(() => {
   harness.layoutOpKeys.length = 0;
   harness.agents = [];
   harness.listAgentsFails = false;
+  harness.connectedAgentId = null;
   harness.registered.length = 0;
   harness.heartbeats.length = 0;
   harness.connection = { state: "starting", attempts: 0 };
@@ -446,6 +467,20 @@ describe("select_profile (end to end)", () => {
     const parsed = body(result);
     expect(parsed.selected).toBe("main");
     expect(parsed.warning).toMatch(/already has a live session/);
+  });
+
+  // #766: on launch the MCP auto-connects as the default profile, so picking
+  // that SAME profile finds this process's own live row. One terminal, no
+  // collision: no warning, and the roster is not even consulted.
+  it("does not warn when this process is already connected as that agent (#766)", async () => {
+    harness.agents = [LIVE_MAIN];
+    harness.connectedAgentId = LIVE_MAIN.id;
+    const client = await connectedClient();
+    const result = await client.callTool({ name: "select_profile", arguments: { profile: "main" } });
+    const parsed = body(result);
+    expect(parsed.selected).toBe("main");
+    expect(parsed.warning).toBeUndefined();
+    expect(harness.calls).toEqual(["selectProfile"]);
   });
 
   it("says nothing when the identity is free", async () => {
@@ -1422,5 +1457,107 @@ describe("named themes (#619)", () => {
     expect(desc("design_get_tokens")).toMatch(/`themes`/);
     expect(desc("design_screenshot")).toMatch(/'all'/);
     expect(desc("design_compare")).toMatch(/any theme the project declares/);
+  });
+});
+
+
+// #720 / #1113: wake-ups ride the server's rules; the MCP passes them through.
+describe("wake-up tools", () => {
+  it("arms a timed wake-up with the server's field names", async () => {
+    const client = await connectedClient();
+    const result = await client.callTool({
+      name: "create_wakeup",
+      arguments: { profile: "main", trigger: "after_time", in_minutes: 5, note: "check deploy run 812" },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(harness.calls).toContain("createWakeup");
+    expect(JSON.parse(harness.payloads.at(-1)!)).toEqual({ trigger: "after_time", in_minutes: 5, note: "check deploy run 812" });
+  });
+
+  it("refuses an after_time rule with no time, before calling the server", async () => {
+    const client = await connectedClient();
+    const result = await client.callTool({ name: "create_wakeup", arguments: { profile: "main", trigger: "after_time", note: "x" } });
+    expect(result.isError).toBe(true);
+    expect(harness.calls).not.toContain("createWakeup");
+  });
+
+  it("lists your own rules by default, everyone's with all=true", async () => {
+    const client = await connectedClient();
+    await client.callTool({ name: "list_wakeups", arguments: { profile: "main", status: "armed" } });
+    await client.callTool({ name: "list_wakeups", arguments: { profile: "main", all: true } });
+    expect(harness.calls).toContain("listWakeups:1:armed");
+    expect(harness.calls).toContain("listWakeups:all:any");
+  });
+
+  it("cancels a rule", async () => {
+    const client = await connectedClient();
+    const result = await client.callTool({ name: "update_wakeup", arguments: { profile: "main", id: 9, action: "cancel" } });
+    expect(body(result).status).toBe("cancelled");
+    expect(harness.calls).toContain("actOnWakeup:9:cancel");
+  });
+});
+
+
+// #1085: a fresh session lists only core; groups switch on by request.
+describe("tool groups (#1085)", () => {
+  const names = async (client: Client) => (await client.listTools()).tools.map((t) => t.name);
+
+  it("lists only core tools by default, plus design_guide to learn from", async () => {
+    const client = await connectedClient(twoProfileRepo(null));
+    const listed = await names(client);
+    expect(listed).toContain("whoami");
+    expect(listed).toContain("create_wakeup");
+    expect(listed).toContain("enable_tools");
+    expect(listed).toContain("design_guide");
+    expect(listed).not.toContain("design_write_page");
+    expect(listed).not.toContain("toolbox_list");
+    expect(listed).not.toContain("create_agent");
+    expect(listed.some((n) => n.startsWith("db_"))).toBe(false);
+  });
+
+  it("enable_tools shows a group and notifies the client; disable_tools hides it again", async () => {
+    const client = await connectedClient(twoProfileRepo(null));
+    let notified = 0;
+    client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
+      notified += 1;
+    });
+    await client.callTool({ name: "enable_tools", arguments: { groups: ["design"] } });
+    expect(await names(client)).toContain("design_write_page");
+    await client.callTool({ name: "disable_tools", arguments: { groups: ["design"] } });
+    expect(await names(client)).not.toContain("design_write_page");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(notified).toBe(2);
+  });
+
+  it("tells a stale client how to turn a hidden tool on", async () => {
+    const client = await connectedClient(twoProfileRepo(null));
+    const result = await client.callTool({ name: "design_write_page", arguments: {} });
+    expect(result.isError).toBe(true);
+    expect((result.content as Array<{ text: string }>)[0]!.text).toContain('enable_tools({"groups":["design"]})');
+  });
+
+  it("remembers the pick for the profile, so the next session starts with it", async () => {
+    const configPath = twoProfileRepo(null);
+    const first = await connectedClient(configPath);
+    // Two profiles: the pick is remembered against the one this terminal chose.
+    await first.callTool({ name: "select_profile", arguments: { profile: "main" } });
+    await first.callTool({ name: "enable_tools", arguments: { groups: ["toolbox"] } });
+    const second = await connectedClient(configPath);
+    await second.callTool({ name: "select_profile", arguments: { profile: "main" } });
+    expect(await names(second)).toContain("toolbox_list");
+    // The other profile in the same repo keeps its own (core-only) start.
+    const third = await connectedClient(configPath);
+    await third.callTool({ name: "select_profile", arguments: { profile: "reviewer" } });
+    expect(await names(third)).not.toContain("toolbox_list");
+  });
+
+  it("whoami reports the groups and what each would add", async () => {
+    const client = await connectedClient(twoProfileRepo(null));
+    const parsed = body(await client.callTool({ name: "whoami", arguments: { profile: "main" } }));
+    const groups = parsed.tool_groups as Array<{ group: string; enabled: boolean; tools: number }>;
+    expect(groups.find((g) => g.group === "core")!.enabled).toBe(true);
+    const design = groups.find((g) => g.group === "design")!;
+    expect(design.enabled).toBe(false);
+    expect(design.tools).toBeGreaterThan(10);
   });
 });
