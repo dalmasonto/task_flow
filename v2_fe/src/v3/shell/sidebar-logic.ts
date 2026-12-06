@@ -27,6 +27,10 @@ export type SidebarChat = {
   dm: boolean
   /// My favorite: listed under Favorites instead.
   favorite: boolean
+  /// Rooms (#1478): the channel row, for its logo or default icon.
+  room?: { kind: string; is_design: boolean; avatar?: string | null } | null
+  /// Rooms: this is the project's database room.
+  isDb?: boolean
 }
 
 export type LiveAgent = {
@@ -52,11 +56,11 @@ function byMarks<T extends { channel: number | null | undefined }>(rows: T[], su
   return [...kept.filter((r) => markOf(summary, r.channel) === "favorite"), ...kept.filter((r) => markOf(summary, r.channel) !== "favorite")]
 }
 
-export function sidebarRooms(live: TaskflowWorkspace | null, user: AuthUser | null, summary: RoomSummary[] | null): SidebarChat[] {
+export function sidebarRooms(live: TaskflowWorkspace | null, user: AuthUser | null, summary: RoomSummary[] | null, dbRoomId: number | null = null): SidebarChat[] {
   if (!live?.agentChannelsLoaded) return []
   // Archived rooms leave the sidebar (they stay under Archived in Chat).
   const archived = new Set(live.agentChannels.filter((c) => c.archived).map((c) => c.id))
-  const rows = mapLiveChannelChats(live, user).filter((c) => c.liveChannelId == null || !archived.has(c.liveChannelId))
+  const rows = mapLiveChannelChats(live, user, { includeDesignRoom: true }).filter((c) => c.liveChannelId == null || !archived.has(c.liveChannelId))
   return byMarks(rows.map((c) => ({ c, channel: c.liveChannelId })), summary).map(({ c }) => ({
     id: c.id,
     title: c.title,
@@ -67,6 +71,8 @@ export function sidebarRooms(live: TaskflowWorkspace | null, user: AuthUser | nu
     online: false,
     dm: false,
     favorite: markOf(summary, c.liveChannelId) === "favorite",
+    room: live.agentChannels.find((ch) => ch.id === c.liveChannelId) ?? null,
+    isDb: c.liveChannelId != null && c.liveChannelId === dbRoomId,
   }))
 }
 

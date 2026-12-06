@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { RoomConversation } from "./RoomConversation"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
-import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, ChevronRightIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PaletteIcon, MessageSquarePlusIcon, SearchIcon, StarIcon, StarOffIcon, UsersIcon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, ChevronRightIcon, EllipsisIcon, MessagesSquareIcon, MessageSquarePlusIcon, SearchIcon, StarIcon, StarOffIcon } from "lucide-react"
 
 import { toast } from "sonner"
 
@@ -51,6 +51,8 @@ import { CHAT_SIDE_PANEL, usePanelOpen, usePanelWidth } from "@/components/panel
 import { ResizeHandle } from "@/components/panels/resize-handle"
 import { RoomHeader } from "./RoomHeader"
 import { RoomPanel } from "./RoomPanel"
+import { RoomIcon, type RoomLook } from "./room-icon"
+import { useDbRoomId } from "./use-db-room"
 import { linkedTaskIds, roomMembers, roomPowers } from "./room-logic"
 import { statusOf } from "../lib/task-status"
 
@@ -99,16 +101,16 @@ function ThreadRow({ t, room, now, onOpen }: { t: FollowedThread; room: string |
 /// chat.html's conversation avatars: an agent DM shows the agent's model,
 /// a person their initials, and a room its kind's icon with up to three of
 /// its members (agents first) along the bottom edge.
-function RowIcon({ row, agentRuntime }: { row: ChatRow; agentRuntime?: string | null }) {
+function RowIcon({ row, agentRuntime, look }: { row: ChatRow; agentRuntime?: string | null; look: RoomLookup }) {
   if (row.kind === "agent") return <ActorAvatar model={guessModel(agentRuntime) ?? guessModel(row.title)} name={row.title} status={row.online ? "running" : "offline"} size="md" />
   if (row.kind === "person") return <ActorAvatar name={row.title} size="md" />
-  const Icon = row.kind === "group" ? UsersIcon : /design/i.test(row.title) ? PaletteIcon : HashIcon
-  return (
-    <span className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden>
-      <Icon className="size-4" />
-    </span>
-  )
+  const { room, isDb } = look(row.channelId)
+  return <RoomIcon room={room ?? { kind: row.kind === "group" ? "group" : "project", is_design: false }} isDb={isDb} />
 }
+
+/// A room's look by channel id: its row (logo, design marker) and whether it is
+/// the database room.
+type RoomLookup = (channel: number | null) => { room: RoomLook | null; isDb: boolean }
 
 /// Who is in a room: shadcn's AvatarGroup, up to three faces (agents first)
 /// and a "+N" for the rest.
@@ -126,7 +128,7 @@ function RoomMembers({ row, runtimeOf }: { row: ChatRow; runtimeOf: (title: stri
   )
 }
 
-function ChatList({ rows, archived, favorites, onMark, activeId, onOpen, runtimeOf, onNew, candidates, onCreate, following, roomTitle, onOpenThread, typingIn }: {
+function ChatList({ rows, archived, favorites, onMark, activeId, onOpen, runtimeOf, roomLook, onNew, candidates, onCreate, following, roomTitle, onOpenThread, typingIn }: {
   rows: ChatRow[]
   /// My favorites' chat ids: listed first, under Favorites.
   favorites: Set<string>
@@ -146,6 +148,7 @@ function ChatList({ rows, archived, favorites, onMark, activeId, onOpen, runtime
   activeId: string | null
   onOpen: (id: string) => void
   runtimeOf: (title: string) => string | null
+  roomLook: RoomLookup
   /// ?new=dm / ?new=room (the sidebar's Create menu): open the new
   /// conversation panel on that tab.
   onNew: "direct" | "group" | null
@@ -201,7 +204,7 @@ function ChatList({ rows, archived, favorites, onMark, activeId, onOpen, runtime
           activeId === r.id ? "bg-accent text-accent-foreground shadow-[inset_2px_0_0_var(--ring)]" : "hover:bg-muted/60",
         )}
       >
-        <RowIcon row={r} agentRuntime={runtimeOf(r.title)} />
+        <RowIcon row={r} agentRuntime={runtimeOf(r.title)} look={roomLook} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
             <span className={cn("min-w-0 flex-1 truncate text-sm", r.unread ? "font-semibold" : "font-medium")}>{r.title}</span>
@@ -370,6 +373,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
     onRefreshWorkspace: reloadLive,
     selectedChatId: slug ? slugToChatId(slug) : null,
     includeArchived: true,
+    includeDesignRoom: true,
     onComposeTask: (body) => {
       if (seedTaskFrom(body)) detail.open({ kind: "new-task", status: "not_started" })
     },
@@ -391,6 +395,11 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
     if (chat) navigate(`/v3/chat/${chatIdToSlug(chat.id)}?thread=${root}`)
   }
   const runtimeOf = (title: string) => live?.agents.find((a) => a.display_name === title)?.runtime ?? null
+  const dbRoomId = useDbRoomId(liveId(project.id))
+  const roomLook: RoomLookup = (channel) => ({
+    room: channel == null ? null : ((live?.agentChannels.find((c) => c.id === channel) as RoomLook | undefined) ?? null),
+    isDb: channel != null && channel === dbRoomId,
+  })
   const open = (chatId: string) => {
     navigate(`/v3/chat/${chatIdToSlug(chatId)}`)
     // Clicking a row (even the open one) means "I want to type here" (#TSK1092).
@@ -657,13 +666,15 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
         channel={channel}
         members={members}
         powers={powers}
+        isDb={channel.id === dbRoomId}
         meUser={currentUser?.id ?? null}
         linkedTasks={linkedTasks}
         terminals={terminals}
         messages={messages}
         addCandidates={outletContext.addMemberCandidates}
         agentCandidates={
-          members && !channel.is_public && channel.kind !== "project"
+          // #1478: agents are seated in every room but the public one.
+          members && !channel.is_public
             ? (live?.agents ?? []).filter((x) => x.status !== "revoked" && !members.agents.some((m) => m.id === x.id)).map((x) => ({ id: x.id, name: x.display_name }))
             : []
         }
@@ -718,6 +729,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
               activeId={selectedId}
               onOpen={open}
               runtimeOf={runtimeOf}
+              roomLook={roomLook}
               onNew={params.get("new") === "dm" ? "direct" : params.get("new") === "room" ? "group" : null}
               candidates={candidates}
               onCreate={createConversation}

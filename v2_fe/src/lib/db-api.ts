@@ -123,6 +123,14 @@ export async function restoreDbVersion(projectId: number, version: number, baseV
   return readJson<DbSchema>(res)
 }
 
+/// #1478: the database room's channel id, or null when the project has none.
+/// Only looks (never creates one), so a chat list can call it.
+export async function peekDbRoom(projectId: number): Promise<number | null> {
+  const res = await dbFetch(`/api/db/${projectId}/room?peek=true`)
+  if (!res.ok) return null
+  return (await readJson<{ channel_id: number }>(res)).channel_id
+}
+
 export async function fetchDbRoom(projectId: number): Promise<{ channel_id: number; title: string }> {
   const res = await dbFetch(`/api/db/${projectId}/room`)
   if (!res.ok) throw new Error(`Could not open the database room (${res.status}).`)

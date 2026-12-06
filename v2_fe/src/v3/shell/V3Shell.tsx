@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { BotIcon, ChevronDownIcon, GlobeIcon, MoonIcon, SunIcon, PanelLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon } from "lucide-react"
+import { RoomIcon, type RoomLook } from "../chat/room-icon"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -188,7 +189,7 @@ function ChatSection({ title, rows, pathname, action }: { title: string; rows: S
         {shown.map((r) => (
           <SidebarMenuItem key={r.id}>
             <SidebarMenuButton isActive={pathname === r.href} render={<Link to={r.href} />} className={cn(ITEM, r.unread ? "font-medium" : "text-sidebar-foreground/75")}>
-              {r.dm ? <ActorAvatar model={r.agentModel} name={r.title} status={r.agentId != null ? (r.online ? "running" : "offline") : undefined} size="xs" /> : <HashIcon className="text-muted-foreground" />}
+              {r.dm ? <ActorAvatar model={r.agentModel} name={r.title} status={r.agentId != null ? (r.online ? "running" : "offline") : undefined} size="xs" /> : <RoomIcon room={r.room as RoomLook | null} isDb={r.isDb} className="size-4 rounded-sm bg-transparent" />}
               <span>{r.title}</span>
             </SidebarMenuButton>
             <ChatBadge row={r} />

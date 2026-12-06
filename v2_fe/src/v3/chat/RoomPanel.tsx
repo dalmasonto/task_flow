@@ -6,7 +6,7 @@
 /// server decides who may do what; `roomPowers` only hides controls that
 /// would be refused.
 import { useState } from "react"
-import { ArchiveIcon, ArchiveRestoreIcon, PencilIcon, PlusIcon, StarIcon, UserMinusIcon, XIcon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, ImageUpIcon, PencilIcon, PlusIcon, StarIcon, UserMinusIcon, XIcon } from "lucide-react"
 
 import type { ChannelMark } from "@/lib/chat-summary-api"
 import { cn } from "@/lib/utils"
@@ -24,7 +24,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 import type { AgentMessage, AgentTerminalSessionView } from "@/lib/workspace-view"
-import { addChannelAgent, removeChannelMember, setChannelArchived, updateChannel } from "@/lib/taskflow-api"
+import { addChannelAgent, removeChannelAvatar, removeChannelMember, setChannelArchived, updateChannel, uploadChannelAvatar } from "@/lib/taskflow-api"
 import { upsertById } from "@/lib/live-mappers"
 
 import { ActorAvatar } from "../components/actor-avatar"
@@ -36,6 +36,7 @@ import { timeAgo } from "../lib/time"
 import { useWorkspace } from "../workspace"
 import { ActorDetails, type Actor } from "./ActorDetails"
 import { roomFormError, type RoomMembers, type RoomPowers } from "./room-logic"
+import { RoomIcon, type RoomLook } from "./room-icon"
 
 function Section({ title, count, children, action }: { title: string; count?: number; children: React.ReactNode; action?: React.ReactNode }) {
   return (
@@ -51,7 +52,54 @@ function Section({ title, count, children, action }: { title: string; count?: nu
   )
 }
 
-function About({ channel, powers, onSaved, startEditing = false }: { channel: TaskflowAgentChannel; powers: RoomPowers; onSaved: (c: TaskflowAgentChannel) => void; startEditing?: boolean }) {
+/// #1478: the room's logo. Its managers upload one (the server re-encodes it)
+/// or remove it; without one the room shows its default icon.
+function RoomLogo({ channel, isDb, canEdit, onSaved }: { channel: TaskflowAgentChannel; isDb: boolean; canEdit: boolean; onSaved: (c: TaskflowAgentChannel) => void }) {
+  const [busy, setBusy] = useState(false)
+  const avatar = (channel as RoomLook).avatar ?? null
+  async function run(work: () => Promise<TaskflowAgentChannel>, done: string) {
+    setBusy(true)
+    try {
+      onSaved(await work())
+      toast.success(done)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't change the logo.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="mb-3 flex items-center gap-3">
+      <RoomIcon room={channel as RoomLook} isDb={isDb} className="size-14 rounded-xl" />
+      {canEdit ? (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" disabled={busy} render={<label />}>
+            {busy ? <Spinner /> : <ImageUpIcon />}
+            {avatar ? "Change logo" : "Upload logo"}
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              className="sr-only"
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ""
+                if (file) void run(() => uploadChannelAvatar(channel.id, file), "Logo updated")
+              }}
+            />
+          </Button>
+          {avatar ? (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(() => removeChannelAvatar(channel.id), "Logo removed")}>
+              Remove
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function About({ channel, powers, onSaved, startEditing = false, isDb = false }: { channel: TaskflowAgentChannel; powers: RoomPowers; onSaved: (c: TaskflowAgentChannel) => void; startEditing?: boolean; isDb?: boolean }) {
   const [editing, setEditing] = useState(startEditing && powers.edit)
   const [title, setTitle] = useState(channel.title)
   const [topic, setTopic] = useState(channel.topic ?? "")
@@ -125,6 +173,7 @@ function About({ channel, powers, onSaved, startEditing = false }: { channel: Ta
         ) : null
       }
     >
+      <RoomLogo channel={channel} isDb={isDb} canEdit={powers.edit} onSaved={onSaved} />
       <p className="text-sm font-medium">{channel.title}</p>
       <p className="mt-1 text-sm whitespace-pre-line text-muted-foreground">{channel.topic?.trim() || (powers.edit ? "No topic yet. Add one so people and agents know what this room is for." : "No topic.")}</p>
       {channel.archived ? <p className="mt-2 text-xs font-medium text-muted-foreground">Archived: read-only.</p> : null}
@@ -173,7 +222,10 @@ export function RoomPanel({
   editRequest = 0,
   myMark = null,
   onMark,
+  isDb = false,
 }: {
+  /// This is the project's database room (its default icon).
+  isDb?: boolean
   /// My own mark on this room (favorite / archived) and how to change it.
   myMark?: ChannelMark | null
   onMark?: (mark: ChannelMark | null) => void
@@ -257,7 +309,7 @@ export function RoomPanel({
         ) : null}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <About key={`${channel.id}:${channel.title}:${channel.topic ?? ""}:${editRequest}`} channel={channel} powers={powers} onSaved={saved} startEditing={editRequest > 0} />
+        <About key={`${channel.id}:${channel.title}:${channel.topic ?? ""}:${editRequest}`} channel={channel} powers={powers} onSaved={saved} startEditing={editRequest > 0} isDb={isDb} />
 
         {/* Mine alone: favorites list first; archiving for me only tidies my
             list (the room-wide archive below makes it read-only for all). */}

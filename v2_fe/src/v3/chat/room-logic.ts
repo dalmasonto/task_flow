@@ -20,12 +20,13 @@ export function roomMembers(
   const mine = rows.filter((r) => r.channel === channel.id)
   const roleOf = new Map(projectMembers.filter((m) => m.status === "active" && m.user != null).map((m) => [m.user as number, m.role]))
   const everyone = channel.is_public || channel.kind === "project"
-  const agentIds = new Set(everyone ? agents.filter((a) => a.status !== "revoked").map((a) => a.id) : mine.filter((r) => r.agent != null).map((r) => r.agent as number))
+  // #1478: every agent is in the public room only; elsewhere, its roster.
+  const agentIds = new Set(channel.is_public ? agents.filter((a) => a.status !== "revoked").map((a) => a.id) : mine.filter((r) => r.agent != null).map((r) => r.agent as number))
   const roomAgents = agents
     .filter((a) => agentIds.has(a.id))
     .map((a) => {
       const task = tasks.find((t) => t.status === "in_progress" && t.assigned_agent_id === a.id)
-      const row = everyone ? undefined : mine.find((r) => r.agent === a.id)
+      const row = channel.is_public ? undefined : mine.find((r) => r.agent === a.id)
       return { id: a.id, name: a.display_name, runtime: a.runtime ?? null, online: isOnline(a.id), working: task ? { id: task.id, title: task.title } : null, lastSeen: a.last_seen_at ?? null, memberId: row?.id ?? null }
     })
     .sort((x, y) => Number(y.online) - Number(x.online) || Number(!!y.working) - Number(!!x.working) || x.name.localeCompare(y.name))
@@ -38,9 +39,10 @@ export function roomMembers(
 
 export type RoomPowers = { edit: boolean; editTitle: boolean; addMembers: boolean; removeMembers: boolean; archive: boolean }
 
-/// What the viewer may change here. DMs have no settings. The project room's
-/// title is fixed and everyone is already in it. In a private group, only
-/// people already in it, or owners and admins, add members (#5925).
+/// What the viewer may change here. DMs have no settings. #1478: managers
+/// rename any room; everyone is already in the public room; other rooms seat
+/// agents explicitly. In a private group, only people already in it, or owners
+/// and admins, add members (#5925). The public and design rooms never archive.
 export function roomPowers(
   channel: Pick<TaskflowAgentChannel, "kind" | "is_public" | "created_by_user" | "archived"> & { is_design?: boolean },
   me: { user: number | null; role: string | null; inRoom: boolean; superuser?: boolean },
@@ -50,14 +52,14 @@ export function roomPowers(
   const admin = me.superuser || me.role === "owner" || me.role === "admin"
   const creator = channel.created_by_user != null && channel.created_by_user === me.user
   const manage = admin || creator
-  const projectRoom = channel.is_public || channel.kind === "project"
+  const isPrivate = channel.kind === "group"
   return {
     edit: manage && !channel.archived,
-    editTitle: manage && !projectRoom && !channel.archived,
-    addMembers: !projectRoom && !channel.archived && (admin || me.inRoom),
-    removeMembers: manage && !projectRoom,
+    editTitle: manage && !channel.archived,
+    addMembers: !channel.is_public && !channel.archived && (!isPrivate || admin || me.inRoom),
+    removeMembers: manage && !channel.is_public,
     // The project room and the design room can't be archived (409 fixed_room).
-    archive: manage && !projectRoom && !channel.is_design,
+    archive: manage && !channel.is_public && !channel.is_design,
   }
 }
 

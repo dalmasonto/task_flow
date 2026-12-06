@@ -37,10 +37,11 @@ describe("sidebarRooms", () => {
     expect(sidebarRooms(workspace({ agentChannelsLoaded: false, agentChannels: [room(1, "Project room")] }), me, null)).toEqual([])
   })
 
-  it("takes unread and mentions from the server summary, and leaves out the design room", () => {
+  it("takes unread and mentions from the server summary, and lists the design room too (#1478)", () => {
     const live = workspace({ agentChannels: [room(1, "Project room"), room(17, "Design room", { is_design: true })] })
     const rows = sidebarRooms(live, me, [{ channel: 1, is_design: false, archived: false, unread: 3, mentions: 5, last: null }])
-    expect(rows).toHaveLength(1)
+    expect(rows).toHaveLength(2)
+    expect(rows.find((r) => r.title === "Design room")?.room?.is_design).toBe(true)
     expect(rows[0]).toMatchObject({ title: "Project room", unread: 3, mentions: 3, href: expect.stringMatching(/^\/v3\/chat\//) })
   })
 

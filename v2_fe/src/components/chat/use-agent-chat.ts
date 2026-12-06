@@ -34,6 +34,7 @@ export function useAgentChat({
   onComposeTask,
   isDesign = false,
   includeArchived = false,
+  includeDesignRoom = false,
 }: {
   onComposeTask: (body: string) => void
   project: Project
@@ -63,6 +64,8 @@ export function useAgentChat({
   /// v3's chat lists archived rooms in their own section (read-only, with
   /// Unarchive); every other surface keeps hiding them.
   includeArchived?: boolean
+  /// #1478: v3's chat lists every room, the design room included.
+  includeDesignRoom?: boolean
 }) {
   const [messageError, setMessageError] = useState<string | null>(null)
   // `livenessNow` is passed in, not read inside: these mappers decide who is
@@ -74,8 +77,8 @@ export function useAgentChat({
     [currentUser, liveWorkspace, livenessNow]
   )
   const channelChats = useMemo<LiveChannelChat[]>(
-    () => (liveWorkspace ? mapLiveChannelChats(liveWorkspace, currentUser, { includeDesignRoom: isDesign, includeArchived }) : []),
-    [currentUser, liveWorkspace, isDesign, includeArchived]
+    () => (liveWorkspace ? mapLiveChannelChats(liveWorkspace, currentUser, { includeDesignRoom: isDesign || includeDesignRoom, includeArchived }) : []),
+    [currentUser, liveWorkspace, isDesign, includeArchived, includeDesignRoom]
   )
   const allChats = useMemo(() => [...channelChats, ...directChats], [channelChats, directChats])
 

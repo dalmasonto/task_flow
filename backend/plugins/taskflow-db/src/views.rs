@@ -194,10 +194,30 @@ pub async fn restore(
     }
 }
 
+#[derive(Debug, Deserialize)]
+pub struct RoomQuery {
+    #[serde(default)]
+    pub peek: bool,
+}
+
 /// `GET /api/db/{project}/room` — the database chat room (created on first use).
-pub async fn get_room(RequireAuth(user_id): RequireAuth<i64>, Path(project_id): Path<i64>) -> Response {
+/// `?peek=true` (#1478) only looks: 404 when the project has none yet, so the
+/// chat list can tell the DB room apart without creating one in every project.
+pub async fn get_room(
+    RequireAuth(user_id): RequireAuth<i64>,
+    Path(project_id): Path<i64>,
+    umbral::web::Query(q): umbral::web::Query<RoomQuery>,
+) -> Response {
     if let Err(r) = gate(user_id, project_id).await {
         return r;
+    }
+    if q.peek {
+        use crate::models::{DbRoom, db_room};
+        return match DbRoom::objects().filter(db_room::PROJECT.eq(project_id)).first().await {
+            Ok(Some(row)) => Json(json!({ "channel_id": row.channel.id() })).into_response(),
+            Ok(None) => StatusCode::NOT_FOUND.into_response(),
+            Err(e) => save_error(SaveError::Db(e.to_string())),
+        };
     }
     match crate::room::ensure_db_room(project_id).await {
         Ok(ch) => Json(json!({ "channel_id": ch.id, "title": ch.title })).into_response(),

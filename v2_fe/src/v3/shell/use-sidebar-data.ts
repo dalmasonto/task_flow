@@ -18,6 +18,7 @@ import { listDecisions } from "../decisions/decisions-api"
 import { fetchInbox, type InboxItem } from "../inbox/inbox-api"
 import { useWorkspace } from "../workspace"
 import { chatBadge, liveAgents, sidebarDms, sidebarRooms } from "./sidebar-logic"
+import { useDbRoomId } from "../chat/use-db-room"
 
 const DEBOUNCE_MS = 600
 /// Other projects' messages don't move this tab's signals, so the title's
@@ -147,7 +148,8 @@ export function useSidebarData() {
 
   const current = remote?.project === project ? remote : null
   const summary = current?.summary ?? null
-  const allRooms = useMemo(() => sidebarRooms(live, currentUser, summary), [live, currentUser, summary])
+  const dbRoomId = useDbRoomId(project)
+  const allRooms = useMemo(() => sidebarRooms(live, currentUser, summary, dbRoomId), [live, currentUser, summary, dbRoomId])
   const allDms = useMemo(() => sidebarDms(live, currentUser, summary, now), [live, currentUser, summary, now])
   // My favorites get their own section; they leave Rooms and DMs.
   const favorites = useMemo(() => [...allRooms, ...allDms].filter((r) => r.favorite), [allRooms, allDms])

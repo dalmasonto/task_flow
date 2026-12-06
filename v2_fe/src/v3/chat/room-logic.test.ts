@@ -36,7 +36,13 @@ describe("roomPowers", () => {
     expect(roomPowers(group, { user: 12, role: "developer", inRoom: false }).addMembers).toBe(false)
     expect(roomPowers(group, { user: 10, role: "admin", inRoom: false }).addMembers).toBe(true)
     const room = roomPowers({ kind: "project", is_public: true, created_by_user: null, archived: false }, { user: 10, role: "owner", inRoom: true })
-    expect(room).toEqual({ edit: true, editTitle: false, addMembers: false, removeMembers: false, archive: false })
+    // #1478: renamed by its managers, but everyone is in it and it never archives.
+    expect(room).toEqual({ edit: true, editTitle: true, addMembers: false, removeMembers: false, archive: false })
+    // An ordinary project room (e.g. one agents opened): anyone seats agents in it.
+    const agentsRoom = { kind: "project" as const, is_public: false, created_by_user: null, archived: false }
+    expect(roomPowers(agentsRoom, { user: 12, role: "developer", inRoom: false }).addMembers).toBe(true)
+    expect(roomPowers(agentsRoom, { user: 10, role: "owner", inRoom: false })).toEqual({ edit: true, editTitle: true, addMembers: true, removeMembers: true, archive: true })
+    expect(roomPowers({ ...agentsRoom, is_design: true }, { user: 10, role: "owner", inRoom: false }).archive).toBe(false)
     expect(roomPowers({ ...group, archived: true }, { user: 11, role: "developer", inRoom: true }).edit).toBe(false)
   })
 })

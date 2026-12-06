@@ -2028,6 +2028,32 @@ export async function updateChannel(channelId: number, patch: { title?: string; 
   return readJson(response)
 }
 
+/// #1478: the room's logo (one image, at most 1 MB; the server re-encodes it).
+export async function uploadChannelAvatar(channelId: number, file: File): Promise<TaskflowAgentChannel> {
+  const body = new FormData()
+  body.append("file", file)
+  const token = getStoredToken()
+  const response = await fetch(`${API_BASE_URL}/api/taskflow/channels/${channelId}/avatar`, {
+    method: "POST",
+    credentials: "include",
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    body,
+  })
+  if (response.status === 413) throw new Error("That image is over 1 MB. Pick a smaller one.")
+  if (!response.ok) throw await channelAdminError(response, "Couldn't upload the logo")
+  return readJson(response)
+}
+
+export async function removeChannelAvatar(channelId: number): Promise<TaskflowAgentChannel> {
+  const response = await fetch(`${API_BASE_URL}/api/taskflow/channels/${channelId}/avatar`, {
+    method: "DELETE",
+    credentials: "include",
+    headers: bearerHeaders(),
+  })
+  if (!response.ok) throw await channelAdminError(response, "Couldn't remove the logo")
+  return readJson(response)
+}
+
 export async function removeChannelMember(channelId: number, memberId: number): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/api/taskflow/channels/${channelId}/members/${memberId}`, {
     method: "DELETE",
