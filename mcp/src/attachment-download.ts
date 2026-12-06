@@ -236,3 +236,47 @@ export async function downloadAttachment(opts: {
     content_type: res.headers.get("content-type") || "application/octet-stream",
   };
 }
+
+/** One url of a batch that could not be downloaded. */
+export interface DownloadFailure {
+  url: string;
+  error: string;
+}
+
+/** `name.ext` → `name (2).ext`; a dotfile or extensionless name gets the suffix at the end. */
+function numbered(filename: string, n: number): string {
+  const dot = filename.lastIndexOf(".");
+  return dot > 0 ? `${filename.slice(0, dot)} (${n})${filename.slice(dot)}` : `${filename} (${n})`;
+}
+
+/**
+ * Download several attachments in one call. Each url goes through
+ * {@link downloadAttachment} (same path checks, same auth), so a batch can't do
+ * anything a single download can't. One bad url doesn't lose the others: it is
+ * reported in `failed` instead of throwing. Two urls that resolve to the same
+ * filename in one batch don't overwrite each other: the later ones are
+ * numbered `name (2).ext`, `name (3).ext`.
+ */
+export async function downloadAttachments(opts: {
+  urls: string[];
+  server: string;
+  root: string;
+  key?: string;
+  fetchImpl?: BinaryFetch;
+}): Promise<{ files: DownloadResult[]; failed: DownloadFailure[] }> {
+  const files: DownloadResult[] = [];
+  const failed: DownloadFailure[] = [];
+  const taken = new Map<string, number>();
+  for (const url of opts.urls) {
+    try {
+      const base = downloadFilenameFrom(mediaPathFrom(url, opts.server));
+      const seen = taken.get(base) ?? 0;
+      taken.set(base, seen + 1);
+      const name = seen === 0 ? undefined : numbered(base, seen + 1);
+      files.push(await downloadAttachment({ ...opts, url, name }));
+    } catch (error) {
+      failed.push({ url, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return { files, failed };
+}

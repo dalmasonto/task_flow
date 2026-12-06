@@ -29,7 +29,7 @@ import { renderInstructions, renderScopeNotice } from "./agent-instructions.js";
 import { agentsManageFailure, capabilityFailure } from "./agents-manage.js";
 import { resolveAttachments } from "./attachments.js";
 import { getMirrorStatus } from "./mirror.js";
-import { downloadAttachment } from "./attachment-download.js";
+import { downloadAttachment, downloadAttachments } from "./attachment-download.js";
 import { detectTmuxPane } from "./tmux.js";
 import { AGENT_INSTRUCTIONS } from "./instructions.js";
 import {
@@ -1144,32 +1144,38 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "download_attachment",
-    "Download a message attachment to disk and return its path. Get the `url` from an attachment on a message returned by check_messages. Returns a PATH, not the file's contents — open it with your own file-reading tool. Attachments are files in general: text and PDFs can be read directly, archives should be listed rather than read, and large files should be inspected in parts. Check `size_bytes` before reading anything wholesale.",
+    "Download a message attachment to disk and return its path, or several at once with `urls`. Get the `url` from an attachment on a message returned by check_messages. Returns a PATH, not the file's contents — open it with your own file-reading tool. Attachments are files in general: text and PDFs can be read directly, archives should be listed rather than read, and large files should be inspected in parts. Check `size_bytes` before reading anything wholesale. With `urls` the result is `{ files, failed }`: one bad url is listed in `failed` and the rest still download; two files with the same name in one batch become `name (2).ext`.",
     {
       url: z
         .string()
         .min(1)
-        .describe("The attachment's `url` from check_messages, e.g. /media/<key>."),
+        .optional()
+        .describe("The attachment's `url` from check_messages, e.g. /media/<key>. Returns one result."),
+      urls: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(50)
+        .optional()
+        .describe("Several attachment urls at once. Returns `{ files, failed }`. Use instead of `url`, not with it."),
       name: z
         .string()
         .optional()
-        .describe("Optional friendlier filename. Directory parts are stripped."),
+        .describe("Optional friendlier filename, with `url` only. Directory parts are stripped."),
       ...profileArg,
     },
-    async ({ url, name, profile }) => {
+    async ({ url, urls, name, profile }) => {
       try {
+        if ((url ? 1 : 0) + (urls ? 1 : 0) !== 1) {
+          return fail(new Error("Pass exactly one of `url` or `urls`."));
+        }
+        if (urls && name) {
+          return fail(new Error("`name` works with a single `url` only."));
+        }
         const picked = await clientFor(profile);
         if (!picked.ok) return picked.refusal;
         const { resolved } = picked;
-        return ok(
-          await downloadAttachment({
-            url,
-            name,
-            server: resolved.server,
-            key: resolved.key,
-            root: dirname(configPath),
-          }),
-        );
+        const common = { server: resolved.server, key: resolved.key, root: dirname(configPath) };
+        return ok(urls ? await downloadAttachments({ ...common, urls }) : await downloadAttachment({ ...common, url: url!, name }));
       } catch (err) {
         return fail(err);
       }

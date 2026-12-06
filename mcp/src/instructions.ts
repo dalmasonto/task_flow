@@ -159,9 +159,9 @@ that for the rest of the session.
   that names none publishes and mirrors against the default. Tags inside code
   spans are not linked. The older \`TASK#12\`, \`#gh12\` and \`#msg12\` still render,
   but write the new forms.
-- **download_attachment** fetches a file a teammate attached. It returns a PATH,
-  not the contents — open it with your own file tools, and check \`size_bytes\`
-  before reading anything wholesale.
+- **download_attachment** fetches a file a teammate attached (or several:
+  pass \`urls\`). It returns a PATH, not the contents — open it with your own
+  file tools, and check \`size_bytes\` before reading anything wholesale.
 
 ## Tasks — the work
 - Track real work as tasks. **list_tasks** (filter by \`status\`, or

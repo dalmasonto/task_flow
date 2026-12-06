@@ -7,6 +7,7 @@ import {
   mediaPathFrom,
   downloadFilenameFrom,
   downloadAttachment,
+  downloadAttachments,
   type BinaryFetch,
 } from "./attachment-download.js";
 
@@ -291,5 +292,46 @@ describe("downloadAttachment", () => {
       fetchImpl: stubFetch(Buffer.from("z"), ""),
     });
     expect(out.content_type).toBe("application/octet-stream");
+  });
+});
+
+describe("downloadAttachments", () => {
+  /** Serves `bytes-<path>` for every media path, and a 404 for anything with "missing". */
+  const perPathFetch = (async (url: string) => {
+    const missing = url.includes("missing");
+    const body = Buffer.from(`bytes-${new URL(url).pathname}`);
+    return {
+      ok: !missing,
+      status: missing ? 404 : 200,
+      statusText: missing ? "Not Found" : "OK",
+      headers: { get: () => "text/plain" },
+      arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength),
+    };
+  }) as unknown as BinaryFetch;
+
+  it("downloads every url, and a bad one is reported instead of losing the rest", async () => {
+    const out = await downloadAttachments({
+      urls: ["/media/a-one.txt", "/media/missing.txt", "/media/b-two.txt"],
+      server: "http://localhost:8000",
+      root,
+      fetchImpl: perPathFetch,
+    });
+    expect(out.files.map((f) => f.name)).toEqual(["a-one.txt", "b-two.txt"]);
+    expect(out.failed).toHaveLength(1);
+    expect(out.failed[0].url).toBe("/media/missing.txt");
+    expect(out.failed[0].error).toContain("404");
+    expect(String(await readFile(out.files[1].path))).toBe("bytes-/media/b-two.txt");
+  });
+
+  it("numbers files that share a name in one batch instead of overwriting", async () => {
+    const out = await downloadAttachments({
+      urls: ["/media/report.pdf", "http://localhost:8000/media/report.pdf", "/media/report.pdf"],
+      server: "http://localhost:8000",
+      root,
+      fetchImpl: perPathFetch,
+    });
+    expect(out.failed).toEqual([]);
+    expect(out.files.map((f) => f.name)).toEqual(["report.pdf", "report (2).pdf", "report (3).pdf"]);
+    expect(new Set(out.files.map((f) => f.path)).size).toBe(3);
   });
 });
