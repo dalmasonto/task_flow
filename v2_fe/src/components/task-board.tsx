@@ -22,7 +22,7 @@ import type { BoardColumnId } from "@/lib/board-columns"
 import { columns, nextStatus, previousStatus, type ColumnId, type DropTarget, type Task } from "@/lib/workspace-view"
 import { cn } from "@/lib/utils"
 
-export function TaskBoard({
+function TaskBoardView({
   tasks,
   total,
   selectedTaskId = null,
@@ -278,3 +278,8 @@ export function TaskBoard({
     </section>
   )
 }
+
+/// #1093: memoised, so a chat or realtime update that leaves the board's props
+/// alone (App keeps `tasks`, its handlers and `headerActions` referentially
+/// stable) doesn't re-render every column.
+export const TaskBoard = React.memo(TaskBoardView)

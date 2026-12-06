@@ -74,6 +74,7 @@ import { ReviewsPage, type ReviewChoice } from "@/pages/reviews"
 import { TaskSessionDock } from "@/components/session-dock"
 import { WorkspaceDialog } from "@/components/workspace-dialog"
 import { type ActivityEvent, type AuthGateStatus, type ColumnId, type DialogMode, type DropTarget, type Priority, type Project, type Task } from "@/lib/workspace-view"
+import { useStableCallback } from "@/hooks/use-stable-callback"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 import { V3App } from "@/v3/V3App"
 import { V3Public } from "@/v3/V3Public"
@@ -1362,6 +1363,52 @@ function App() {
     },
     [activeLiveProjectId, applyWorkspaceUpdate, activeLiveWorkspace?.members, activeLiveWorkspace?.agents]
   )
+  // #1093: the board is memoised, so everything it gets must keep its identity
+  // across a chat or realtime update: stable handlers (always the newest code)
+  // and header buttons rebuilt only when what they call changes.
+  const onBoardOpenTask = useStableCallback((taskId: string) => openTaskDetails(taskId))
+  const onBoardPlaceTask = useStableCallback((taskId: string, target: DropTarget) => placeTask(taskId, target))
+  const onBoardLoadMore = useStableCallback((columnId: BoardColumnId, loaded: number) => void loadMoreBoardColumn(columnId, loaded))
+  const boardHeaderActions = useMemo(
+    () => (
+      <>
+        <Button variant="outline" size="sm" onClick={() => navigate("/dashboard/activity")}>
+          <ActivityIcon />
+          Activity
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => setDialogMode("invite")}>
+          <UserRoundPlusIcon />
+          Invite
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => setDialogMode("edit-project")}>
+          <FileTextIcon />
+          Edit
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => setDialogMode("api-contract")}>
+          <GitBranchIcon />
+          API
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => { setComposeSeed(null); setDialogMode("new-task") }}>
+          <PlusIcon />
+          Task
+        </Button>
+        <Button size="sm" onClick={() => navigate("/dashboard/agents")}>
+          <PlayIcon />
+          Chat
+        </Button>
+      </>
+    ),
+    [navigate]
+  )
+  const boardDialogHeaderActions = useMemo(
+    () => (
+      <Button variant="outline" size="sm" onClick={() => { setComposeSeed(null); setDialogMode("new-task") }}>
+        <PlusIcon />
+        New task
+      </Button>
+    ),
+    []
+  )
   /// Load one page, REPLACING the held rows. Changing the tool resets to page 1
   /// because page 3 of an unfiltered feed is not page 3 of a filtered one.
   const loadActivityPage = useCallback(
@@ -2561,37 +2608,10 @@ function App() {
             loadingColumns={loadingColumns}
             columnTotals={activeLiveWorkspace?.taskCounts}
             syncError={liveSyncError}
-            onOpenTask={openTaskDetails}
-            onPlaceTask={placeTask}
-            onLoadMore={(columnId, loaded) => void loadMoreBoardColumn(columnId, loaded)}
-            headerActions={
-              <>
-                <Button variant="outline" size="sm" onClick={() => navigate("/dashboard/activity")}>
-                  <ActivityIcon />
-                  Activity
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => setDialogMode("invite")}>
-                  <UserRoundPlusIcon />
-                  Invite
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => setDialogMode("edit-project")}>
-                  <FileTextIcon />
-                  Edit
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => setDialogMode("api-contract")}>
-                  <GitBranchIcon />
-                  API
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => { setComposeSeed(null); setDialogMode("new-task") }}>
-                  <PlusIcon />
-                  Task
-                </Button>
-                <Button size="sm" onClick={() => navigate("/dashboard/agents")}>
-                  <PlayIcon />
-                  Chat
-                </Button>
-              </>
-            }
+            onOpenTask={onBoardOpenTask}
+            onPlaceTask={onBoardPlaceTask}
+            onLoadMore={onBoardLoadMore}
+            headerActions={boardHeaderActions}
           />
         )} />
             <Route
@@ -2781,18 +2801,13 @@ function App() {
             loadingColumns={loadingColumns}
             columnTotals={activeLiveWorkspace?.taskCounts}
             syncError={liveSyncError}
-            onOpenTask={openTaskDetails}
-            onPlaceTask={placeTask}
-            onLoadMore={(columnId, loaded) => void loadMoreBoardColumn(columnId, loaded)}
+            onOpenTask={onBoardOpenTask}
+            onPlaceTask={onBoardPlaceTask}
+            onLoadMore={onBoardLoadMore}
             // The task sheet opened from this board is the top layer; Escape
             // closes it first (see the sheet's own Escape handling).
             blockEscape={openTaskResolved != null}
-            headerActions={
-              <Button variant="outline" size="sm" onClick={() => { setComposeSeed(null); setDialogMode("new-task") }}>
-                <PlusIcon />
-                New task
-              </Button>
-            }
+            headerActions={boardDialogHeaderActions}
           />
         </main>
       </SidebarInset>
@@ -2879,7 +2894,7 @@ function App() {
         // #663: the launcher below occupies the same corner while it shows.
         stackedAbove={showChatLauncher}
         besideDock={Boolean(activeProject) && dockOpen}
-        onOpenTask={openTaskDetails}
+        onOpenTask={onBoardOpenTask}
         onStartSession={handleStartTaskSession}
         onPauseSession={handlePauseTaskSession}
         onStopSession={handleStopTaskSession}
