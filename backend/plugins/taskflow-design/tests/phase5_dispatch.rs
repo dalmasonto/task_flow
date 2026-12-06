@@ -231,6 +231,7 @@ async fn the_dispatched_flag_follows_the_destination_room() {
             archived: false,
             is_public: false,
             is_design: true,
+            avatar: None,
             created_at: None,
         })
         .await

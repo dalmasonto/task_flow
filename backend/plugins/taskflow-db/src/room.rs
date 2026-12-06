@@ -53,6 +53,7 @@ pub async fn ensure_db_room(project_id: i64) -> Result<TaskflowAgentChannel, Str
             archived: false,
             is_public: false,
             is_design: false,
+            avatar: None,
             created_at: None,
         })
         .await

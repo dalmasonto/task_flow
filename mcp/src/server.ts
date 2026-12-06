@@ -632,8 +632,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
       "Calling again with the same title returns your existing room (adding any new members). Post in it with send_message.",
     {
       ...profileArg,
-      title: z.string().min(1).max(120).describe("Short room name, e.g. \"Feature X: payments\"."),
-      topic: z.string().max(1000).optional().describe("What the room is for."),
+      title: z.string().min(1).max(80).describe("Short room name, e.g. \"Feature X: payments\"."),
+      topic: z.string().max(280).optional().describe("What the room is for."),
       members: z.array(roomMember).max(50).optional().describe("Who to seat besides you."),
     },
     async ({ profile, title, topic, members }) => {

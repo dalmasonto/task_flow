@@ -118,6 +118,7 @@ async fn make_dm(project: i64, members: &[i64]) -> i64 {
             // An ordinary room: neither of the two project-wide markers.
             is_public: false,
             is_design: false,
+            avatar: None,
             created_at: None,
         })
         .await

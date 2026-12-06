@@ -231,6 +231,7 @@ async fn a_second_marked_room_is_a_constraint_violation() {
                     archived: false,
                     is_public,
                     is_design,
+                    avatar: None,
                     created_at: None,
                 })
                 .await

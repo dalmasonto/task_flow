@@ -1168,6 +1168,7 @@ pub async fn create_channel(
                     // room.
                     is_public: false,
                     is_design: false,
+                    avatar: None,
                     created_at: None,
                 })
                 .await?;
@@ -4054,6 +4055,7 @@ pub async fn ensure_project_rooms(
                         archived: false,
                         is_public: true,
                         is_design: false,
+                        avatar: None,
                         created_at: None,
                     })
                     .await;
@@ -4086,6 +4088,7 @@ pub async fn ensure_project_rooms(
                     archived: false,
                     is_public: false,
                     is_design: true,
+                    avatar: None,
                     created_at: None,
                 })
                 .await;
@@ -4817,7 +4820,7 @@ async fn agent_on_channel_roster(channel_id: i64, agent_id: i64) -> Result<bool,
 ///   messages and nothing else, and replying there makes it a member;
 /// - `None`: everything else (other projects, rooms it has no part in).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AgentAccess {
+pub enum AgentAccess {
     Full,
     AddressedOnly,
     None,
@@ -4827,13 +4830,13 @@ pub(crate) enum AgentAccess {
 /// the `targets` JSON. Both serialisations in use are matched: typed structs
 /// write `{"kind":"agent","id":N}`, `json!` sorts keys into `{"id":N,"kind":"agent"}`.
 /// The closing `}` / the trailing `,` keep id 1 from matching id 12.
-pub(crate) fn addressed_to(agent_id: i64) -> umbral::orm::Predicate<TaskflowAgentMessage> {
+pub fn addressed_to(agent_id: i64) -> umbral::orm::Predicate<TaskflowAgentMessage> {
     taskflow_agent_message::TARGET_AGENT.eq(agent_id)
         | taskflow_agent_message::TARGETS.contains(format!("\"kind\":\"agent\",\"id\":{agent_id}}}"))
         | taskflow_agent_message::TARGETS.contains(format!("{{\"id\":{agent_id},\"kind\":\"agent\""))
 }
 
-pub(crate) async fn agent_access(
+pub async fn agent_access(
     channel: &TaskflowAgentChannel,
     agent_id: i64,
     project_id: i64,

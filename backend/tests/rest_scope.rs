@@ -328,6 +328,7 @@ async fn make_channel(project: i64, title: &str, kind: TaskflowChannelKind) -> i
             // An ordinary room: neither of the two project-wide markers.
             is_public: false,
             is_design: false,
+            avatar: None,
             created_at: None,
         })
         .await

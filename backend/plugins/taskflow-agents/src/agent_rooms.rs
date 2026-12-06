@@ -43,8 +43,8 @@ use crate::views::{AgentAccess, agent_access};
 
 type ApiError = (StatusCode, Json<Value>);
 
-const TITLE_MAX: usize = 120;
-const TOPIC_MAX: usize = 1000;
+const TITLE_MAX: usize = crate::channel_admin::MAX_TITLE;
+const TOPIC_MAX: usize = crate::channel_admin::MAX_TOPIC;
 const MEMBERS_MAX: usize = 50;
 
 fn err(status: StatusCode, code: &str, detail: &str) -> ApiError {
@@ -175,11 +175,11 @@ pub async fn create_room(RequireAgent(me): RequireAgent, Json(input): Json<Creat
     may_write(&me)?;
     let title = input.title.trim().to_string();
     if title.is_empty() || title.chars().count() > TITLE_MAX {
-        return Err(err(StatusCode::BAD_REQUEST, "bad_title", "A room needs a title of 1 to 120 characters."));
+        return Err(err(StatusCode::BAD_REQUEST, "bad_title", "A room needs a title of 1 to 80 characters."));
     }
     let topic = input.topic.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
     if topic.as_ref().is_some_and(|t| t.chars().count() > TOPIC_MAX) {
-        return Err(err(StatusCode::BAD_REQUEST, "bad_topic", "A topic is at most 1000 characters."));
+        return Err(err(StatusCode::BAD_REQUEST, "bad_topic", "A topic is at most 280 characters."));
     }
     if input.members.len() > MEMBERS_MAX {
         return Err(err(StatusCode::BAD_REQUEST, "too_many_members", "At most 50 members at once."));
@@ -197,19 +197,25 @@ pub async fn create_room(RequireAgent(me): RequireAgent, Json(input): Json<Creat
         seats.push(resolve(me.project_id, m).await?);
     }
 
-    // Idempotent per (creator, title): a retry returns the same room.
-    let wanted = title.to_lowercase();
-    let mine = TaskflowAgentChannel::objects()
-        .filter(
-            taskflow_agent_channel::PROJECT.eq(me.project_id)
-                & taskflow_agent_channel::CREATED_BY_AGENT.eq(me.agent_id)
-                & taskflow_agent_channel::ARCHIVED.eq(false),
-        )
+    // Idempotent per (creator, title): a retry returns the same room. Titles
+    // are unique per project (the people's rule, #5952's normaliser), so a name
+    // another room already has is a 409, not a second room with that name.
+    let wanted = crate::profile::norm(&title);
+    let rooms = TaskflowAgentChannel::objects()
+        .filter(taskflow_agent_channel::PROJECT.eq(me.project_id))
         .fetch()
         .await
         .map_err(internal)?;
-    let (room, status) = match mine.into_iter().find(|c| c.title.to_lowercase() == wanted) {
-        Some(room) => (room, StatusCode::OK),
+    let same_name = rooms
+        .into_iter()
+        .find(|c| c.kind != TaskflowChannelKind::Direct && crate::profile::norm(&c.title) == wanted);
+    let (room, status) = match same_name {
+        Some(room) if room.created_by_agent.as_ref().map(|a| a.id()) == Some(me.agent_id) && !room.archived => {
+            (room, StatusCode::OK)
+        }
+        Some(_) => {
+            return Err(err(StatusCode::CONFLICT, "title_taken", "Another room in this project already has that name."));
+        }
         None => {
             let room = TaskflowAgentChannel::objects()
                 .create(TaskflowAgentChannel {
@@ -224,6 +230,7 @@ pub async fn create_room(RequireAgent(me): RequireAgent, Json(input): Json<Creat
                     archived: false,
                     is_public: false,
                     is_design: false,
+                    avatar: None,
                     created_at: None,
                 })
                 .await

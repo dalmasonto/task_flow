@@ -247,6 +247,7 @@ async fn seed_channel_of_kind(project: i64, kind: TaskflowChannelKind) -> i64 {
             // An ordinary room: neither of the two project-wide markers.
             is_public: false,
             is_design: false,
+            avatar: None,
             created_at: None,
         })
         .await
@@ -464,11 +465,13 @@ async fn agents_are_scoped_to_their_channel_and_project() {
     let dm_key = seed_message_attachment(project, dm).await;
     let task_key = seed_task_attachment(project).await;
 
-    // Same-project agent: Project-room file allowed WITHOUT a roster row
-    // (mirrors message visibility); task attachment allowed; DM denied until
-    // rostered.
+    // Same-project agent (#1478, mirrors message visibility): an ordinary
+    // (non-public) room's file is denied until it is seated there; task
+    // attachment allowed; DM denied until rostered.
     let (agent, agent_headers) = agent_with_headers(project).await;
-    assert!(media_access_allowed(&agent_headers, &room_key).await, "project agent: room file");
+    assert!(!media_access_allowed(&agent_headers, &room_key).await, "not seated: no room file");
+    join_channel_agent(project, room, agent).await;
+    assert!(media_access_allowed(&agent_headers, &room_key).await, "seated agent: room file");
     assert!(media_access_allowed(&agent_headers, &task_key).await, "project agent: task file");
     assert!(
         !media_access_allowed(&agent_headers, &dm_key).await,

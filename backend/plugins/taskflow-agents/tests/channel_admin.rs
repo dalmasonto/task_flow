@@ -1,7 +1,7 @@
 //! #5918/#5924: room administration. What must hold:
 //! 1. PATCH title/topic: the creator or an owner/admin; another member 403;
-//!    off a private room's roster 404; a DM 400; the shared rooms keep their
-//!    title (409 fixed_room) but take a topic; titles unique ignoring case
+//!    off a private room's roster 404; a DM 400; #1478 every room, the shared
+//!    ones included, may be renamed by its managers; titles unique ignoring case
 //!    (409 title_taken); limits 80/280; unknown fields 422.
 //! 2. Remove: the creator or an owner/admin, or yourself; never the shared
 //!    room; the last person can't leave a Group (409 last_human).
@@ -101,12 +101,13 @@ async fn editing_a_room() {
     assert_eq!(app.patch_as(w.creator, &url, json!({ "topic": "x".repeat(281) })).await.status(), 400);
     assert_eq!(app.patch_as(w.creator, &url, json!({ "archived": true })).await.status(), 422);
 
-    // The shared room: a topic, not a title.
+    // The shared room: #1478, its managers rename it too (the marker, not the
+    // name, is what finds it).
     let room = public_room_of(w.project).await;
     let shared = format!("/api/taskflow/channels/{room}");
     let r = app.patch_as(w.admin, &shared, json!({ "title": "Renamed" })).await;
-    assert_eq!(r.status(), 409);
-    assert_eq!(r.json().await["error"], "fixed_room");
+    assert_eq!(r.status(), 200, "{}", r.text());
+    assert_eq!(app.patch_as(w.member, &shared, json!({ "title": "Mine" })).await.status(), 403);
     assert_eq!(app.patch_as(w.admin, &shared, json!({ "topic": "Everyone" })).await.status(), 200);
     assert_eq!(app.patch_as(w.member, &shared, json!({ "topic": "x" })).await.status(), 403);
     // A DM has no settings.
@@ -211,4 +212,41 @@ async fn adding_an_agent() {
     assert_eq!(app.post_as(w.creator, &url, json!({ "agent": gone })).await.status(), 400);
     // Off the roster of a private room: no adding agents either.
     assert_eq!(app.post_as(w.outsider, &url, json!({ "agent": agent })).await.status(), 403);
+}
+
+/// A 1x1 PNG.
+const PNG: &[u8] = &[137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 100, 248, 207, 80, 15, 0, 3, 134, 1, 128, 90, 52, 125, 107, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rooms_logo() {
+    let app = TestApp::new().await;
+    let w = world(&app).await;
+    let g = group(&app, w.project, w.creator, "Logo crew", &[w.member]).await;
+    let url = format!("/api/taskflow/channels/{g}/avatar");
+    let (ct, body) = support::encode_multipart(&[support::MultipartPart {
+        field_name: "file".into(),
+        filename: Some("logo.png".into()),
+        content_type: Some("image/png".into()),
+        bytes: PNG.to_vec(),
+    }]);
+
+    // A plain member may not; the creator may.
+    assert_eq!(app.post_multipart_as(w.member, &url, &ct, body.clone()).await.status(), 403);
+    let r = app.post_multipart_as(w.creator, &url, &ct, body).await;
+    assert_eq!(r.status(), 200, "{}", r.text());
+    let key = r.json().await["avatar"].as_str().expect("an avatar key").to_string();
+    assert!(key.ends_with(".webp"), "re-encoded, under a server key: {key}");
+
+    // Not an image: refused, the logo unchanged.
+    let (ct, bad) = support::encode_multipart(&[support::MultipartPart {
+        field_name: "file".into(),
+        filename: Some("x.png".into()),
+        content_type: Some("image/png".into()),
+        bytes: b"<svg/>".to_vec(),
+    }]);
+    assert_eq!(app.post_multipart_as(w.creator, &url, &ct, bad).await.status(), 400);
+
+    let r = app.delete_as(w.creator, &url).await;
+    assert_eq!(r.status(), 200);
+    assert!(r.json().await["avatar"].is_null());
 }

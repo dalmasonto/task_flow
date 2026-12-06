@@ -34,7 +34,7 @@ use taskflow_agents::agent_auth::{AgentIdentity, agent_key_from_headers, resolve
 use taskflow_agents::models::{
     TaskflowAgentChannel, TaskflowAgentChannelMember, TaskflowChannelKind,
     taskflow_agent_channel, taskflow_agent_channel_member, TaskflowMessageAttachment,
-    taskflow_message_attachment,
+    taskflow_message_attachment, TaskflowAgentMessage, taskflow_agent_message,
 };
 use taskflow_projects::models::{TaskflowProjectMember, TaskflowUserSettings, taskflow_project_member, taskflow_user_settings};
 use taskflow_tasks::models::{TaskflowTaskAttachment, taskflow_task_attachment};
@@ -86,6 +86,31 @@ async fn channel_allows(caller: &Caller, channel_id: i64) -> bool {
         return is_channel_member(caller, channel_id).await;
     }
     has_project_access(caller, channel.project.id()).await
+}
+
+/// #1478: an agent reads a room's files by the same rule it reads the room's
+/// messages: all of them as a member (or in the public room), only those on
+/// messages addressed to it or sent by it when it was merely addressed there,
+/// none otherwise.
+async fn agent_reads_message_file(agent: &AgentIdentity, channel_id: i64, message_id: i64) -> bool {
+    use taskflow_agents::views::{AgentAccess, addressed_to, agent_access};
+    let Ok(Some(channel)) = TaskflowAgentChannel::objects().filter(taskflow_agent_channel::ID.eq(channel_id)).first().await else {
+        return false;
+    };
+    match agent_access(&channel, agent.agent_id, agent.project_id).await {
+        Ok(AgentAccess::Full) => true,
+        Ok(AgentAccess::AddressedOnly) => matches!(
+            TaskflowAgentMessage::objects()
+                .filter(
+                    taskflow_agent_message::ID.eq(message_id)
+                        & (addressed_to(agent.agent_id) | taskflow_agent_message::SENDER_AGENT.eq(agent.agent_id)),
+                )
+                .first()
+                .await,
+            Ok(Some(_))
+        ),
+        _ => false,
+    }
 }
 
 /// Is `caller` on `channel_id`'s roster? One indexed row probe; user and
@@ -142,6 +167,9 @@ pub async fn media_access_allowed(headers: &HeaderMap, key: &str) -> bool {
         let Some(channel) = attachment.channel.as_ref() else {
             return false;
         };
+        if let Caller::Agent(agent) = &caller {
+            return agent_reads_message_file(agent, channel.id(), attachment.message.id()).await;
+        }
         return channel_allows(&caller, channel.id()).await;
     }
 
@@ -165,6 +193,21 @@ pub async fn media_access_allowed(headers: &HeaderMap, key: &str) -> bool {
         .await
     {
         return true;
+    }
+
+    // #1478: a room's logo. Readable by whoever may see the room.
+    if let Ok(Some(room)) = TaskflowAgentChannel::objects()
+        .filter(taskflow_agent_channel::AVATAR.eq(key))
+        .first()
+        .await
+    {
+        return match &caller {
+            Caller::Agent(agent) => matches!(
+                taskflow_agents::views::agent_access(&room, agent.agent_id, agent.project_id).await,
+                Ok(a) if a != taskflow_agents::views::AgentAccess::None
+            ),
+            Caller::User { .. } => channel_allows(&caller, room.id).await,
+        };
     }
 
     // Unmapped key: nothing links it to a project or channel, so nobody but a

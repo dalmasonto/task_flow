@@ -423,6 +423,7 @@ async fn pane_channel_for(agent: &TaskflowAgent) -> Result<i64, ApiError> {
             archived: false,
             is_public: false,
             is_design: false,
+            avatar: None,
             created_at: None,
         })
         .await

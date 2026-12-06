@@ -83,6 +83,7 @@ pub async fn dev_workspace() -> Result<(), Box<dyn std::error::Error + Send + Sy
                     // other project's rooms come from.
                     is_public: true,
                     is_design: false,
+                    avatar: None,
                     created_at: None,
                 })
                 .await?;

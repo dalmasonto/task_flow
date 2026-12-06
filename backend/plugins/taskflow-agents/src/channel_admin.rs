@@ -14,9 +14,11 @@
 //! 404, one who can but may not change it 403.
 //!
 //! **Rooms that can't be changed:** a DM has no settings (400 `direct_room`).
-//! The project's shared rooms (the public room, the design room, any `project`
-//! kind) keep their title and roster and can't be archived (409 `fixed_room`);
-//! their topic can change. Changes to an archived room 409 `archived`, except
+//! The two marked rooms (the public room and the design room) can't be
+//! archived (409 `fixed_room`), and the public room's roster is fixed: everyone
+//! is in it. #1478: every room may be renamed (names are cosmetic; the marked
+//! rooms are found by their markers), and other rooms' rosters, agents included,
+//! are managed here, since an agent sees only the rooms it is seated in. Changes to an archived room 409 `archived`, except
 //! unarchiving (and leaving).
 //!
 //! Title: 1-80 characters, whitespace collapsed, unique among the project's
@@ -59,9 +61,9 @@ fn not_found() -> ApiError {
     err(StatusCode::NOT_FOUND, "not_found", "No such room.")
 }
 
-/// A room shared by the whole project: its title and roster are fixed.
+/// One of the project's two marked rooms: never archived.
 pub fn is_fixed(c: &TaskflowAgentChannel) -> bool {
-    c.is_public || c.is_design || c.kind == TaskflowChannelKind::Project
+    c.is_public || c.is_design
 }
 
 /// What the caller is to the room.
@@ -169,9 +171,6 @@ pub async fn patch(RequireAuth(user): RequireAuth<i64>, Path(channel): Path<i64>
     if let Some(t) = input.title {
         let t = collapse(&t);
         if t != c.channel.title {
-            if is_fixed(&c.channel) {
-                return Err(err(StatusCode::CONFLICT, "fixed_room", "The project's shared rooms keep their name."));
-            }
             if t.is_empty() || t.chars().count() > MAX_TITLE || t.chars().any(char::is_control) {
                 return Err(err(StatusCode::BAD_REQUEST, "invalid", "A room name is 1-80 characters."));
             }
@@ -242,8 +241,8 @@ pub async fn remove_member(RequireAuth(user): RequireAuth<i64>, Path((channel, m
     if c.channel.kind == TaskflowChannelKind::Direct {
         return Err(err(StatusCode::BAD_REQUEST, "direct_room", "A direct message has no room settings."));
     }
-    if is_fixed(&c.channel) {
-        return Err(err(StatusCode::CONFLICT, "fixed_room", "Everyone in the project is in its shared rooms."));
+    if c.channel.is_public {
+        return Err(err(StatusCode::CONFLICT, "fixed_room", "Everyone in the project is in its public room."));
     }
     let row = TaskflowAgentChannelMember::objects()
         .filter(taskflow_agent_channel_member::ID.eq(member) & taskflow_agent_channel_member::CHANNEL.eq(channel))
@@ -296,4 +295,95 @@ pub async fn remove_member(RequireAuth(user): RequireAuth<i64>, Path((channel, m
         });
     }
     Ok(Json(json!({ "removed": member })).into_response())
+}
+
+// ---- #1478: the room's logo -------------------------------------------------
+//
+// `POST /api/taskflow/channels/{c}/avatar` (multipart, one part `file`, ≤ 1 MiB)
+// and `DELETE` the same path; both answer 200 with the room. Same managers as
+// the name and topic (a DM has none: 400). The upload goes through the profile
+// photo's pipeline (`taskflow_projects::avatar::normalize`): sniffed, size-capped,
+// re-encoded as WebP under a server-minted key; the old file is deleted.
+// Media access: whoever may see the room may load its logo.
+
+async fn delete_blob(key: &str) {
+    if let Some(storage) = umbral::storage::storage_opt() {
+        if let Err(e) = storage.delete(key).await {
+            tracing::warn!(error = %e, "old room logo not deleted; it is orphaned");
+        }
+    }
+}
+
+async fn set_avatar(channel: i64, key: Option<&str>) -> Result<TaskflowAgentChannel, ApiError> {
+    let mut v = serde_json::Map::new();
+    v.insert("avatar".into(), key.map_or(Value::Null, |k| json!(k)));
+    TaskflowAgentChannel::objects().filter(taskflow_agent_channel::ID.eq(channel)).update_values(v).await.map_err(internal)?;
+    let fresh = reload(channel).await?;
+    crate::emit::emit_post_save(&fresh).await;
+    Ok(fresh)
+}
+
+/// `POST /api/taskflow/channels/{channel}/avatar`
+pub async fn upload_avatar(
+    RequireAuth(user): RequireAuth<i64>,
+    Path(channel): Path<i64>,
+    headers: umbral::web::HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Response, ApiError> {
+    use taskflow_projects::avatar::{MAX_BYTES, STORED_NAME, normalize};
+    use umbral::web::multipart::{MultipartError, is_multipart, parse_multipart_capped};
+    let c = caller(user, channel).await?;
+    require_manager(&c)?;
+    if c.channel.archived {
+        return Err(err(StatusCode::CONFLICT, "archived", "This room is archived. Unarchive it first."));
+    }
+    let content_type = headers.get(umbral::web::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+    if !is_multipart(&content_type) {
+        return Err(err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "not_multipart", "Send the image as multipart/form-data, in a part named `file`."));
+    }
+    let too_large = || err(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "The image is over 1 MB.");
+    let form = parse_multipart_capped(&content_type, body, MAX_BYTES + 16 * 1024).await.map_err(|e| match e {
+        MultipartError::TooLarge { .. } => too_large(),
+        _ => err(StatusCode::BAD_REQUEST, "invalid", "The upload could not be read."),
+    })?;
+    let Some(part) = form.files.into_iter().find(|p| p.field_name == "file") else {
+        return Err(err(StatusCode::BAD_REQUEST, "no_file", "Attach the image in a part named `file`."));
+    };
+    if part.bytes.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "no_file", "The file is empty."));
+    }
+    if part.bytes.len() > MAX_BYTES {
+        return Err(too_large());
+    }
+    let webp = tokio::task::spawn_blocking(move || normalize(&part.bytes)).await.map_err(internal)?.map_err(|_| {
+        err(StatusCode::BAD_REQUEST, "invalid_image", "Upload a PNG, JPEG, WebP or GIF image, at most 4096 px on a side.")
+    })?;
+    let Some(storage) = umbral::storage::storage_opt() else {
+        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "File storage isn't set up on this server."));
+    };
+    let old = c.channel.avatar.clone().filter(|k| !k.is_empty());
+    let stored = storage.store(STORED_NAME, "image/webp", &webp).await.map_err(internal)?;
+    let fresh = match set_avatar(channel, Some(&stored.key)).await {
+        Ok(f) => f,
+        Err(e) => {
+            delete_blob(&stored.key).await;
+            return Err(e);
+        }
+    };
+    if let Some(old) = old.filter(|o| *o != stored.key) {
+        delete_blob(&old).await;
+    }
+    Ok(Json(fresh).into_response())
+}
+
+/// `DELETE /api/taskflow/channels/{channel}/avatar`
+pub async fn remove_avatar(RequireAuth(user): RequireAuth<i64>, Path(channel): Path<i64>) -> Result<Response, ApiError> {
+    let c = caller(user, channel).await?;
+    require_manager(&c)?;
+    let Some(old) = c.channel.avatar.clone().filter(|k| !k.is_empty()) else {
+        return Ok(Json(c.channel).into_response());
+    };
+    let fresh = set_avatar(channel, None).await?;
+    delete_blob(&old).await;
+    Ok(Json(fresh).into_response())
 }

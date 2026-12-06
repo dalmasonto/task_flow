@@ -74,6 +74,12 @@ pub fn router() -> Router {
             delete(crate::channel_admin::remove_member),
         )
         .route("/api/taskflow/channels/{channel}/archive", post(crate::channel_admin::archive))
+        .route(
+            "/api/taskflow/channels/{channel}/avatar",
+            post(crate::channel_admin::upload_avatar)
+                .delete(crate::channel_admin::remove_avatar)
+                .layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
         // #5949: pins and reactions, people and agents (pins.rs).
         .route("/api/taskflow/channels/{channel}/pins", get(crate::pins::user_list_pins).post(crate::pins::user_pin))
         .route("/api/taskflow/channels/{channel}/pins/{message}", delete(crate::pins::user_unpin))

@@ -709,6 +709,7 @@ pub async fn seed_room(
             archived: false,
             is_public,
             is_design,
+            avatar: None,
             created_at: None,
         })
         .await

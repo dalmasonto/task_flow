@@ -284,6 +284,12 @@ pub struct TaskflowAgentChannel {
     /// is what keeps the markers honest.
     #[umbral(default = "false", noedit)]
     pub is_design: bool,
+    /// #1478: the room's logo, a storage key (`<uuid>-avatar.webp`). Written only
+    /// by `POST /api/taskflow/channels/{c}/avatar`, which re-encodes the upload
+    /// (the profile-photo pipeline); `media_access` lets the room's readers fetch it.
+    /// `noedit`: never set through auto-REST.
+    #[umbral(string, max_length = 255, noedit)]
+    pub avatar: Option<String>,
     #[umbral(noedit, auto_now_add)]
     pub created_at: Option<DateTime<Utc>>,
 }

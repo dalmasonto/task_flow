@@ -56,6 +56,7 @@ async fn room(project: i64) -> i64 {
             id: 0, project: ForeignKey::new(project), title: "alerts".into(), topic: None,
             kind: TaskflowChannelKind::Project, task: None, created_by_user: None, created_by_agent: None,
             archived: false, is_public: false, is_design: false, created_at: None,
+            avatar: None,
         })
         .await
         .unwrap()

@@ -60,6 +60,7 @@ async fn the_plugin_on_ready_installs_the_marker_guard() {
                     archived: false,
                     is_public: true,
                     is_design: false,
+                    avatar: None,
                     created_at: None,
                 })
                 .await

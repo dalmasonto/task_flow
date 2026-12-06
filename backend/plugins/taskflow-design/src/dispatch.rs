@@ -397,6 +397,7 @@ async fn find_or_create_dm(
             archived: false,
             // A design-request DM is an ordinary room: neither of the two
             // project-wide markers (`is_public` / `is_design`) applies to it.
+            avatar: None,
             is_public: false,
             is_design: false,
             created_at: None,
