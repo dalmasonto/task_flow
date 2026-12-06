@@ -66,15 +66,6 @@ impl TaskflowChannelKind {
     pub fn is_private(self) -> bool {
         matches!(self, Self::Direct | Self::Group)
     }
-
-    /// Whether an AGENT needs a roster row to read or post here. Only the
-    /// project-wide rooms (`Project`: the Project room, Design room…) are open
-    /// to every agent of the project; a task or incident room holds the agents
-    /// put on it for its purpose, like a DM or a group. Humans keep the
-    /// `is_private` rule.
-    pub fn agent_needs_roster(self) -> bool {
-        !matches!(self, Self::Project)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]

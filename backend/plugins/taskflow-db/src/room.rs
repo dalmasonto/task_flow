@@ -1,5 +1,7 @@
-//! The database room (#885): one chat room per project for schema talk, with
-//! the project's agents on its roster. The page's chat column shows it; an
+//! The database room (#885): one chat room per project for schema talk. #1478:
+//! agents are NOT seated here wholesale any more (every agent then received all
+//! schema talk); an agent joins by being addressed and replying, or by being
+//! added. The page's chat column shows it; an
 //! agent overriding a person's lock posts a note into it.
 
 use serde_json::json;
@@ -34,9 +36,6 @@ pub async fn ensure_db_room(project_id: i64) -> Result<TaskflowAgentChannel, Str
             .await
             .map_err(|e| e.to_string())?
         {
-            taskflow_agents::views::ensure_project_agents_rostered(project_id, channel.id)
-                .await
-                .map_err(|s| format!("roster: {s}"))?;
             return Ok(channel);
         }
     }
@@ -72,9 +71,6 @@ pub async fn ensure_db_room(project_id: i64) -> Result<TaskflowAgentChannel, Str
             return Box::pin(ensure_db_room(project_id)).await;
         }
     }
-    taskflow_agents::views::ensure_project_agents_rostered(project_id, channel.id)
-        .await
-        .map_err(|s| format!("roster: {s}"))?;
     Ok(channel)
 }
 

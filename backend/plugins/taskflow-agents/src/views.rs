@@ -2536,25 +2536,10 @@ pub async fn mark_channel_read_as_agent(
 
     // (a) Membership gate (same as `send_message_as_agent`), before message
     // validation so a foreign-project agent never probes this channel's messages.
-    let is_roster_member = TaskflowAgentChannelMember::objects()
-        .filter(
-            taskflow_agent_channel_member::CHANNEL.eq(channel.id)
-                & taskflow_agent_channel_member::AGENT.eq(agent.agent_id),
-        )
-        .first()
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .is_some();
-
-    if !is_roster_member {
-        // No roster row. DMs stay private to their explicit roster.
-        if channel.kind.agent_needs_roster() {
-            return Err(StatusCode::FORBIDDEN);
-        }
-        // Shared project room: the agent may read only its own project's rooms.
-        if channel.project.id() != agent.project_id {
-            return Err(StatusCode::FORBIDDEN);
-        }
+    // #1478: the same rule as reading; an agent may mark read a room where it
+    // was only addressed (that is what check_messages hands it).
+    if !agent_can_see_channel(&channel, agent.agent_id, agent.project_id).await? {
+        return Err(StatusCode::FORBIDDEN);
     }
 
     // (b) The message must belong to this channel.
@@ -4123,7 +4108,9 @@ pub async fn ensure_project_rooms(
     // time and nothing removes an agent from a channel), and it is two indexed
     // reads per room when nothing is missing.
     ensure_project_agents_rostered(project_id, public.id).await?;
-    ensure_project_agents_rostered(project_id, design.id).await?;
+    // #1478: agents are NOT seated in the design room wholesale (every agent
+    // then received the whole design conversation). They join by being
+    // addressed there and replying, or by being added.
 
     // Ruling 2's adoption, run on EVERY call rather than gated on the creation of
     // the design room, and never fatal.
@@ -4818,19 +4805,92 @@ async fn agent_on_channel_roster(channel_id: i64, agent_id: i64) -> Result<bool,
         .is_some())
 }
 
-/// Whether the agent may see `channel` — the same rule the write paths enforce:
-/// an explicit agent roster row, OR a shared (non-`Direct`) room in the agent's
-/// own project. A DM the agent isn't on the roster of, or any room in another
-/// project, is invisible.
+/// #1478: how much of a room an agent may see.
+///
+/// Before this, every `Project`-kind room (the Project room, the Design room,
+/// the Database room) was open to every agent of the project, so an online
+/// agent was handed other rooms' traffic it had no part in. Now:
+/// - `Full`: the agent is on the room's roster, or it is THE public Project
+///   room of its own project;
+/// - `AddressedOnly`: any other room of its project where a message was
+///   addressed to it (`target_agent`, or `targets` naming it): it reads those
+///   messages and nothing else, and replying there makes it a member;
+/// - `None`: everything else (other projects, rooms it has no part in).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AgentAccess {
+    Full,
+    AddressedOnly,
+    None,
+}
+
+/// The messages addressed to `agent_id`: its single `target_agent`, or its id in
+/// the `targets` JSON. Both serialisations in use are matched: typed structs
+/// write `{"kind":"agent","id":N}`, `json!` sorts keys into `{"id":N,"kind":"agent"}`.
+/// The closing `}` / the trailing `,` keep id 1 from matching id 12.
+pub(crate) fn addressed_to(agent_id: i64) -> umbral::orm::Predicate<TaskflowAgentMessage> {
+    taskflow_agent_message::TARGET_AGENT.eq(agent_id)
+        | taskflow_agent_message::TARGETS.contains(format!("\"kind\":\"agent\",\"id\":{agent_id}}}"))
+        | taskflow_agent_message::TARGETS.contains(format!("{{\"id\":{agent_id},\"kind\":\"agent\""))
+}
+
+pub(crate) async fn agent_access(
+    channel: &TaskflowAgentChannel,
+    agent_id: i64,
+    project_id: i64,
+) -> Result<AgentAccess, StatusCode> {
+    if channel.project.id() != project_id {
+        // A roster row in another project's room is not a way in either.
+        return Ok(AgentAccess::None);
+    }
+    if channel.is_public || agent_on_channel_roster(channel.id, agent_id).await? {
+        return Ok(AgentAccess::Full);
+    }
+    let addressed = TaskflowAgentMessage::objects()
+        .filter(taskflow_agent_message::CHANNEL.eq(channel.id) & addressed_to(agent_id))
+        .first()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .is_some();
+    Ok(if addressed { AgentAccess::AddressedOnly } else { AgentAccess::None })
+}
+
+/// #1478: put `agent_id` on `channel`'s roster (no-op when already there).
+/// Replying in a room where it was addressed is how an agent joins it.
+pub(crate) async fn join_channel(channel: &TaskflowAgentChannel, agent_id: i64) -> Result<(), StatusCode> {
+    if agent_on_channel_roster(channel.id, agent_id).await? {
+        return Ok(());
+    }
+    let agent = TaskflowAgent::objects()
+        .filter(taskflow_agent::ID.eq(agent_id))
+        .first()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    TaskflowAgentChannelMember::objects()
+        .create(TaskflowAgentChannelMember {
+            id: 0,
+            project: ForeignKey::new(channel.project.id()),
+            channel: ForeignKey::new(channel.id),
+            member_kind: TaskflowChannelMemberKind::Agent,
+            user: None,
+            agent: Some(ForeignKey::new(agent.id)),
+            display_name: agent.display_name.clone(),
+            role: CHANNEL_ROLE_MEMBER.to_string(),
+            joined_at: None,
+        })
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(())
+}
+
+/// Whether the agent may see `channel` at all (any [`AgentAccess`] but `None`).
+/// The per-message filter for `AddressedOnly` is applied where messages are read.
 pub(crate) async fn agent_can_see_channel(
     channel: &TaskflowAgentChannel,
     agent_id: i64,
     project_id: i64,
 ) -> Result<bool, StatusCode> {
-    if agent_on_channel_roster(channel.id, agent_id).await? {
-        return Ok(true);
-    }
-    Ok(!channel.kind.agent_needs_roster() && channel.project.id() == project_id)
+    Ok(agent_access(channel, agent_id, project_id).await? != AgentAccess::None)
 }
 
 /// `GET /api/taskflow/agents/whoami` (agent-authed) — the identity behind the
@@ -5007,9 +5067,10 @@ pub async fn list_tasks_as_agent(
 }
 
 /// `GET /api/taskflow/agents/channels` (agent-authed) — the channels the agent
-/// may see in its project: every shared (non-`Direct`) room PLUS the `Direct`
-/// channels the agent is explicitly on the roster of. Returns a flat array of
-/// `{ id, title, kind, topic }`, ordered by id.
+/// may see in its project (#1478, see [`AgentAccess`]): the public Project room,
+/// the rooms it is on the roster of, and the rooms where a message was
+/// addressed to it (`member: false`: it reads only those messages there).
+/// Returns a flat array ordered by id.
 pub async fn list_channels_as_agent(
     RequireAgent(agent): RequireAgent,
 ) -> Result<Response, StatusCode> {
@@ -5042,14 +5103,23 @@ pub async fn list_channels_as_agent(
         *pins.entry(p.channel.id()).or_default() += 1;
     }
 
+    // #1478: rooms where something was addressed to this agent, though it is
+    // not on their roster.
+    let addressed_channel_ids: std::collections::HashSet<i64> = TaskflowAgentMessage::objects()
+        .filter(taskflow_agent_message::PROJECT.eq(agent.project_id) & addressed_to(agent.agent_id))
+        .fetch()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .into_iter()
+        .map(|m| m.channel.id())
+        .collect();
+
     let visible: Vec<serde_json::Value> = channels
         .into_iter()
-        // A shared room is visible to any in-project agent; a DM only if rostered.
-        .filter(|c| {
-            !c.kind.agent_needs_roster() || roster_channel_ids.contains(&c.id)
-        })
+        .filter(|c| c.is_public || roster_channel_ids.contains(&c.id) || addressed_channel_ids.contains(&c.id))
         .map(|c| {
             json!({
+                "member": c.is_public || roster_channel_ids.contains(&c.id),
                 "id": c.id,
                 "title": c.title,
                 "kind": c.kind,
@@ -5106,8 +5176,10 @@ pub async fn list_messages_as_agent(
         .ok_or(StatusCode::NOT_FOUND)?;
 
     // Visibility is the authorization boundary — a channel the agent can't see
-    // must never leak its messages.
-    if !agent_can_see_channel(&channel, agent.agent_id, agent.project_id).await? {
+    // must never leak its messages. #1478: in a room it is not on, only what
+    // was addressed to it (and what it sent itself).
+    let access = agent_access(&channel, agent.agent_id, agent.project_id).await?;
+    if access == AgentAccess::None {
         return Err(StatusCode::FORBIDDEN);
     }
 
@@ -5160,6 +5232,9 @@ pub async fn list_messages_as_agent(
             | taskflow_agent_message::SENDER_AGENT.eq(agent.agent_id)
             | taskflow_agent_message::TARGETS.contains(crate::threads::agent_target_needle(agent.agent_id)),
     );
+    if access == AgentAccess::AddressedOnly {
+        query = query.filter(addressed_to(agent.agent_id) | taskflow_agent_message::SENDER_AGENT.eq(agent.agent_id));
+    }
     let messages = query
         .order_by(taskflow_agent_message::ID.asc())
         .limit(effective_limit(params.limit))

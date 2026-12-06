@@ -658,6 +658,26 @@ async fn seed_channel(project: i64) -> i64 {
 
 pub async fn seed_channel_of_kind(project: i64, kind: TaskflowChannelKind) -> i64 {
     let n = seq();
+    // #1478: agents see only the PUBLIC project room without a roster row, and
+    // "a shared project room" in these tests means exactly that room: return it
+    // when the project has one (minting an agent creates it), else make it.
+    // Only the FIRST such call per project: a test that seeds a second
+    // Project room means "some other room", which is an ordinary one.
+    static HANDED_OUT: std::sync::LazyLock<Mutex<std::collections::HashSet<i64>>> =
+        std::sync::LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
+    let first = kind == TaskflowChannelKind::Project && HANDED_OUT.lock().expect("seed lock").insert(project);
+    if first {
+        if let Some(public) = TaskflowAgentChannel::objects()
+            .filter(taskflow_agent_channel::PROJECT.eq(project) & taskflow_agent_channel::IS_PUBLIC.eq(true))
+            .first()
+            .await
+            .ok()
+            .flatten()
+        {
+            return public.id;
+        }
+        return seed_room(project, kind, &format!("Channel {n}"), true, false).await;
+    }
     seed_room(project, kind, &format!("Channel {n}"), false, false).await
 }
 

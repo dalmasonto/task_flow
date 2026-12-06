@@ -11,7 +11,7 @@ use umbral::orm::ForeignKey;
 use umbral::storage::storage_opt;
 
 use crate::agent_auth::AgentIdentity;
-use crate::models::{TaskflowAgentChannel, TaskflowAgentChannelMember, TaskflowAgentMessage, TaskflowMessageAttachment, taskflow_agent_channel, taskflow_agent_channel_member};
+use crate::models::{TaskflowAgentChannel, TaskflowAgentMessage, TaskflowMessageAttachment, taskflow_agent_channel};
 
 /// Why a programmatic post could not happen. Each arm maps to a status the
 /// caller answers with, and every one of them is the SAME rule the message
@@ -48,23 +48,18 @@ pub async fn postable_channel(
         .map_err(|_| PostError::Internal)?
         .ok_or(PostError::ChannelNotFound)?;
 
-    let is_roster_member = TaskflowAgentChannelMember::objects()
-        .filter(
-            taskflow_agent_channel_member::CHANNEL.eq(channel.id)
-                & taskflow_agent_channel_member::AGENT.eq(agent.agent_id),
-        )
-        .first()
+    // #1478: where the agent may post. Its own rooms and the public room, yes;
+    // a room where it was addressed, yes, and replying there makes it a member;
+    // anywhere else, no.
+    match crate::views::agent_access(&channel, agent.agent_id, agent.project_id)
         .await
         .map_err(|_| PostError::Internal)?
-        .is_some();
-
-    if !is_roster_member {
-        if channel.kind.agent_needs_roster() {
-            return Err(PostError::NotAllowed);
+    {
+        crate::views::AgentAccess::None => return Err(PostError::NotAllowed),
+        crate::views::AgentAccess::AddressedOnly => {
+            crate::views::join_channel(&channel, agent.agent_id).await.map_err(|_| PostError::Internal)?;
         }
-        if channel.project.id() != agent.project_id {
-            return Err(PostError::NotAllowed);
-        }
+        crate::views::AgentAccess::Full => {}
     }
     if channel.archived {
         return Err(PostError::Archived);

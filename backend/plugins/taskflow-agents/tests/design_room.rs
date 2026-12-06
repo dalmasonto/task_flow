@@ -545,10 +545,11 @@ async fn a_project_bulk_update_creates_both_rooms() {
 }
 
 // Layer 3, `link_agent` — the choke point for "agent added to a project": both
-// rooms exist afterwards, and the agent is on BOTH rosters, so it can answer a
-// design request immediately rather than only once a human opens the design page.
+// rooms exist afterwards. #1478: the agent is seated in the PUBLIC room only; the
+// design room is joined by being addressed there (and replying) or by being added,
+// so an agent never reads design chatter that is not its business.
 #[tokio::test]
-async fn link_agent_creates_both_rooms_and_rosters_the_agent_in_both() {
+async fn link_agent_creates_both_rooms_and_rosters_the_agent_in_the_public_one() {
     let app = TestApp::new().await;
     let project = seed_project_via_transaction().await;
     let user = app.create_user().await;
@@ -562,7 +563,7 @@ async fn link_agent_creates_both_rooms_and_rosters_the_agent_in_both() {
     assert_eq!(design.title, DESIGN_ROOM_TITLE);
 
     assert!(agent_is_rostered(public.id, agent_id).await, "rostered in the public room");
-    assert!(agent_is_rostered(design.id, agent_id).await, "and in the design room");
+    assert!(!agent_is_rostered(design.id, agent_id).await, "but not in the design room");
 
     // A second agent, linked when the rooms ALREADY exist. Its seat comes from
     // `link_agent` itself: the create path (`ensure_project_rooms` rostering the
@@ -574,8 +575,8 @@ async fn link_agent_creates_both_rooms_and_rosters_the_agent_in_both() {
         "an agent linked after the rooms exist is rostered in the public room"
     );
     assert!(
-        agent_is_rostered(design.id, later_agent).await,
-        "and in the design room"
+        !agent_is_rostered(design.id, later_agent).await,
+        "and, again, not in the design room"
     );
     assert_eq!(channels(project).await.len(), 2, "and linking minted no third room");
 }
@@ -1035,9 +1036,11 @@ async fn is_design_is_derived_from_the_destination_on_both_send_paths() {
     let user = app.create_user().await;
     make_active_project_member(project, user).await;
 
-    let (key, _) = mint_agent(&app, user, project, "Builder", "main").await;
+    let (key, agent_id) = mint_agent(&app, user, project, "Builder", "main").await;
     let public = public_room(project).await.expect("public room").id;
     let design = design_room(project).await.expect("design room").id;
+    // #1478: the design room is roster-only for agents; seat this one there.
+    app.add_agent_to_channel_roster(project, design, agent_id).await;
 
     // HUMAN, public room, declaring design → stored false (the declaration loses).
     let posted = app

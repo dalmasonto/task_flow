@@ -482,7 +482,17 @@ async fn agent_send_accepts_but_ignores_the_declared_design_flag() {
 
     // And posting into the DESIGN room makes it a design message with nothing
     // declared at all.
-    let design = design_room_of(app.project_of_channel(channel).await).await;
+    let project = app.project_of_channel(channel).await;
+    let design = design_room_of(project).await;
+    // #1478: the design room is roster-only for agents; seat this one there.
+    let agent = taskflow_agents::models::TaskflowAgent::objects()
+        .filter(taskflow_agents::models::taskflow_agent::PROJECT.eq(project))
+        .first()
+        .await
+        .unwrap()
+        .expect("the minted agent")
+        .id;
+    app.add_agent_to_channel_roster(project, design, agent).await;
     let response = app
         .post_as_agent(
             &key,

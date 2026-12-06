@@ -117,7 +117,11 @@ async fn can_see(channel: &TaskflowAgentChannel, t: &MessageTarget) -> Result<bo
             if roster {
                 return Ok(true);
             }
-            if channel.kind.agent_needs_roster() {
+            // A private room (DM, group) addresses only its roster: naming an
+            // outsider must not hand it a private message. #1478: in a shared
+            // room any agent of the project may be addressed; being addressed is
+            // what lets it read (and reply to) that one message.
+            if private {
                 return Ok(false);
             }
             Ok(TaskflowAgent::objects()

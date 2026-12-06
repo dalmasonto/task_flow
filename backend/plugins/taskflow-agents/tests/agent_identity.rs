@@ -9,7 +9,18 @@ use support::{
     TestApp, make_active_project_member, seed_channel_of_kind, seed_project,
     seed_project_via_transaction,
 };
-use taskflow_agents::models::TaskflowChannelKind;
+use taskflow_agents::models::{TaskflowAgentChannel, TaskflowChannelKind, taskflow_agent_channel};
+
+/// The project's marked rooms, read from the table (#1478: an agent lists only
+/// the public one, so the design room is checked where it lives).
+async fn marked_rooms(project: i64) -> (usize, usize) {
+    let rooms = TaskflowAgentChannel::objects()
+        .filter(taskflow_agent_channel::PROJECT.eq(project))
+        .fetch()
+        .await
+        .unwrap();
+    (rooms.iter().filter(|r| r.is_public).count(), rooms.iter().filter(|r| r.is_design).count())
+}
 
 /// Mint a fresh key for `(project, display_name, profile)` as `user`. Returns the
 /// parsed 200 body. Panics (with the body) on any non-200 so a broken mint fails
@@ -254,34 +265,25 @@ async fn linking_bootstraps_both_rooms() {
     let minted = mint(&app, user, project, "Builder", "main").await;
     let key = minted["key"].as_str().unwrap().to_string();
 
-    // The freshly linked agent can see both rooms without anyone having sent a
-    // thing, and can tell them apart by the markers rather than by their names.
+    // Both rooms exist; the agent lists only the public one (#1478: the design
+    // room is joined by being addressed there or added, not by linking).
+    assert_eq!(marked_rooms(project).await, (1, 1), "the public room and the design room exist");
     let resp = app.get_as_agent(&key, "/api/taskflow/agents/channels").await;
     assert_eq!(resp.status(), 200);
     let channels = resp.json().await;
     let rooms = channels.as_array().expect("channels array");
-    assert_eq!(rooms.len(), 2, "the public room and the design room, got {channels:?}");
-    let public = rooms
-        .iter()
-        .find(|r| r["is_public"] == json!(true))
-        .expect("a room marked is_public");
-    let design = rooms
-        .iter()
-        .find(|r| r["is_design"] == json!(true))
-        .expect("a room marked is_design");
-    assert_ne!(public["id"], design["id"]);
+    assert_eq!(rooms.len(), 1, "only the public room, got {channels:?}");
+    assert_eq!(rooms[0]["is_public"], json!(true));
 
-    // ...and can actually post into both, which is the whole point.
-    for room in [public["id"].as_i64().expect("room id"), design["id"].as_i64().expect("room id")] {
-        let sent = app
-            .post_as_agent(
-                &key,
-                "/api/taskflow/agents/agent/messages",
-                json!({ "channel": room, "body_markdown": "linked and ready" }),
-            )
-            .await;
-        assert_eq!(sent.status(), 200, "agent should be able to post in its bootstrapped rooms");
-    }
+    // ...and it can post there, which is the whole point.
+    let sent = app
+        .post_as_agent(
+            &key,
+            "/api/taskflow/agents/agent/messages",
+            json!({ "channel": rooms[0]["id"], "body_markdown": "linked and ready" }),
+        )
+        .await;
+    assert_eq!(sent.status(), 200, "agent should be able to post in the public room");
 }
 
 // The bootstrap is idempotent: re-linking (which mints a fresh key) must not
@@ -301,24 +303,9 @@ async fn linking_twice_reuses_the_same_two_rooms() {
     let second = mint(&app, user, project, "Builder", "main").await;
     let key = second["key"].as_str().unwrap().to_string();
 
-    let resp = app.get_as_agent(&key, "/api/taskflow/agents/channels").await;
-    let channels = resp.json().await;
-    let rooms = channels.as_array().expect("channels array");
-    assert_eq!(
-        rooms.len(),
-        2,
-        "re-linking must reuse the existing pair, not mint a second, got {channels:?}"
-    );
-    assert_eq!(
-        rooms.iter().filter(|r| r["is_public"] == json!(true)).count(),
-        1,
-        "exactly one public room"
-    );
-    assert_eq!(
-        rooms.iter().filter(|r| r["is_design"] == json!(true)).count(),
-        1,
-        "exactly one design room"
-    );
+    let listed = app.get_as_agent(&key, "/api/taskflow/agents/channels").await.json().await;
+    assert_eq!(listed.as_array().unwrap().len(), 1, "the agent lists the one public room: {listed:?}");
+    assert_eq!(marked_rooms(project).await, (1, 1), "re-linking must reuse the existing pair, not mint a second");
 }
 
 // A room that already exists is ADOPTED, not duplicated -- the marker-less room
@@ -340,7 +327,8 @@ async fn linking_adopts_an_existing_room() {
     let resp = app.get_as_agent(&key, "/api/taskflow/agents/channels").await;
     let channels = resp.json().await;
     let rooms = channels.as_array().expect("channels array");
-    assert_eq!(rooms.len(), 2, "the adopted room plus the design room, got {channels:?}");
+    assert_eq!(rooms.len(), 1, "the adopted room only (the design room is not the agent's), got {channels:?}");
+    assert_eq!(marked_rooms(project).await, (1, 1));
     let public = rooms
         .iter()
         .find(|r| r["is_public"] == json!(true))
@@ -363,6 +351,9 @@ async fn an_agent_reply_links_its_parent_in_the_same_room_only() {
     let key = minted["key"].as_str().unwrap().to_string();
     let room = seed_channel_of_kind(project, TaskflowChannelKind::Project).await;
     let other = seed_channel_of_kind(project, TaskflowChannelKind::Project).await;
+    // #1478: an ordinary room is roster-only for agents; join it so the reply
+    // below is refused for pointing into another room, not for being outside.
+    app.add_agent_to_channel_roster(project, other, minted["agent_id"].as_i64().unwrap()).await;
 
     let parent = app
         .post_as_agent(&key, "/api/taskflow/agents/agent/messages", json!({ "channel": room, "body_markdown": "q" }))

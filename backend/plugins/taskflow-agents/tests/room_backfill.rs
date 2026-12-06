@@ -195,13 +195,14 @@ async fn a_room_created_for_a_project_rosters_its_existing_agents() {
 
     let public = marked(project, |c| c.is_public).await;
     let design = marked(project, |c| c.is_design).await;
-    for (which, rooms) in [("public", public), ("design", design)] {
-        let room = rooms.first().unwrap_or_else(|| panic!("{which} room exists"));
-        assert!(
-            agent_is_rostered(room.id, agent).await,
-            "the {which} room the sweep created has the project's existing agent on its roster"
-        );
-    }
+    let public = public.first().expect("public room exists");
+    let design = design.first().expect("design room exists");
+    assert!(
+        agent_is_rostered(public.id, agent).await,
+        "the public room the sweep created has the project's existing agent on its roster"
+    );
+    // #1478: the design room is joined by being addressed or added, never wholesale.
+    assert!(!agent_is_rostered(design.id, agent).await, "the design room does not seat it");
 }
 
 // The marker guard: one room per marker per project is not merely a convention
