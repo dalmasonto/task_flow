@@ -95,7 +95,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { type CanvasTool } from "./canvas-tools"
-import { SNAPSHOT_WINDOW, liveBoardKeys, type LiveBoard } from "./canvas-live"
+import { SNAPSHOT_WINDOW, liveBoardKeys, liveLimits, type LiveBoard } from "./canvas-live"
 import { UNKNOWN_STAMP, useBoardSnapshot } from "./design-snapshots"
 import { boardKeyForSource } from "./design-frame-source"
 import {
@@ -275,6 +275,9 @@ export const DesignCanvas = memo(function DesignCanvas({
 }: DesignCanvasProps) {
   const rfRef = useRef<ReactFlowInstance<BoardNodeType, Edge> | null>(null)
   const isMobile = useIsMobile()
+  // A phone: a narrow screen or a touch-only pointer. It gets the phone's live
+  // limits (`liveLimits`).
+  const isPhone = isMobile || (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true)
   /** #665: the canvas's own box, which is the viewport the live window is
    *  computed against. Measured, not assumed: the pane is a flex child, and
    *  the rail opening or the window resizing changes it without a re-render of
@@ -353,8 +356,8 @@ export const DesignCanvas = memo(function DesignCanvas({
     [artboards],
   )
   const liveKeys = useMemo(
-    () => liveBoardKeys(boardRects, transform, viewportSize),
-    [boardRects, transform, viewportSize],
+    () => liveBoardKeys(boardRects, transform, viewportSize, liveLimits(isPhone)),
+    [boardRects, transform, viewportSize, isPhone],
   )
   /** Boards within the approach margin at ANY zoom — the ones worth a picture.
    *  Capped: a zoomed-out canvas holds hundreds of them, and a queue that long
@@ -630,6 +633,9 @@ export const DesignCanvas = memo(function DesignCanvas({
         deleteKeyCode={inFlow ? ["Backspace", "Delete"] : null}
         connectionLineStyle={{ strokeWidth: 6, stroke: "#6366f1" }}
         proOptions={{ hideAttribution: true }}
+        /* Only boards on screen are in the DOM: a 150-screen canvas would
+           otherwise keep every card, header and picture mounted. */
+        onlyRenderVisibleElements
         colorMode={isDark ? "dark" : "light"}
         style={{ cursor: panMode ? "grab" : undefined }}
       >

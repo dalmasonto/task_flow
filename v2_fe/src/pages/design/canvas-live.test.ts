@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  liveLimits,
   LIVE_FRAME_BUDGET,
   MIN_LIVE_SCALE,
   liveBoardKeys,
@@ -95,5 +96,12 @@ describe("newlyColdKeys", () => {
 
   it("names nothing when the live set is unchanged", () => {
     expect(newlyColdKeys(new Set(["a"]), new Set(["a"]))).toEqual([])
+  })
+})
+
+describe("liveLimits", () => {
+  it("phones get 4 live boards and none below 0.6", () => {
+    expect(liveLimits(true)).toEqual({ budget: 4, minScale: 0.6 })
+    expect(liveLimits(false)).toEqual({ budget: LIVE_FRAME_BUDGET, minScale: MIN_LIVE_SCALE })
   })
 })

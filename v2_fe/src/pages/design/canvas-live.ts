@@ -36,12 +36,14 @@ export const LIVE_FRAME_BUDGET = 24
  *  at this size, so the whole canvas renders snapshots instead. */
 export const MIN_LIVE_SCALE = 0.35
 
-/** How many boards may WAIT for a snapshot capture at any zoom — the nearest
+/** How many boards may ask for a picture at any zoom (server thumbnails make
+ *  asking cheap: one batched request; the in-browser fallback caps its own
+ *  queue at `CAPTURE_QUEUE_LIMIT`) — the nearest
  *  ones to the window centre. Larger than [`LIVE_FRAME_BUDGET`] because a
  *  capture is one-off background work rather than a resident document, and
  *  capped at all because a zoomed-out canvas holds hundreds of boards and a
  *  queue that long is a machine that never drains it. */
-export const SNAPSHOT_WINDOW = 48
+export const SNAPSHOT_WINDOW = 200
 
 /** How far past the window a board still counts as approaching, in viewport
  *  sizes. Half a viewport is what the old IntersectionObserver used (150%
@@ -55,6 +57,18 @@ export type LiveBoard = {
   y: number
   width: number
   height: number
+}
+
+/** A phone's limits (design page performance): a handful of live documents is
+ *  what a phone can hold, and below 60% zoom a phone's board is too small to
+ *  read, so it shows pictures (server thumbnails) instead. */
+export const PHONE_LIVE_BUDGET = 4
+export const PHONE_MIN_LIVE_SCALE = 0.6
+
+export function liveLimits(phone: boolean): { budget: number; minScale: number } {
+  return phone
+    ? { budget: PHONE_LIVE_BUDGET, minScale: PHONE_MIN_LIVE_SCALE }
+    : { budget: LIVE_FRAME_BUDGET, minScale: MIN_LIVE_SCALE }
 }
 
 export type LiveTransform = { x: number; y: number; scale: number }
