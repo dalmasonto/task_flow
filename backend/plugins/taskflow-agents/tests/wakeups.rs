@@ -93,6 +93,12 @@ async fn a_time_rule_wakes_the_agent_with_a_chat_notice_exactly_once() {
     taskflow_agents::wakeups::sweep_due().await;
     taskflow_agents::wakeups::sweep_due().await; // a second sweep must not fire it again
 
+    // The background sweeper may have won the compare-and-set, so ours returned
+    // while it is still delivering; wait for the delivery, not the flip.
+    assert!(
+        eventually(|| async move { rule(id).await.delivered_at.is_some() }).await,
+        "rule {id} never delivered"
+    );
     let r = rule(id).await;
     assert_eq!(serde_json::to_value(r.status).unwrap(), "fired");
     assert!(r.delivered_at.is_some());
@@ -152,6 +158,39 @@ async fn an_offline_agent_gets_one_batched_notice_when_it_comes_back() {
     assert!(body.contains("2 wake-up(s) fired while you were offline"), "{body}");
     assert!(body.contains(&format!("- #{}, set by Away: time is up: First thing", ids[0])), "{body}");
     assert!(body.find("First thing").unwrap() < body.find("Second thing").unwrap(), "oldest first");
+    for id in &ids {
+        assert_eq!(serde_json::to_value(rule(*id).await.status).unwrap(), "fired");
+    }
+}
+
+// Two sessions starting at once both run deliver_missed: the rules are claimed
+// before the notice goes out, so exactly one of them delivers the batch.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_sessions_at_once_deliver_the_missed_batch_once() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let (key, agent, _) = mint_agent(&app, project, "Twice").await;
+    let mut ids = Vec::new();
+    for note in ["One", "Two"] {
+        let res = app.post_as_agent(&key, "/api/taskflow/agents/wakeups", json!({ "trigger": "after_time", "in_minutes": 1, "note": note })).await;
+        ids.push(res.json().await["id"].as_i64().unwrap());
+    }
+    for id in &ids {
+        make_due(*id).await;
+    }
+    taskflow_agents::wakeups::sweep_due().await;
+    for id in &ids {
+        let id = *id;
+        assert!(eventually(|| async move { serde_json::to_value(rule(id).await.status).unwrap() == "missed" }).await);
+    }
+
+    let (a, b) = tokio::join!(
+        taskflow_agents::wakeups::deliver_missed(agent),
+        taskflow_agents::wakeups::deliver_missed(agent)
+    );
+    let delivered = a.unwrap_or(0) + b.unwrap_or(0);
+    assert_eq!(delivered, 2, "each rule delivered by exactly one caller");
+    assert_eq!(notices_for(project, agent).await.len(), 1, "one notice, not one per session");
     for id in &ids {
         assert_eq!(serde_json::to_value(rule(*id).await.status).unwrap(), "fired");
     }

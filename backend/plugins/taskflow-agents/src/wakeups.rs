@@ -542,39 +542,95 @@ async fn fire(rule_id: i64, source: &str) -> Result<(), ApiError> {
 
 /// A session started for `agent`: deliver every missed rule in ONE notice,
 /// oldest first, capped at the armed-rule limit (#MSG5699 point 3).
+///
+/// The batch is claimed (missed → fired) in one transaction holding the
+/// agent's row lock, BEFORE the notice goes out. Two sessions starting together
+/// then can't both deliver it, or split it into two notices: the second waits
+/// for the lock and finds nothing missed. (umbral has only SKIP LOCKED, so the
+/// rules themselves can't be locked as a set.)
 pub async fn deliver_missed(agent_id: i64) -> Result<usize, ApiError> {
-    let mut missed = TaskflowWakeRule::objects()
-        .filter(taskflow_wake_rule::AGENT.eq(agent_id) & taskflow_wake_rule::STATUS.eq("missed"))
-        .order_by(taskflow_wake_rule::FIRED_AT.asc())
-        .fetch()
-        .await
-        .map_err(internal)?;
-    if missed.is_empty() {
-        return Ok(0);
-    }
-    missed.truncate(MAX_ARMED_PER_AGENT as usize);
     let agent = TaskflowAgent::objects()
         .filter(taskflow_agent::ID.eq(agent_id))
         .first()
         .await
         .map_err(internal)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "agent"))?;
-    let mut body = format!("[taskflow wake-up] {} wake-up(s) fired while you were offline:", missed.len());
-    for r in &missed {
+    let channel = pane_channel_for(&agent).await?;
+    let mut claimed = None;
+    for _ in 0..20 {
+        let now = Utc::now();
+        let attempt = umbral::transaction(move |tx| {
+            Box::pin(async move {
+                let locked = TaskflowAgent::objects()
+                    .filter(taskflow_agent::ID.eq(agent_id))
+                    .for_update_skip_locked()
+                    .on_tx(tx)
+                    .first()
+                    .await?;
+                if locked.is_none() {
+                    return Ok::<_, Box<dyn std::error::Error + Send + Sync>>(None); // busy: retry
+                }
+                let mut missed = TaskflowWakeRule::objects()
+                    .filter(taskflow_wake_rule::AGENT.eq(agent_id) & taskflow_wake_rule::STATUS.eq("missed"))
+                    .order_by(taskflow_wake_rule::FIRED_AT.asc())
+                    .on_tx(tx)
+                    .fetch()
+                    .await?;
+                missed.truncate(MAX_ARMED_PER_AGENT as usize);
+                for r in &missed {
+                    let mut values = Map::new();
+                    values.insert("status".into(), json!("fired"));
+                    values.insert("delivered_at".into(), json!(now));
+                    values.insert("pane_channel".into(), json!(channel));
+                    values.insert("updated_at".into(), json!(now));
+                    TaskflowWakeRule::objects()
+                        .filter(taskflow_wake_rule::ID.eq(r.id))
+                        .on_tx(tx)
+                        .update_values(values)
+                        .await?;
+                }
+                Ok(Some(missed))
+            })
+        })
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
+        if attempt.is_some() {
+            claimed = attempt;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let claimed = claimed.unwrap_or_default();
+    if claimed.is_empty() {
+        return Ok(0); // nothing missed, or another session delivered it
+    }
+    let mut body = format!("[taskflow wake-up] {} wake-up(s) fired while you were offline:", claimed.len());
+    for r in &claimed {
         body.push_str(&format!("\n- #{}, set by {}: {}: {}", r.id, flat(&r.created_by_label), summary(r), flat(&r.note)));
     }
-    let channel = pane_channel_for(&agent).await?;
-    post_notice(agent.project.id(), channel, agent.id, body).await?;
-    let n = missed.len();
-    let now = Utc::now();
-    for mut r in missed {
-        r.status = TaskflowWakeStatus::Fired;
-        r.delivered_at = Some(now);
-        r.pane_channel = Some(ForeignKey::new(channel));
-        r.updated_at = Some(now);
-        TaskflowWakeRule::objects().save(r).await.map_err(internal)?;
+    let ids: Vec<i64> = claimed.iter().map(|r| r.id).collect();
+    if let Err(e) = post_notice(agent.project.id(), channel, agent.id, body).await {
+        // Not delivered: hand the rules back so the next session tries again.
+        for id in &ids {
+            let mut values = Map::new();
+            values.insert("status".into(), json!("missed"));
+            values.insert("delivered_at".into(), Value::Null);
+            values.insert("pane_channel".into(), Value::Null);
+            let _ = TaskflowWakeRule::objects()
+                .filter(taskflow_wake_rule::ID.eq(*id) & taskflow_wake_rule::STATUS.eq("fired"))
+                .update_values(values)
+                .await;
+        }
+        return Err(e);
     }
-    Ok(n)
+    // update_values fires no post_save; re-save fresh rows so realtime sees
+    // them fired, as the old whole-row save did.
+    for id in &ids {
+        if let Ok(Some(fresh)) = TaskflowWakeRule::objects().filter(taskflow_wake_rule::ID.eq(*id)).first().await {
+            let _ = TaskflowWakeRule::objects().save(fresh).await;
+        }
+    }
+    Ok(ids.len())
 }
 
 // ---------------------------------------------------------------------------
