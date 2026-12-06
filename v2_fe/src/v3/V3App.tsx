@@ -154,6 +154,9 @@ const ProjectGithubPage = lazyNamed(() => import("./project/ProjectGithubPage"),
 const ProjectEndpointsPage = lazyNamed(() => import("./project/ProjectEndpointsPage"), "ProjectEndpointsPage");
 const InvitesPage = lazyNamed(() => import("./invites/InvitesPage"), "InvitesPage");
 const HomePage = lazyNamed(() => import("./home/HomePage"), "HomePage");
+const OrgPage = lazyNamed(() => import("./org/OrgPage"), "OrgPage");
+const OrgMembersPage = lazyNamed(() => import("./org/OrgMembersPage"), "OrgMembersPage");
+const OrgSettingsPage = lazyNamed(() => import("./org/OrgSettingsPage"), "OrgSettingsPage");
 const InvitationsPage = lazyNamed(
   () => import("./account/InvitationsPage"),
   "InvitationsPage",
@@ -247,6 +250,11 @@ export function V3App() {
             <Route path="/v3/usage" element={<Navigate to="/v3/dashboard/usage" replace />} />
             <Route path="/v3/invites" element={<InvitesPage />} />
             <Route path="/v3/media" element={<MediaPage />} />
+            {/* Organisation (group 10, #1111): the #1133 org API. Agents, Licence and
+                Audit log come with their backend. */}
+            <Route path="/v3/org" element={<OrgPage />} />
+            <Route path="/v3/org-members" element={<OrgMembersPage />} />
+            <Route path="/v3/org-settings" element={<OrgSettingsPage />} />
             <Route path="/v3/toolbox" element={<ToolboxPage />} />
             <Route path="/v3/api-keys" element={<ApiKeysPage />} />
             <Route path="/v3/project" element={<Navigate to="/v3/project/settings" replace />} />

@@ -3,6 +3,7 @@
 /// so the shell never links to something that isn't there.
 import {
   ActivityIcon,
+  Building2Icon,
   CheckCheckIcon,
   DatabaseIcon,
   HouseIcon,
@@ -66,6 +67,10 @@ export const V3_NAV: NavGroup[] = [
     ],
   },
   {
+    title: "Organisation",
+    items: [{ id: "org", label: "Organisation", icon: Building2Icon, href: "/v3/org" }],
+  },
+  {
     // Pinned above the account menu, outside the scroll (like Jupiter's
     // "Your data"): reachable from anywhere, out of the way of daily work.
     title: "More",
@@ -91,6 +96,7 @@ export function activeNavId(pathname: string): string | null {
   if (!best && pathname.startsWith("/v3/agents")) return "api"
   if (!best && (pathname.startsWith("/v3/tasks") || pathname.startsWith("/v3/sessions"))) return "board"
   if (!best && (pathname === "/v3/project" || pathname.startsWith("/v3/project/"))) return "settings"
+  if (!best && pathname.startsWith("/v3/org")) return "org"
   return best?.id ?? null
 }
 
