@@ -234,6 +234,32 @@ fn render_accordion(open_tag: &str, inner: &str, counter: &mut Counter) -> Strin
     )
 }
 
+/// shadcn button-variant classes mapped to the project's token variables.
+/// Every variant shares `inline-flex items-center rounded-[var(--radius)] px-4 py-2 text-sm font-medium`.
+/// The variant only swaps the fill/text colours (and the hover layer).
+fn button_variant_classes(variant: &str) -> &'static str {
+    match variant {
+        "outline" => "border border-[var(--input)] bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]",
+        "destructive" => "bg-[var(--destructive)] text-[var(--destructive-foreground)] hover:bg-[var(--destructive)]/90",
+        "ghost" => "text-[var(--foreground)] hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]",
+        _primary => "bg-[var(--primary)] text-[var(--primary-foreground)] hover:bg-[var(--primary)]/90",
+    }
+}
+
+/// A trigger button: the shared layout classes plus the variant's colours.
+fn trigger_button(open_tag: &str, id: &str, label: &str) -> String {
+    let variant = get_attr(open_tag, "trigger-variant").unwrap_or_default();
+    let classes = button_variant_classes(&variant);
+    let icon = get_attr(open_tag, "trigger-icon");
+    let icon_html = match icon {
+        Some(ic) => format!(r#"<span class="mr-2 size-4 shrink-0">{}</span>"#, ic),
+        None => String::new(),
+    };
+    format!(
+        r#"<button type="button" command="show-modal" commandfor="{id}" class="inline-flex items-center rounded-[var(--radius)] px-4 py-2 text-sm font-medium {classes}">{icon_html}{label}</button>"#
+    )
+}
+
 fn render_dialog(open_tag: &str, inner: &str, counter: &mut Counter) -> String {
     let n = counter.next();
     let id = format!("dialog-{n}");
@@ -247,12 +273,12 @@ fn render_dialog(open_tag: &str, inner: &str, counter: &mut Counter) -> String {
     let title = expand_with(&extract_slot(inner, "ui-dialog-title"), counter);
     let body = expand_with(&extract_slot(inner, "ui-dialog-body"), counter);
     format!(
-        r#"<button type="button" command="show-modal" commandfor="{id}" class="inline-flex items-center rounded-[var(--radius)] bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)]">{trigger}</button>
-<dialog id="{id}" data-state="{name}" class="m-auto w-full max-w-lg rounded-[var(--radius)] border border-[var(--border)] bg-[var(--popover)] p-6 text-[var(--popover-foreground)] shadow-lg backdrop:bg-black/50"{data_src}>
+        r#"{trigger_btn}<dialog id="{id}" data-state="{name}" class="m-auto w-full max-w-lg rounded-[var(--radius)] border border-[var(--border)] bg-[var(--popover)] p-6 text-[var(--popover-foreground)] shadow-lg backdrop:bg-black/50"{data_src}>
   <h2 class="text-lg font-semibold">{title}</h2>
   <div class="mt-2 text-sm text-[var(--muted-foreground)]">{body}</div>
   <form method="dialog" class="mt-6 flex justify-end"><button class="rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 text-sm font-medium">Close</button></form>
-</dialog>"#
+</dialog>"#,
+        trigger_btn = trigger_button(open_tag, &id, &trigger)
     )
 }
 
@@ -275,12 +301,12 @@ fn render_sheet(open_tag: &str, inner: &str, counter: &mut Counter) -> String {
     let title = expand_with(&extract_slot(inner, "ui-sheet-title"), counter);
     let body = expand_with(&extract_slot(inner, "ui-sheet-body"), counter);
     format!(
-        r#"<button type="button" command="show-modal" commandfor="{id}" class="inline-flex items-center rounded-[var(--radius)] bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)]">{trigger}</button>
-<dialog id="{id}" data-state="{name}" class="{classes}"{data_src}>
+        r#"{trigger_btn}<dialog id="{id}" data-state="{name}" class="{classes}"{data_src}>
   <h2 class="text-lg font-semibold">{title}</h2>
   <div class="mt-2 text-sm text-[var(--muted-foreground)]">{body}</div>
   <form method="dialog" class="mt-6 flex justify-end"><button class="rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 text-sm font-medium">Close</button></form>
-</dialog>"#
+</dialog>"#,
+        trigger_btn = trigger_button(open_tag, &id, &trigger)
     )
 }
 
@@ -457,13 +483,13 @@ pub fn catalog() -> serde_json::Value {
         },
         {
             "name": "ui-dialog",
-            "attrs": ["trigger", "name"],
+            "attrs": ["trigger", "trigger-variant", "trigger-icon", "name"],
             "slots": ["ui-dialog-title", "ui-dialog-body"],
-            "usage": "<ui-dialog trigger=\"Delete\" name=\"confirm\"><ui-dialog-title>Sure?</ui-dialog-title><ui-dialog-body>No undo.</ui-dialog-body></ui-dialog>"
+            "usage": "<ui-dialog trigger=\"Delete\" trigger-variant=\"destructive\" name=\"confirm\"><ui-dialog-title>Sure?</ui-dialog-title><ui-dialog-body>No undo.</ui-dialog-body></ui-dialog>"
         },
         {
             "name": "ui-sheet",
-            "attrs": ["trigger", "name", "side"],
+            "attrs": ["trigger", "trigger-variant", "trigger-icon", "name", "side"],
             "slots": ["ui-sheet-title", "ui-sheet-body"],
             "usage": "<ui-sheet trigger=\"Menu\" name=\"nav\" side=\"right\"><ui-sheet-title>Menu</ui-sheet-title><ui-sheet-body>Links here.</ui-sheet-body></ui-sheet>"
         },
@@ -511,6 +537,52 @@ mod tests {
         assert!(out.contains("<dialog") && out.contains(r#"data-state="confirm""#));
         assert!(out.contains("Sure?") && out.contains("No undo.") && out.contains(">Delete<"));
         assert!(!out.contains("<ui-"));
+    }
+
+    #[test]
+    fn dialog_trigger_variant_maps_to_button_classes() {
+        let primary = expand_primitives(
+            r#"<ui-dialog trigger="Del" name="d"><ui-dialog-title>T</ui-dialog-title><ui-dialog-body>B</ui-dialog-body></ui-dialog>"#,
+        );
+        assert!(primary.contains("bg-[var(--primary)]") && primary.contains("text-[var(--primary-foreground)]"));
+
+        let destructive = expand_primitives(
+            r#"<ui-dialog trigger="Del" trigger-variant="destructive" name="d"><ui-dialog-title>T</ui-dialog-title><ui-dialog-body>B</ui-dialog-body></ui-dialog>"#,
+        );
+        assert!(destructive.contains("bg-[var(--destructive)]") && destructive.contains("text-[var(--destructive-foreground)]"));
+        assert!(!destructive.contains("bg-[var(--primary)]"));
+
+        let outline = expand_primitives(
+            r#"<ui-dialog trigger="Del" trigger-variant="outline" name="d"><ui-dialog-title>T</ui-dialog-title><ui-dialog-body>B</ui-dialog-body></ui-dialog>"#,
+        );
+        assert!(outline.contains("border border-[var(--input)]") && outline.contains("bg-[var(--background)]"));
+
+        let ghost = expand_primitives(
+            r#"<ui-dialog trigger="Del" trigger-variant="ghost" name="d"><ui-dialog-title>T</ui-dialog-title><ui-dialog-body>B</ui-dialog-body></ui-dialog>"#,
+        );
+        assert!(ghost.contains("text-[var(--foreground)]") && ghost.contains("hover:bg-[var(--accent)]"));
+        assert!(!ghost.contains("bg-[var(--primary)]") && !ghost.contains("bg-[var(--destructive)]"));
+    }
+
+    #[test]
+    fn dialog_trigger_icon_renders() {
+        let out = expand_primitives(
+            r#"<ui-dialog trigger="Del" trigger-icon="<svg></svg>" name="d"><ui-dialog-title>T</ui-dialog-title><ui-dialog-body>B</ui-dialog-body></ui-dialog>"#,
+        );
+        assert!(out.contains(r#"<span class="mr-2 size-4 shrink-0"><svg></svg>"#) && out.contains(">Del<"));
+    }
+
+    #[test]
+    fn sheet_trigger_variant_maps_to_button_classes() {
+        let destructive = expand_primitives(
+            r#"<ui-sheet trigger="Del" trigger-variant="destructive" name="s"><ui-sheet-title>T</ui-sheet-title><ui-sheet-body>B</ui-sheet-body></ui-sheet>"#,
+        );
+        assert!(destructive.contains("bg-[var(--destructive)]") && destructive.contains("text-[var(--destructive-foreground)]"));
+
+        let outline = expand_primitives(
+            r#"<ui-sheet trigger="Del" trigger-variant="outline" name="s"><ui-sheet-title>T</ui-sheet-title><ui-sheet-body>B</ui-sheet-body></ui-sheet>"#,
+        );
+        assert!(outline.contains("border border-[var(--input)]") && outline.contains("bg-[var(--background)]"));
     }
 
     #[test]
