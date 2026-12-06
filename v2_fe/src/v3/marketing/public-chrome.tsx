@@ -2,6 +2,7 @@
 /// `tf-public-footer`. Used by the marketing pages and (variant "auth") by the
 /// auth pages in group 2.
 import { Link } from "react-router-dom"
+import { TaskFlowMark } from "@/components/brand/taskflow-mark"
 import { MenuIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
@@ -28,13 +29,8 @@ export function BrandMark({ className }: { className?: string }) {
       aria-label="TaskFlow home"
       className={cn("flex items-center gap-2 rounded-md font-semibold tracking-tight text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring", className)}
     >
-      <span className="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground" aria-hidden="true">
-        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M4 7h9" />
-          <path d="M4 12h16" />
-          <path d="M11 17h9" />
-        </svg>
-      </span>
+      {/* #1120: the mark, direction A "Lanes". */}
+      <TaskFlowMark size={28} />
       <span className="text-base">TaskFlow</span>
     </Link>
   )
