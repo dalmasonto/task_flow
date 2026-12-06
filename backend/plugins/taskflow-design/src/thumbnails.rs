@@ -307,15 +307,27 @@ pub async fn thumbnails(
     let mut pending = Vec::new();
     let mut asked: std::collections::HashSet<(String, String, String)> = std::collections::HashSet::new();
     let mut requested = Vec::new();
+    // Only real devices and the project's own themes (one at a time): anything
+    // else would queue renders, and a whole warm-up, per made-up name.
+    let declared = crate::tokens::load_project_tokens_doc(project).await.declared_themes();
+    let renderable = |item: &ThumbItem| {
+        let theme = crate::screenshots::Theme::parse(&item.theme);
+        crate::screenshots::viewport_for(&item.device).is_some()
+            && !matches!(theme, crate::screenshots::Theme::All | crate::screenshots::Theme::Both)
+            && crate::screenshots::check_theme(&theme, &declared).is_ok()
+    };
     for item in input.items {
         let Some(stamp) = stamps.get(&item.route) else { continue };
+        if !renderable(&item) {
+            continue;
+        }
         let key = format!("{}|{}|{}", item.route, item.device, item.theme);
         let hit = stored
             .iter()
             .find(|t| t.route == item.route && t.device == item.device && t.theme == item.theme && &t.stamp == stamp);
         if let Some(t) = hit {
             ready.insert(key, serde_json::json!(umbral::orm::FileField::from(t.file.as_str()).url()));
-        } else if available && crate::screenshots::viewport_for(&item.device).is_some() {
+        } else if available {
             requested.push(Job { project, route: item.route.clone(), device: item.device.clone(), theme: item.theme.clone(), stamp: stamp.clone() });
             pending.push(key);
         }

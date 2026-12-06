@@ -140,6 +140,12 @@ async fn the_thumbnail_endpoint() {
     let b = app.post_json_as(user.id, &url, &ask(&["/"])).await.json();
     assert_eq!(b["pending"], json!([key("/")]), "stale after a write: {b}");
 
+    // Only the project's own themes are rendered: a made-up theme name would
+    // otherwise queue (and warm) a whole project's worth of renders per name.
+    let bogus = json!({ "items": [{ "route": "/about", "device": "iphone-16-pro", "theme": "made-up-1" }] });
+    let b = app.post_json_as(user.id, &url, &bogus).await.json();
+    assert_eq!(b["pending"], json!([]), "an undeclared theme is ignored: {b}");
+
     let (outsider, _) = app.create_member_with_project().await;
     assert_eq!(app.post_json_as(outsider.id, &url, &ask(&["/"])).await.status(), 404);
 }
