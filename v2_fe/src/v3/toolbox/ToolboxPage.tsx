@@ -198,7 +198,7 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
           </div>
         </div>
         {entry.title && entry.title !== entry.name ? <p className="font-medium">{entry.title}</p> : null}
-        <p className="text-sm text-muted-foreground">{shown.description}</p>
+        <p className="text-sm text-muted-foreground">{entry.description}</p>
         <p className="text-xs text-muted-foreground">
           Saved by {entry.author_label}, version {entry.version}
           {entry.updated_at ? `, updated ${timeAgo(entry.updated_at, now)?.toLowerCase()}` : ""}
@@ -213,6 +213,7 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
             Viewing <span className="font-mono">v{older.version}</span>, saved by {older.author_label}
             {older.created_at ? ` ${timeAgo(older.created_at, now)?.toLowerCase()}` : ""}
             {older.note ? <span className="text-muted-foreground italic">: {older.note}</span> : null}
+            {older.description !== entry.description ? <span className="block text-muted-foreground">Description then: {older.description}</span> : null}
           </span>
           <span className="ml-auto flex gap-1">
             <Button size="sm" variant="ghost" onClick={() => setViewing(null)}>
