@@ -1050,3 +1050,29 @@ fn edge_ids_are_e_then_one_past_the_largest_numeric_suffix() {
     assert_eq!(mint_edge_id(&ids(&["eabc", "x9", "e", "e-4", "e3x"])), "e1");
     assert_eq!(mint_edge_id(&ids(&["e009", "gfoo"])), "e10");
 }
+
+// #1061: the app list. Real folder names, each listed once, names unique; it
+// survives the forgiving read (apps are folders, not pages).
+#[test]
+fn apps_are_validated_and_survive_filtering() {
+    use taskflow_design::layout_doc::LayoutApp;
+    let app = |slug: &str, name: &str| LayoutApp { slug: slug.into(), name: name.into() };
+    let with = |apps: Vec<LayoutApp>| LayoutDoc { apps, ..default_doc() };
+
+    let ok = validate(with(vec![app("admin", "Admin"), app("site", " Website ")]), &[]).expect("a valid app list");
+    assert_eq!(ok.apps, vec![app("admin", "Admin"), app("site", "Website")], "names are trimmed, order kept");
+
+    for (bad, why) in [
+        (vec![app("Admin", "A")], "uppercase slug"),
+        (vec![app("preview", "P")], "reserved slug"),
+        (vec![app("a/b", "AB")], "slash in slug"),
+        (vec![app("a", "")], "empty name"),
+        (vec![app("a", "One"), app("a", "Two")], "slug twice"),
+        (vec![app("a", "Same"), app("b", "same")], "name twice"),
+    ] {
+        assert!(validate(with(bad), &[]).is_err(), "{why} must be refused");
+    }
+
+    let kept = filter_to_known(with(vec![app("admin", "Admin")]), &[]);
+    assert_eq!(kept.apps.len(), 1, "an app with no pages yet stays listed");
+}

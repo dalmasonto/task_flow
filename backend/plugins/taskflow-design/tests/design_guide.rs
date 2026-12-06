@@ -14,7 +14,7 @@ async fn index_lists_every_topic() {
     let r = app.get_as_agent(&key, "/api/taskflow/agents/design/guide").await;
     assert_eq!(r.status(), 200);
     let text = r.json()["text"].as_str().unwrap().to_string();
-    for t in ["tokens", "fonts", "flow", "primitives", "pages"] {
+    for t in ["tokens", "fonts", "flow", "primitives", "pages", "apps"] {
         assert!(text.contains(t), "index lacks {t}");
     }
     assert!(text.len() < 1200, "index must stay short: {}", text.len());
@@ -41,7 +41,7 @@ async fn unknown_topic_is_400_listing_topics() {
     let (_p, key) = agent(&app).await;
     let r = app.get_as_agent(&key, "/api/taskflow/agents/design/guide?topic=colours").await;
     assert_eq!(r.status(), 400);
-    assert_eq!(r.json()["topics"].as_array().unwrap().len(), 5);
+    assert_eq!(r.json()["topics"].as_array().unwrap().len(), taskflow_design::guide::TOPICS.len());
 }
 
 #[tokio::test(flavor = "multi_thread")]

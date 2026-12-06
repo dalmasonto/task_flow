@@ -2,14 +2,15 @@
 //! Lives in the backend so a deploy updates it without waiting for every
 //! machine's global MCP install (same reason the old AUTHORING_GUIDE lived here).
 
-pub const TOPICS: &[&str] = &["tokens", "fonts", "flow", "primitives", "pages"];
+pub const TOPICS: &[&str] = &["tokens", "fonts", "flow", "primitives", "pages", "apps"];
 
 const INDEX: &str = "Design guide — call design_guide with a topic:\n\
 - tokens: the shadcn colour names, light/dark and named themes, radius, the classes to write (bg-primary…), what is rejected. Read before your first design write.\n\
 - fonts: adding a webfont (a token plus styles/resources.json).\n\
 - flow: groups, page order and links between screens; design_arrange vs single operations.\n\
 - primitives: the built-in <ui-accordion|dialog|sheet|tabs> components with examples.\n\
-- pages: page rules, links between pages, back buttons, images and motion.";
+- pages: page rules, links between pages, back buttons, images and motion.\n\
+- apps: several apps in one design project (a landing site, an admin, a user app), their routes and homes.";
 
 const TOKENS: &str = r#"# Tokens — shadcn vocabulary
 
@@ -76,6 +77,19 @@ const PAGES_RULES: &str = r#"# Pages
 A page is a BODY FRAGMENT: no <html>/<head>/<body>, no <style> blocks, no raw <header>/<nav>/<footer>/<aside> — register a component (design_write_component) and use it, so every page shares it. Repeat UI once as a component, not five times as markup. Use the ui-* primitives (topic "primitives") for accordions, dialogs, sheets and tabs.
 
 BEFORE renaming or auditing copy anywhere in the design (a product name, a phrase that should be gone, a consistency pass), call design_search first — ONE call answers "which pages mention this, and where", so you read and edit ONLY the pages (and components) it returns. Reading every page to find a term is never the right move, and a component it names is edited ONCE for every route that uses it. Search is whole-word by default; add scope "attributes" for alt/title/aria-label/placeholder/value, and scope "code" when you also mean class names and ids.
+"#;
+
+/// #1061: several apps in one design project.
+const APPS: &str = r#"# Apps — several UIs in one design project
+
+One project can hold several apps that share a backend but not a UI: a landing site, an admin dashboard, a user-facing app. Each app is a FOLDER of pages; the tokens (colours, fonts) and components are shared by all of them.
+
+- The DEFAULT app is the pages you already know: `/` (home) and `/<page>`.
+- An app's HOME is `/<app>/`, with the trailing slash (file pages/<app>/index.html). Its pages are `/<app>/<page>` (pages/<app>/<page>.html). One level only: `/<app>/<page>/<more>` is refused.
+- App names: lowercase letters, digits, - or _. `preview` and `f` are reserved.
+- Create an app by writing its first page with design_write_page, e.g. route '/admin/' for its home, then '/admin/users'. The app shows up in the switcher as soon as it has a page.
+- Links: `<a href="/admin/users">` inside the admin app, `<a href="/admin/">` (or "/admin" when no page is called admin) to its home, `<a href="/">` back to the default app's home. The composer rewrites them all.
+- Before designing, ask which app a screen belongs to when it isn't obvious; a dashboard screen in the landing app (or the reverse) is the mistake this structure exists to prevent.
 "#;
 
 /// Moved verbatim from the old `AUTHORING_GUIDE`: links, back, media.
@@ -157,6 +171,7 @@ pub fn text(topic: Option<&str>) -> Result<String, ()> {
         Some("fonts") => Ok(FONTS.to_string()),
         Some("flow") => Ok(FLOW.to_string()),
         Some("pages") => Ok(format!("{PAGES_RULES}\n{PAGES}")),
+        Some("apps") => Ok(APPS.to_string()),
         Some("primitives") => Ok(format!(
             "# Primitives\n\nBuilt-in components the server expands — use them instead of hand-building these widgets. They are styled with the shadcn tokens.\n\n{}",
             serde_json::to_string_pretty(&crate::primitives::catalog()).unwrap_or_default()

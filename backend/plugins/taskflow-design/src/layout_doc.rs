@@ -435,6 +435,18 @@ pub struct LayoutGroup {
     pub routes: Vec<String>,
 }
 
+/// #1061: an app of the design project: the folder its pages live in
+/// (`pages/<slug>/`, routes `/<slug>/...`) and the name people see. An app can
+/// be listed before it has a page; one whose pages exist but that is not
+/// listed shows under its slug.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayoutApp {
+    pub slug: String,
+    pub name: String,
+}
+
+pub const MAX_APPS: usize = 24;
+
 // Not `Eq`: `positions` holds floats.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -459,6 +471,10 @@ pub struct LayoutDoc {
     /// bytes are stable across writes.
     #[serde(default)]
     pub positions: BTreeMap<String, FlowPosition>,
+    /// #1061: the project's apps, in the order the switcher shows them. The
+    /// default app (pages at `/`, `/<page>`) is implicit and never listed.
+    #[serde(default)]
+    pub apps: Vec<LayoutApp>,
 }
 
 /// What a project has before anyone has arranged anything: today's view, every
@@ -471,6 +487,7 @@ pub fn default_doc() -> LayoutDoc {
         page_labels: HashMap::new(),
         edges: Vec::new(),
         positions: BTreeMap::new(),
+        apps: Vec::new(),
     }
 }
 
@@ -494,6 +511,7 @@ pub fn to_value(doc: &LayoutDoc) -> serde_json::Value {
 /// manifest. Names are trimmed and the document comes back normalised, so what
 /// is stored is exactly what a later read will parse.
 pub fn validate(doc: LayoutDoc, known_routes: &[String]) -> Result<LayoutDoc, String> {
+    let apps = validate_apps(doc.apps)?;
     if doc.groups.len() > MAX_GROUPS {
         return Err(format!("at most {MAX_GROUPS} page groups are allowed"));
     }
@@ -617,7 +635,38 @@ pub fn validate(doc: LayoutDoc, known_routes: &[String]) -> Result<LayoutDoc, St
         );
     }
 
-    Ok(LayoutDoc { view: doc.view, route_order, groups, page_labels, edges, positions })
+    Ok(LayoutDoc { view: doc.view, route_order, groups, page_labels, edges, positions, apps })
+}
+
+/// #1061: an app list is a set of real folder names, each named once.
+fn validate_apps(apps: Vec<LayoutApp>) -> Result<Vec<LayoutApp>, String> {
+    if apps.len() > MAX_APPS {
+        return Err(format!("at most {MAX_APPS} apps are allowed"));
+    }
+    let mut slugs: HashSet<String> = HashSet::new();
+    let mut names: HashSet<String> = HashSet::new();
+    let mut out = Vec::with_capacity(apps.len());
+    for app in apps {
+        let slug = app.slug.trim().to_string();
+        if !crate::manifest::is_app_name(&slug) {
+            return Err(format!(
+                "\"{slug}\" can't be an app: use lowercase letters, digits, - or _, and not {}",
+                crate::manifest::RESERVED_APPS.join(" or ")
+            ));
+        }
+        let name = app.name.trim().to_string();
+        if name.is_empty() || name.chars().count() > MAX_GROUP_NAME {
+            return Err(format!("an app name is 1 to {MAX_GROUP_NAME} characters"));
+        }
+        if !slugs.insert(slug.clone()) {
+            return Err(format!("the app \"{slug}\" is listed twice"));
+        }
+        if !names.insert(name.to_lowercase()) {
+            return Err(format!("the app name \"{name}\" is already used"));
+        }
+        out.push(LayoutApp { slug, name });
+    }
+    Ok(out)
 }
 
 /// The presentation order — the FLOW — resolved over the pages the project
@@ -748,6 +797,8 @@ pub fn filter_to_known(doc: LayoutDoc, known_routes: &[String]) -> LayoutDoc {
             .into_iter()
             .filter(|(route, _)| known.contains(route.as_str()))
             .collect(),
+        // Apps are folders, not pages: a list entry stays until it is removed.
+        apps: doc.apps,
     }
 }
 
@@ -830,6 +881,7 @@ mod rename_tests {
             page_labels: [("/a".to_string(), "Alpha".to_string())].into_iter().collect(),
             edges: vec![FlowEdge { id: "e1".into(), from: "/a".into(), to: "/b".into(), label: Some("next".into()) }],
             positions: [("/a".to_string(), FlowPosition { x: 1.0, y: 2.0 })].into_iter().collect(),
+            apps: Vec::new(),
         }
     }
 

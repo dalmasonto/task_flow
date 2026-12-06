@@ -701,10 +701,9 @@ fn rewrite_hrefs(html: &str, base: &str, routes: &[String], is_root: bool) -> St
         let path = &href[..path_end];
         let suffix = &href[path_end..];
 
-        // A trailing slash is not a route. Only the ROOT is registered in both
-        // shapes; for a child route, `/s/{token}/app/` 404s where
-        // `/s/{token}/app` serves, so the match is made on the slashless path
-        // and the rewrite emits the route's own spelling.
+        // A trailing slash is not a route, except an app's home (#1061,
+        // `/admin/`), which the absolute arm below tries first. The rewrite
+        // always emits the route's own spelling.
         let route_path = if path == "/" {
             "/"
         } else {
@@ -736,7 +735,18 @@ fn rewrite_hrefs(html: &str, base: &str, routes: &[String], is_root: bool) -> St
                 // either would nest the prefix.
                 None
             } else {
-                routes.iter().find(|r| r.as_str() == route_path)
+                // #1061: the exact spelling first (an app home is `/admin/`),
+                // then the slashless one (`/pricing/` is the `/pricing` page),
+                // then an app home spelled without its slash (`/admin`, when
+                // no page is called `admin`).
+                routes
+                    .iter()
+                    .find(|r| r.as_str() == path)
+                    .or_else(|| routes.iter().find(|r| r.as_str() == route_path))
+                    .or_else(|| {
+                        let home = format!("{route_path}/");
+                        routes.iter().find(|r| **r == home)
+                    })
             }
         } else if is_root {
             // Relative, on the root page: see the doc comment. Resolved the way

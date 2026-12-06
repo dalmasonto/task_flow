@@ -503,7 +503,7 @@ async fn build_tooling_paths_are_rejected() {
 async fn traversal_and_nesting_are_rejected() {
     let app = TestApp::new().await;
     let (user_id, project_id) = seed_minimal_project(&app).await;
-    for path in ["../escape.html", "pages/deep/thing.html", "/abs.html", "pages\\win.html"] {
+    for path in ["../escape.html", "pages/deep/er/thing.html", "components/deep/x.js", "pages/preview/x.html", "/abs.html", "pages\\win.html"] {
         let res = app
             .put_json_as(
                 user_id,
@@ -856,4 +856,50 @@ fn sandbox_token_rejects_forgery_and_expiry() {
     assert_eq!(taskflow_design::sandbox::verify(&tok), Some(7));
     let forged = tok.replacen("7.", "8.", 1);
     assert_ne!(taskflow_design::sandbox::verify(&forged), Some(8));
+}
+
+// #1061: apps. A page may sit in one app folder; the app's home is `/<app>/`,
+// its pages `/<app>/<page>`, both in the manifest with their app and both
+// served by the sandbox, with links between them rewritten.
+#[tokio::test(flavor = "multi_thread")]
+async fn app_pages_are_listed_served_and_linked() {
+    let app = TestApp::new().await;
+    let (user_id, project_id) = seed_minimal_project(&app).await;
+    for (path, content) in [
+        ("pages/admin/index.html", r#"<main><h1>Admin home</h1><a href="/admin/users">Users</a></main>"#),
+        ("pages/admin/users.html", r#"<main><h1>Admin users</h1><a href="/admin">Back</a></main>"#),
+    ] {
+        let res = app
+            .put_json_as(user_id, &format!("/api/design/{project_id}/file"), &json!({ "path": path, "content": content }))
+            .await;
+        assert_eq!(res.status(), 201, "write of {path} failed: {}", res.text());
+    }
+
+    let manifest = app.get_as(user_id, &format!("/api/design/{project_id}/manifest")).await.json();
+    let routes = manifest["routes"].as_array().expect("routes");
+    let home = routes.iter().find(|r| r["path"] == "/admin/").expect("the admin home is a route");
+    assert_eq!(home["app"], "admin");
+    assert_eq!(home["title"], "Admin");
+    let users = routes.iter().find(|r| r["path"] == "/admin/users").expect("an admin page is a route");
+    assert_eq!(users["app"], "admin");
+    assert_eq!(users["file"], "pages/admin/users.html");
+    for r in routes.iter().filter(|r| !r["path"].as_str().unwrap_or("").starts_with("/admin")) {
+        assert!(r["app"].is_null(), "default-app pages carry no app: {r}");
+    }
+
+    let token = taskflow_design::sandbox::mint(project_id);
+    let home_html = app.get_sandbox(&format!("/s/{token}/admin/")).await;
+    assert_eq!(home_html.status(), 200, "the app home serves");
+    let home_html = home_html.text();
+    assert!(home_html.contains("Admin home"));
+    assert!(home_html.contains(&format!("href=\"/s/{token}/admin/users\"")), "app link rewritten: {home_html}");
+
+    let users_html = app.get_sandbox(&format!("/s/{token}/admin/users")).await;
+    assert_eq!(users_html.status(), 200, "an app page serves");
+    let users_html = users_html.text();
+    assert!(users_html.contains("Admin users"));
+    // `/admin` (no page of that name) is the app's home.
+    assert!(users_html.contains(&format!("href=\"/s/{token}/admin/\"")), "home link rewritten: {users_html}");
+
+    assert_eq!(app.get_sandbox(&format!("/s/{token}/admin/missing")).await.status(), 404);
 }

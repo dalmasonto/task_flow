@@ -880,7 +880,8 @@ mod tests {
         spec.variants = (0..3).map(|i| variant(&format!("v{i}"))).collect();
         assert!(validate_spec(&spec).is_err(), "36 cells is over the limit");
         spec.routes.truncate(2);
-        spec.routes[0] = route("/nested/page");
+        // #1061: one app level is a page (`/admin/users`); two levels are not.
+        spec.routes[0] = route("/a/b/c");
         assert!(validate_spec(&spec).is_err(), "not a page route");
     }
 }

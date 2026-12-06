@@ -16,8 +16,11 @@ use crate::tokens::{TokensDoc, category_to_var_name};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RouteEntry {
-    /// URL path served inside the sandbox frame: `/` or `/settings`.
+    /// URL path served inside the sandbox frame: `/`, `/settings`, or an app's
+    /// `/admin/` (home) and `/admin/users` (#1061).
     pub path: String,
+    /// #1061: the app this page belongs to; `None` for the default app.
+    pub app: Option<String>,
     /// The page fragment backing it.
     pub file: String,
     /// Human title derived from the filename (`settings.html` → `Settings`).
@@ -137,30 +140,77 @@ pub struct DesignManifest {
     pub themes: Vec<ThemeInfo>,
 }
 
-/// The route a page file serves: `pages/index.html` → `/`, else `/<stem>`.
-pub fn route_for_page(path: &str) -> Option<String> {
-    let stem = path.strip_prefix("pages/")?.strip_suffix(".html")?;
-    if stem.is_empty() || stem.contains('/') {
-        return None;
-    }
-    Some(if stem == "index" {
-        "/".to_string()
-    } else {
-        format!("/{stem}")
-    })
+/// #1061: app folders that would shadow the sandbox's own paths
+/// (`/s/{token}/preview/...`, `/s/{token}/f/...`).
+pub const RESERVED_APPS: &[&str] = &["preview", "f"];
+
+/// A page or app name: lowercase letters, digits, `-` and `_`, starting with a
+/// letter or digit. The same rule the path validator applies to file names.
+fn is_segment(s: &str) -> bool {
+    let lower_or_digit = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    s.chars().next().is_some_and(lower_or_digit) && s.chars().all(|c| lower_or_digit(c) || c == '-' || c == '_')
 }
 
-/// Inverse of [`route_for_page`] for lookups by route.
+/// An app folder name: a segment that isn't reserved.
+pub fn is_app_name(s: &str) -> bool {
+    is_segment(s) && !RESERVED_APPS.contains(&s)
+}
+
+/// The route a page file serves.
+///
+/// - `pages/index.html` → `/`, `pages/<stem>.html` → `/<stem>` (the default app);
+/// - #1061, one app level: `pages/<app>/index.html` → `/<app>/` (the app's
+///   home; the trailing slash keeps it apart from a page named `<app>`) and
+///   `pages/<app>/<stem>.html` → `/<app>/<stem>`.
+pub fn route_for_page(path: &str) -> Option<String> {
+    let rest = path.strip_prefix("pages/")?.strip_suffix(".html")?;
+    match rest.split_once('/') {
+        None => {
+            if !is_segment(rest) {
+                return None;
+            }
+            Some(if rest == "index" { "/".to_string() } else { format!("/{rest}") })
+        }
+        Some((app, stem)) => {
+            if !is_app_name(app) || !is_segment(stem) {
+                return None;
+            }
+            Some(if stem == "index" { format!("/{app}/") } else { format!("/{app}/{stem}") })
+        }
+    }
+}
+
+/// Inverse of [`route_for_page`] for lookups by route. `/x/` is app `x`'s
+/// home; `/x/y/` is read as `/x/y` (only an app home keeps its slash).
 pub fn page_path_for_route(route: &str) -> Option<String> {
-    let route = route.trim_end_matches('/');
-    if route.is_empty() {
+    let route = route.trim();
+    if route.is_empty() || route == "/" {
         return Some("pages/index.html".to_string());
     }
-    let stem = route.strip_prefix('/')?;
-    if stem.is_empty() || stem.contains('/') || !stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        return None;
+    let body = route.strip_prefix('/')?;
+    let (body, slash) = match body.strip_suffix('/') {
+        Some(b) => (b, true),
+        None => (body, false),
+    };
+    match body.split_once('/') {
+        None if slash => is_app_name(body).then(|| format!("pages/{body}/index.html")),
+        None => is_segment(body).then(|| format!("pages/{body}.html")),
+        Some((app, stem)) => (is_app_name(app) && is_segment(stem) && !stem.contains('/'))
+            .then(|| format!("pages/{app}/{stem}.html")),
     }
-    Some(format!("pages/{stem}.html"))
+}
+
+/// The app a route belongs to: `None` for the default app's pages.
+pub fn app_of_route(route: &str) -> Option<String> {
+    let body = route.strip_prefix('/')?;
+    let (app, _) = body.split_once('/')?;
+    is_app_name(app).then(|| app.to_string())
+}
+
+/// A route in its one stored spelling (`/x/y/` → `/x/y`, `/x/` stays an app
+/// home), or `None` when it names no page.
+pub fn canonical_route(route: &str) -> Option<String> {
+    route_for_page(&page_path_for_route(route)?)
 }
 
 fn title_for(stem: &str) -> String {
@@ -242,15 +292,23 @@ pub fn build(project_id: i64, files: &[DesignFile], revision: i64) -> DesignMani
             DesignFileKind::Page => {
                 if let Some(route) = route_for_page(&f.path) {
                     pages.push((route.clone(), f.content.clone()));
+                    let stem = f
+                        .path
+                        .strip_prefix("pages/")
+                        .and_then(|p| p.strip_suffix(".html"))
+                        .unwrap_or("page");
+                    // An app's own page is titled by its last segment; its home
+                    // by the app's name ("admin/index" → "Admin").
+                    let titled = match stem.split_once('/') {
+                        Some((app, "index")) => app,
+                        Some((_, page)) => page,
+                        None => stem,
+                    };
                     routes.push(RouteEntry {
+                        app: app_of_route(&route),
                         path: route,
                         file: f.path.clone(),
-                        title: title_for(
-                            f.path
-                                .strip_prefix("pages/")
-                                .and_then(|p| p.strip_suffix(".html"))
-                                .unwrap_or("page"),
-                        ),
+                        title: title_for(titled),
                         version: f.version,
                     });
                 }
@@ -419,6 +477,40 @@ pub fn to_json(manifest: &DesignManifest) -> Value {
 
 #[cfg(test)]
 mod tests {
+
+    // #1061: one app level, round-tripping both ways.
+    #[test]
+    fn app_pages_map_to_routes_and_back() {
+        let cases = [
+            ("pages/index.html", "/"),
+            ("pages/pricing.html", "/pricing"),
+            ("pages/admin/index.html", "/admin/"),
+            ("pages/admin/users.html", "/admin/users"),
+        ];
+        for (path, route) in cases {
+            assert_eq!(route_for_page(path).as_deref(), Some(route), "{path}");
+            assert_eq!(page_path_for_route(route).as_deref(), Some(path), "{route}");
+        }
+        assert_eq!(app_of_route("/admin/users").as_deref(), Some("admin"));
+        assert_eq!(app_of_route("/admin/").as_deref(), Some("admin"));
+        assert_eq!(app_of_route("/pricing"), None);
+        assert_eq!(app_of_route("/"), None);
+    }
+
+    #[test]
+    fn app_routes_refuse_depth_reserved_names_and_bad_chars() {
+        assert_eq!(route_for_page("pages/a/b/c.html"), None, "one app level only");
+        assert_eq!(route_for_page("pages/preview/x.html"), None, "reserved");
+        assert_eq!(route_for_page("pages/f/index.html"), None, "reserved");
+        assert_eq!(page_path_for_route("/a/b/c"), None);
+        assert_eq!(page_path_for_route("/preview/"), None);
+        assert_eq!(page_path_for_route("/Admin/x y"), None);
+        // A non-home trailing slash reads as the page; an app home keeps it.
+        assert_eq!(canonical_route("/admin/users/").as_deref(), Some("/admin/users"));
+        assert_eq!(canonical_route("/admin/").as_deref(), Some("/admin/"));
+        assert_eq!(canonical_route("/pricing").as_deref(), Some("/pricing"));
+    }
+
     use super::*;
     use crate::models::{CommentScope, CommentStatus, DesignComment};
     use umbral::orm::ForeignKey;
@@ -698,7 +790,7 @@ mod tests {
 
         // `RouteEntry` — NO `rename_all`, and still right only because none of
         // its keys has a second word. Add one and the two spellings part company.
-        assert_eq!(keys(&m["routes"][0]), ["file", "path", "title", "version"]);
+        assert_eq!(keys(&m["routes"][0]), ["app", "file", "path", "title", "version"]);
 
         // `ComponentEntry` — camelCase: this is where `usedOn`/`usageCount` come
         // from, and `phase1_storage_composer.rs` reads the SAME two off a served

@@ -64,7 +64,11 @@ export function sandboxUrl(token: string, route: string): string {
 export type DesignFileKind = "token" | "component" | "page" | "asset"
 
 export type RouteEntry = {
+  /// `/`, `/pricing`, or an app's `/admin/` (home) and `/admin/users` (#1061).
   path: string
+  /// #1061: the app this page belongs to; null for the default app. Absent
+  /// from a backend that predates apps.
+  app?: string | null
   file: string
   title: string
   /// #665: the page file's row version. Snapshot caches key on it; absent from

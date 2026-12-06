@@ -124,7 +124,31 @@ pub fn validate_path(path: &str) -> Result<(), ValidationError> {
             format!("Unknown directory `{dir}`. Use pages/, components/, styles/ or assets/."),
         );
     }
-    if name.contains('/') || name.is_empty() {
+    // #1061: a page may sit in ONE app folder (`pages/<app>/<name>.html`);
+    // nothing else nests. The app folder's own name is checked here, and the
+    // file name below like any other.
+    let name = match (dir, name.split_once('/')) {
+        ("pages", Some((app, rest))) if !rest.contains('/') => {
+            if !crate::manifest::is_app_name(app) {
+                return bad(
+                    PATH_RULE,
+                    format!(
+                        "`{app}` can't be an app folder: use lowercase letters, digits, `-` or `_`, and not {}.",
+                        crate::manifest::RESERVED_APPS.join(" or ")
+                    ),
+                );
+            }
+            rest
+        }
+        (_, Some(_)) => {
+            return bad(
+                PATH_RULE,
+                "Nesting beyond one level is not allowed (pages may sit in one app folder: pages/<app>/<name>.html).".into(),
+            );
+        }
+        (_, None) => name,
+    };
+    if name.is_empty() {
         return bad(PATH_RULE, "Nesting beyond one level is not allowed.".into());
     }
 

@@ -393,10 +393,12 @@ pub async fn render_shot(
 
 /// Build the sandbox URL the renderer should load.
 pub fn sandbox_render_url(base_url: &str, token: &str, route: &str, state: Option<&str>) -> String {
+    // The route's own spelling: an app home (#1061) keeps its slash, and any
+    // other route is put in its stored form.
     let clean = if route == "/" {
         String::new()
     } else {
-        route.trim_end_matches('/').to_string()
+        crate::manifest::canonical_route(route).unwrap_or_else(|| route.trim_end_matches('/').to_string())
     };
     let mut url = format!("{}/s/{token}{clean}", base_url.trim_end_matches('/'));
     if let Some(state) = state.filter(|s| !s.is_empty()) {

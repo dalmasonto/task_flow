@@ -1211,6 +1211,25 @@ pub async fn serve_page_root(Path(token): Path<String>, req: Request) -> Result<
     serve_sandbox_page(&token, "", req.uri().query()).await
 }
 
+/// #1061: `GET /s/{token}/{app}/`, an app's home page (`pages/<app>/index.html`).
+pub async fn serve_app_root(Path((token, app)): Path<(String, String)>, req: Request) -> Result<Response, StatusCode> {
+    if !manifest::is_app_name(&app) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    serve_sandbox_page(&token, &format!("{app}/"), req.uri().query()).await
+}
+
+/// #1061: `GET /s/{token}/{app}/{page}`, one page of an app.
+pub async fn serve_app_page(
+    Path((token, app, page)): Path<(String, String, String)>,
+    req: Request,
+) -> Result<Response, StatusCode> {
+    if !manifest::is_app_name(&app) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    serve_sandbox_page(&token, &format!("{app}/{page}"), req.uri().query()).await
+}
+
 async fn serve_sandbox_page(
     token: &str,
     route: &str,

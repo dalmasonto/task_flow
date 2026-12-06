@@ -241,8 +241,12 @@ pub async fn rename_route(
     })
 }
 
-/// `/x/` → `/x`, `/` → `/`: the stored form of a route.
+/// `/x/y/` → `/x/y`, `/` → `/`, and an app home stays `/x/` (#1061): the
+/// stored form of a route.
 fn normalize_route(route: &str) -> String {
+    if let Some(canonical) = crate::manifest::canonical_route(route.trim()) {
+        return canonical;
+    }
     let trimmed = route.trim().trim_end_matches('/');
     if trimmed.is_empty() {
         "/".to_string()
@@ -325,7 +329,10 @@ mod tests {
 
     #[test]
     fn normalizes_routes() {
-        assert_eq!(normalize_route("/x/"), "/x");
+        // #1061: one segment with a slash is an app's home; deeper, the slash
+        // goes (`/x/y/` is the page `/x/y`).
+        assert_eq!(normalize_route("/x/"), "/x/");
+        assert_eq!(normalize_route("/x/y/"), "/x/y");
         assert_eq!(normalize_route("x"), "/x");
         assert_eq!(normalize_route("/"), "/");
         assert_eq!(normalize_route("  "), "/");

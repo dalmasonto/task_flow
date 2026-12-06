@@ -200,6 +200,11 @@ pub fn router() -> Router {
         .route("/s/{token}", get(views::serve_page_root))
         .route("/s/{token}/", get(views::serve_page_root))
         .route("/s/{token}/{route}", get(views::serve_page))
+        // #1061: an app's home (`/admin/`) and its pages (`/admin/users`).
+        // `preview` and `f` are reserved app names, so the static routes below
+        // never meet a real app.
+        .route("/s/{token}/{app}/", get(views::serve_app_root))
+        .route("/s/{token}/{app}/{page}", get(views::serve_app_page))
         .route("/s/{token}/preview/{name}", get(views::serve_component_preview))
         .route("/s/{token}/f/{*path}", get(views::serve_file))
 }
