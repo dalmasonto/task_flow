@@ -16,6 +16,7 @@
 ///   converted to canvas coordinates.
 
 import "@xyflow/react/dist/style.css"
+import { useIsMobile } from "@/hooks/use-mobile"
 import {
   Background,
   BackgroundVariant,
@@ -273,6 +274,7 @@ export const DesignCanvas = memo(function DesignCanvas({
   getSandboxToken,
 }: DesignCanvasProps) {
   const rfRef = useRef<ReactFlowInstance<BoardNodeType, Edge> | null>(null)
+  const isMobile = useIsMobile()
   /** #665: the canvas's own box, which is the viewport the live window is
    *  computed against. Measured, not assumed: the pane is a flex child, and
    *  the rail opening or the window resizing changes it without a re-render of
@@ -633,7 +635,8 @@ export const DesignCanvas = memo(function DesignCanvas({
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
         <Controls showInteractive={false} position="bottom-left" />
-        <MiniMap
+        {/* Dalmas: on a phone the map covers too much of the canvas. */}
+        {isMobile ? null : <MiniMap
           pannable
           zoomable
           position="bottom-right"
@@ -641,7 +644,7 @@ export const DesignCanvas = memo(function DesignCanvas({
           nodeBorderRadius={10}
           maskColor="rgba(0, 0, 0, 0.55)"
           style={{ background: "var(--card)" }}
-        />
+        />}
         <ViewportPortal>
           {/* Selection rect: chrome-owned, drawn over the frame at the captured
               rect. ~120ms ease-out; direct manipulation stays unanimated. */}
