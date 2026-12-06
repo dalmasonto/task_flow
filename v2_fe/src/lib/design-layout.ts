@@ -37,7 +37,14 @@ export type LayoutDoc = {
   /// #508: route → fixed node position on the Flow canvas; a page with no entry
   /// is auto-placed. Same round-trip rule as `edges`.
   positions?: Record<string, FlowPosition>
+  /// #1061: the project's apps (folder slug + name), in switcher order. Same
+  /// round-trip rule as `edges`: a save PUTs the whole document, so dropping
+  /// this would wipe the app list an agent or a teammate made.
+  apps?: LayoutApp[]
 }
+
+/// #1061: an app of the design project; the default app is never listed.
+export type LayoutApp = { slug: string; name: string }
 
 export const DEFAULT_LAYOUT: LayoutDoc = { view: "rows", routeOrder: [], groups: [], pageLabels: {} }
 
@@ -112,6 +119,13 @@ export function normalizeLayout(raw: unknown): LayoutDoc {
       }
     }
     doc.positions = positions
+  }
+  if (Array.isArray(obj.apps)) {
+    doc.apps = obj.apps.flatMap((a): LayoutApp[] => {
+      if (!a || typeof a !== "object") return []
+      const c = a as Record<string, unknown>
+      return typeof c.slug === "string" && typeof c.name === "string" ? [{ slug: c.slug, name: c.name }] : []
+    })
   }
   return doc
 }

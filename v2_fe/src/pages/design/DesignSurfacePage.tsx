@@ -111,6 +111,8 @@ import {
   type CanvasView,
   type LayoutDoc,
 } from "@/lib/design-layout"
+import { appOfRoute, appsOf, appHome, isAppSlug, layoutForApp, mergeAppLayout, routesInApp } from "@/lib/design-apps"
+import { AppSwitcher } from "./app-switcher"
 import {
   DesignCanvas,
   FOCUS_BOARD_EVENT,
@@ -186,7 +188,36 @@ export function DesignSurfacePage({
   /// #662: open the project board as a dialog, without leaving this page.
   onOpenBoard?: () => void
 }) {
-  const [manifest, setManifest] = useState<DesignManifest | null>(null)
+  const [fullManifest, setManifest] = useState<DesignManifest | null>(null)
+  // #1061: the app on screen (null: the default app). Everything below that
+  // reads `manifest` sees only this app's pages; `fullManifest` is the project.
+  const [currentApp, setCurrentAppState] = useState<string | null>(null)
+  const manifest = useMemo(
+    () => (fullManifest ? { ...fullManifest, routes: routesInApp(fullManifest.routes, currentApp) } : null),
+    [fullManifest, currentApp],
+  )
+  const appRouteSet = useMemo(() => new Set((manifest?.routes ?? []).map((r) => r.path)), [manifest])
+  // Remembered per project in this browser: you come back to the app you left.
+  const setCurrentApp = useCallback(
+    (app: string | null) => {
+      setCurrentAppState(app)
+      if (!projectId) return
+      try {
+        if (app) localStorage.setItem(`taskflow.design.app.${projectId}`, app)
+        else localStorage.removeItem(`taskflow.design.app.${projectId}`)
+      } catch {
+        // Private window: remembered for this visit only.
+      }
+    },
+    [projectId],
+  )
+  // On a project change, the app you last had open there (adjusting state
+  // while rendering, React's pattern for state that follows a prop).
+  const [appFor, setAppFor] = useState<number | null>(null)
+  if (appFor !== projectId) {
+    setAppFor(projectId)
+    setCurrentAppState(storedApp(projectId))
+  }
   /** #520: which page's version history is open, by route (null = closed). */
   const [historyRoute, setHistoryRoute] = useState<string | null>(null)
   /** #665: per-route snapshot stamps — the versions a cached board image must
@@ -353,7 +384,21 @@ export function DesignSurfacePage({
   // does not name in the order it is handed, so this list is what gives them
   // their order. It is deliberately NOT the flow itself — the flow is shared
   // (`layout`), and this is per-user viewport state.
-  const [openRoutes, setOpenRoutes] = useState<string[]>([])
+  // #1061: which boards are open, across ALL apps (persisted as one list);
+  // `openRoutes` is the slice for the app on screen, and its setter only
+  // rewrites that slice, so switching apps never closes another app's boards.
+  const [allOpenRoutes, setAllOpenRoutes] = useState<string[]>([])
+  const openRoutes = useMemo(() => allOpenRoutes.filter((r) => appRouteSet.has(r)), [allOpenRoutes, appRouteSet])
+  const setOpenRoutes = useCallback(
+    (next: string[] | ((current: string[]) => string[])) =>
+      setAllOpenRoutes((all) => {
+        const slice = all.filter((r) => appRouteSet.has(r))
+        const nextSlice = (typeof next === "function" ? next(slice) : next).filter((r) => appRouteSet.has(r))
+        if (nextSlice.length === slice.length && nextSlice.every((r, i) => r === slice[i])) return all
+        return [...all.filter((r) => !appRouteSet.has(r)), ...nextSlice]
+      }),
+    [appRouteSet],
+  )
   // No dep array on purpose: `openRoutes` and `deviceIds` are read fresh every
   // render, and a scoped commit firing from a timer (see the gate's commit
   // above) must resolve against THIS render's viewport, not the one that armed
@@ -365,7 +410,11 @@ export function DesignSurfacePage({
   const seededProjectRef = useRef<number | null>(null)
   /** The SHARED arrangement (view + groups + page labels). Server-owned; see
    *  `design-layout`. */
-  const [layout, setLayout] = useState<LayoutDoc>(DEFAULT_LAYOUT)
+  const [fullLayout, setLayout] = useState<LayoutDoc>(DEFAULT_LAYOUT)
+  // #1061: the arrangement as this app's screens see it (other apps' groups
+  // left out); every save is merged back into `fullLayout` by `updateLayout`.
+  const layout = useMemo(() => layoutForApp(fullLayout, [...appRouteSet]), [fullLayout, appRouteSet])
+  const appsList = useMemo(() => appsOf(fullManifest?.routes ?? [], fullLayout.apps), [fullManifest, fullLayout.apps])
   /** False until the per-user viewport has been read from Dexie. Writes are
    *  suppressed until then so a blank first render cannot overwrite it. */
   const hydratedRef = useRef(false)
@@ -703,11 +752,11 @@ export function DesignSurfacePage({
   // whenever `manifest` changes identity and overwrite the user's live edits
   // with the (debounced, therefore stale) stored copy.
   useEffect(() => {
-    if (!projectId || !currentUser || !manifest) return
-    // The manifest can be one project behind: a switch renders once with the
-    // previous project's manifest still in state, and seeding from THAT would
+    if (!projectId || !currentUser || !fullManifest) return
+    // The fullManifest can be one project behind: a switch renders once with the
+    // previous project's fullManifest still in state, and seeding from THAT would
     // open the wrong project's pages under the new project's id.
-    if (manifest.project !== projectId) return
+    if (fullManifest.project !== projectId) return
     if (hydratedProjectRef.current === projectId) return
     hydratedProjectRef.current = projectId
     let cancelled = false
@@ -719,8 +768,8 @@ export function DesignSurfacePage({
         // `openRoutes` is restored AS STORED, and it must be in MANIFEST order —
         // the invariant every writer here that ESTABLISHES the order maintains
         // deliberately: the seed below and `openRoute` both rebuild from
-        // `manifest.routes`, the Pages panel filters the manifest, and
-        // `selectAllState.next` is the manifest's paths. The rest of the
+        // `fullManifest.routes`, the Pages panel filters the fullManifest, and
+        // `selectAllState.next` is the fullManifest's paths. The rest of the
         // inventory is not a counterexample: the two close paths
         // (`toggleRouteFromPanel`'s `else` and `closeRoute`) only `filter`, so
         // they carry whatever order they are handed through and cannot introduce
@@ -728,16 +777,16 @@ export function DesignSurfacePage({
         // what it would break is not the boards' order but the TAIL of it:
         // `resolveRouteOrder` appends the pages the flow does not name in the
         // order the open list arrives in, while the panel resolves the same tail
-        // against the manifest, so a list in some other order would make the two
+        // against the fullManifest, so a list in some other order would make the two
         // disagree about pages the user never moved.
         //
         // Latent rather than broken today, and not reconciled here for that
-        // reason: the manifest the server serves is sorted by path
-        // (`manifest.rs:206`), so a list stored from it reads back in manifest
+        // reason: the fullManifest the server serves is sorted by path
+        // (`fullManifest.rs:206`), so a list stored from it reads back in fullManifest
         // order. Reconciling would mean filtering and re-sorting persisted state
-        // against a manifest that may itself be a project behind — the guard
+        // against a fullManifest that may itself be a project behind — the guard
         // above — for a divergence that cannot currently arise.
-        setOpenRoutes(dropMissingRoutes(stored.openRoutes, manifest.routes.map((r) => r.path)))
+        setAllOpenRoutes(dropMissingRoutes(stored.openRoutes, fullManifest.routes.map((r) => r.path)))
         setDeviceIds(stored.deviceIds)
         setTransform(stored.transform)
         setCanvasTool(stored.canvasTool)
@@ -745,10 +794,10 @@ export function DesignSurfacePage({
         setTheme(stored.theme)
       }
       // "Already seeded" is per PROJECT, not a global flag — switching projects
-      // must seed the new project's manifest rather than read the old one's.
+      // must seed the new project's fullManifest rather than read the old one's.
       const alreadySeeded = seededProjectRef.current === projectId
       if (shouldSeedRoutes(stored, alreadySeeded)) {
-        setOpenRoutes(manifest.routes.map((r) => r.path))
+        setAllOpenRoutes(fullManifest.routes.map((r) => r.path))
       }
       seededProjectRef.current = projectId
       hydratedRef.current = true
@@ -756,7 +805,20 @@ export function DesignSurfacePage({
     return () => {
       cancelled = true
     }
-  }, [projectId, currentUser, manifest])
+  }, [projectId, currentUser, fullManifest])
+
+  // #1061: the first time an app with pages has nothing open on this visit
+  // (just switched to it, or an agent wrote its first pages), open all of its
+  // pages. Once per app per visit: closing every board yourself sticks.
+  const seededAppsRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!manifest || manifest.project !== projectId || !hydratedRef.current || seededProjectRef.current !== projectId) return
+    const key = `${projectId}:${currentApp ?? ""}`
+    if (seededAppsRef.current.has(key) || manifest.routes.length === 0) return
+    seededAppsRef.current.add(key)
+    const pages = manifest.routes.map((r) => r.path)
+    setAllOpenRoutes((all) => (all.some((r) => appRouteSet.has(r)) ? all : [...all, ...pages]))
+  }, [manifest, projectId, currentApp, appRouteSet])
 
   // #681: a page deleted while its board is open takes the board with it —
   // whoever deleted it (this viewer, an agent, the trash panel) and however
@@ -767,9 +829,11 @@ export function DesignSurfacePage({
   // hydration having finished, so neither a stale manifest nor the async
   // stored-state restore can be read as a deletion.
   useEffect(() => {
-    if (!manifest || manifest.project !== projectId || !hydratedRef.current || seededProjectRef.current !== projectId) return
-    setOpenRoutes((current) => dropMissingRoutes(current, manifest.routes.map((r) => r.path)))
-  }, [manifest, projectId])
+    if (!fullManifest || fullManifest.project !== projectId || !hydratedRef.current || seededProjectRef.current !== projectId) return
+    // #1061: the whole project's pages, so another app's open boards are not
+    // mistaken for deleted ones.
+    setAllOpenRoutes((current) => dropMissingRoutes(current, fullManifest.routes.map((r) => r.path)))
+  }, [fullManifest, projectId])
 
   // --- persist the viewport (debounced: panning fires on every pointermove) --
   useEffect(() => {
@@ -782,7 +846,8 @@ export function DesignSurfacePage({
       void writeUIState({
         userId: currentUser.id,
         projectId,
-        openRoutes,
+        // #1061: every app's open boards, not just the one on screen.
+        openRoutes: allOpenRoutes,
         deviceIds,
         transform,
         canvasTool,
@@ -792,7 +857,7 @@ export function DesignSurfacePage({
       })
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [projectId, currentUser, openRoutes, deviceIds, transform, canvasTool, rightTab, theme])
+  }, [projectId, currentUser, allOpenRoutes, deviceIds, transform, canvasTool, rightTab, theme])
 
   // The server decides validity, so a rejected save is surfaced rather than
   // swallowed — otherwise the toolbar would show a view the project does not
@@ -814,11 +879,12 @@ export function DesignSurfacePage({
   // (or has not arrived), `filterRouteOrder` is handed `null` and drops nothing.
   const updateLayout = useCallback(
     (next: LayoutDoc) => {
-      const previous = layout
-      const safe = filterRouteOrder(
-        next,
-        manifest?.project === projectId ? manifest.routes.map((route) => route.path) : null,
-      )
+      const previous = fullLayout
+      // #1061: the edit was made on this app's view; merge it back so the other
+      // apps' order, groups, labels and arrows stay as they were.
+      const allRoutes = fullManifest?.project === projectId ? fullManifest.routes.map((route) => route.path) : null
+      const merged = allRoutes ? mergeAppLayout(fullLayout, next, [...appRouteSet], allRoutes) : next
+      const safe = filterRouteOrder(merged, allRoutes)
       setLayout(safe)
       if (!projectId) return
       saveLayout(projectId, safe).catch((err: Error) => {
@@ -826,7 +892,7 @@ export function DesignSurfacePage({
         setError(err.message)
       })
     },
-    [layout, projectId, manifest],
+    [fullLayout, projectId, fullManifest, appRouteSet],
   )
 
   // #508: what the canvas's Flow view edits — the layout itself, saved the
@@ -879,15 +945,19 @@ export function DesignSurfacePage({
   const openRoute = useCallback(
     (route: string) => {
       setFocusedRoute(route)
-      setOpenRoutes((current) => {
+      // #1061: a page of another app (a chat chip, the palette) takes you to
+      // that app, rather than opening a board you could not see.
+      const app = appOfRoute(route)
+      if (app !== currentApp) setCurrentApp(app)
+      setAllOpenRoutes((current) => {
         if (current.includes(route)) return current
         const set = new Set([...current, route])
-        return (manifest?.routes ?? [])
+        return (fullManifest?.routes ?? [])
           .map((r) => r.path)
           .filter((path) => set.has(path))
       })
     },
-    [manifest],
+    [fullManifest, currentApp, setCurrentApp],
   )
 
   // Toggle a route open/closed from the Pages panel, focusing the row when it
@@ -901,7 +971,7 @@ export function DesignSurfacePage({
       else setOpenRoutes((current) => current.filter((r) => r !== route))
       if (willOpen) focusBoard(artboardKey(route, deviceIds[0] ?? DEFAULT_DEVICE_ID), transform)
     },
-    [openRoutes, openRoute, deviceIds, transform],
+    [openRoutes, openRoute, setOpenRoutes, deviceIds, transform],
   )
 
   // #501: trash a page from the panel. The board closes at once (its page is
@@ -913,7 +983,7 @@ export function DesignSurfacePage({
       setOpenRoutes((current) => current.filter((r) => r !== route))
       trashDesignPage(projectId, route).catch((err: Error) => setError(err.message))
     },
-    [projectId],
+    [projectId, setOpenRoutes],
   )
 
   // #1059: trash the whole selection. One request per page, in order: a
@@ -936,7 +1006,7 @@ export function DesignSurfacePage({
         if (failed.length) setError(`Could not move ${failed.join(", ")} to the trash. Try again from the Pages panel.`)
       })()
     },
-    [projectId],
+    [projectId, setOpenRoutes],
   )
 
   // One board's screen as a PNG, from the board's ⋯ menu — the export
@@ -981,7 +1051,7 @@ export function DesignSurfacePage({
 
   const closeRoute = useCallback((route: string) => {
     setOpenRoutes((current) => current.filter((r) => r !== route))
-  }, [])
+  }, [setOpenRoutes])
 
   // --- per-board actions (the ⋯ menu on every artboard header) ---------------
   const handleReloadBoard = useCallback((key: string) => {
@@ -1295,6 +1365,15 @@ export function DesignSurfacePage({
         >
           {chatOpen ? <PanelLeftCloseIcon className="size-4" /> : <PanelLeftOpenIcon className="size-4" />}
         </Button>
+        <AppSwitcher
+          apps={appsList}
+          current={currentApp}
+          onChange={setCurrentApp}
+          onCreate={(app) => {
+            updateLayout({ ...layout, apps: [...(fullLayout.apps ?? []), app] })
+            setCurrentApp(app.slug)
+          }}
+        />
         <DevicePicker deviceIds={deviceIds} onChange={setDeviceIds} />
 
         <div className="flex items-center gap-0.5">
@@ -1543,8 +1622,10 @@ export function DesignSurfacePage({
           ) : manifest && manifest.routes.length === 0 ? (
             <EmptyCanvas
               message={
-                "No pages yet.\nPrompt an agent: “design_get_tokens, then design_write_page('/')" +
-                " — or write styles/tokens.css and pages/index.html by hand."
+                currentApp
+                  ? `No pages in ${appsList.find((a) => a.slug === currentApp)?.name ?? currentApp} yet.\nPrompt an agent: “design_write_page('${appHome(currentApp)}') for its home, then '${appHome(currentApp)}<page>'” (design_guide topic “apps”).`
+                  : "No pages yet.\nPrompt an agent: “design_get_tokens, then design_write_page('/')" +
+                    " — or write styles/tokens.css and pages/index.html by hand."
               }
             />
           ) : (
@@ -2258,3 +2339,14 @@ function isWideScreen(): boolean {
 /// #509: the stored open/closed choice for a side panel, per breakpoint class,
 /// defaulting to open on a wide screen and closed on a narrow one. Storage can
 /// throw (private mode, blocked site data) and must never break the page.
+
+/// #1061: the app last open on this project in this browser, if still valid.
+function storedApp(projectId: number | null): string | null {
+  if (!projectId) return null
+  try {
+    const stored = localStorage.getItem(`taskflow.design.app.${projectId}`)
+    return stored && isAppSlug(stored) ? stored : null
+  } catch {
+    return null
+  }
+}

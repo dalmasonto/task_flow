@@ -21,7 +21,9 @@ export const SANDBOX_ORIGIN: string =
   (import.meta.env.VITE_SANDBOX_ORIGIN as string | undefined) ?? API_BASE_URL
 
 export function sandboxUrl(token: string, route: string): string {
-  const clean = route === "/" ? "" : route.replace(/\/$/, "")
+  // An app's home (#1061, `/admin/`) keeps its slash; any other trailing
+  // slash goes, as the server's routes are spelled.
+  const clean = route === "/" ? "" : /^\/[^/]+\/$/.test(route) ? route : route.replace(/\/$/, "")
   return `${SANDBOX_ORIGIN}/s/${token}${clean}`
 }
 
