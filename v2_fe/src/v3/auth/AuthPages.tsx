@@ -68,7 +68,7 @@ export function LoginPage() {
         <FieldGroup className="gap-5">
           <Field>
             <FieldLabel htmlFor="identifier">Email or username</FieldLabel>
-            <Input id="identifier" name="identifier" autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus className={INPUT} />
+            <Input id="identifier" name="identifier" placeholder="you@example.com or your username" autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus className={INPUT} />
           </Field>
           <PasswordField
             id="password"
@@ -187,6 +187,7 @@ export function SignupPage() {
             <Input
               id="username"
               name="username"
+              placeholder="e.g. dalmas"
               autoComplete="username"
               autoCapitalize="none"
               spellCheck={false}
@@ -395,12 +396,12 @@ export function ResetPasswordPage() {
           {tokenFromLink ? null : (
             <Field data-invalid={fieldErrors.token ? true : undefined}>
               <FieldLabel htmlFor="token">Reset code</FieldLabel>
-              <Input id="token" name="token" autoComplete="one-time-code" spellCheck={false} className={INPUT} />
+              <Input id="token" name="token" placeholder="Paste the code from the email" autoComplete="one-time-code" spellCheck={false} className={INPUT} />
               {fieldErrors.token ? <FieldError>{fieldErrors.token}</FieldError> : <FieldDescription>From the email we sent you.</FieldDescription>}
             </Field>
           )}
           <PasswordField id="password" label="New password" autoComplete="new-password" error={fieldErrors.password} hint={`At least ${MIN_PASSWORD} characters.`} />
-          <PasswordField id="confirm" label="Type it again" autoComplete="new-password" error={fieldErrors.confirm} />
+          <PasswordField id="confirm" label="Type it again" placeholder="The same password again" autoComplete="new-password" error={fieldErrors.confirm} />
           <SubmitButton pending={pending} pendingLabel="Saving…">
             Save new password
           </SubmitButton>

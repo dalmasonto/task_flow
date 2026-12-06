@@ -323,12 +323,13 @@ export function OnboardingAgentsPage() {
             <FieldGroup className="mt-5 gap-4 sm:grid sm:grid-cols-2">
               <Field data-invalid={errors[i] && !/Profile|own profile/.test(errors[i]!) ? true : undefined}>
                 <FieldLabel htmlFor={`name-${i}`}>Display name</FieldLabel>
-                <Input id={`name-${i}`} value={agents[i].displayName} onChange={(e) => update(i, { displayName: e.target.value })} className="h-10 rounded-xl" />
+                <Input id={`name-${i}`} placeholder="e.g. Claude (builder)" value={agents[i].displayName} onChange={(e) => update(i, { displayName: e.target.value })} className="h-10 rounded-xl" />
               </Field>
               <Field data-invalid={errors[i] && /Profile|own profile/.test(errors[i]!) ? true : undefined}>
                 <FieldLabel htmlFor={`profile-${i}`}>Profile</FieldLabel>
                 <Input
                   id={`profile-${i}`}
+                  placeholder="e.g. builder"
                   value={agents[i].profile}
                   onChange={(e) => update(i, { profile: e.target.value.toLowerCase() })}
                   spellCheck={false}

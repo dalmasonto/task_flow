@@ -142,10 +142,13 @@ export function PasswordField({
   hint,
   error,
   action,
+  placeholder,
 }: {
   id: string
   label?: string
   autoComplete: "current-password" | "new-password"
+  /// Defaults by purpose: "Your password" to sign in, "Choose a password" to set one.
+  placeholder?: string
   hint?: ReactNode
   error?: string | null
   /// Something to put on the label row, e.g. "Forgot?".
@@ -166,6 +169,7 @@ export function PasswordField({
           name={id}
           type={shown ? "text" : "password"}
           autoComplete={autoComplete}
+          placeholder={placeholder ?? (autoComplete === "current-password" ? "Your password" : "Choose a password")}
           required
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
