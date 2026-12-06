@@ -230,6 +230,16 @@ export interface ChannelSummary {
   topic: string | null;
 }
 
+/** A room member: an agent or a person of the project, by id. */
+export interface RoomMember {
+  kind: "agent" | "user";
+  id: number;
+}
+
+export interface RoomWithMembers extends ChannelSummary {
+  members: Array<{ member_kind: string; agent: number | null; user: number | null; display_name: string }>;
+}
+
 export interface AgentSummary {
   id: number;
   display_name: string;
@@ -532,6 +542,17 @@ export class TaskflowClient {
   /** `GET /agents/channels` — channels the agent may see. */
   listChannels(): Promise<ChannelSummary[]> {
     return this.request("GET", `${API_PREFIX}/agents/channels`, { idempotent: true });
+  }
+
+  /** #1478 `POST /agents/agent/channels` — open a room and seat members in it.
+   *  Idempotent per (this agent, title): a retry returns the same room. */
+  createRoom(input: { title: string; topic?: string; members?: RoomMember[] }): Promise<RoomWithMembers> {
+    return this.request("POST", `${API_PREFIX}/agents/agent/channels`, { body: input, idempotent: true });
+  }
+
+  /** #1478 `POST /agents/agent/channels/{c}/members` — a member adds someone. */
+  addRoomMember(channel: number, member: RoomMember): Promise<RoomWithMembers> {
+    return this.request("POST", `${API_PREFIX}/agents/agent/channels/${channel}/members`, { body: member, idempotent: true });
   }
 
   /** `GET /agents/agents` — the other agents in the caller's project. */

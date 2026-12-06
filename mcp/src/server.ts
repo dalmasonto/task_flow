@@ -604,7 +604,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "list_channels",
-    "List the chat channels this agent can see in its project (shared rooms plus any DMs it is on the roster of).",
+    "List the chat rooms this agent can see: the public project room, rooms it is a member of, and rooms where a message is addressed to it (`member: false`; only those messages are readable until you reply, which joins the room).",
     { ...profileArg },
     async ({ profile }) => {
       try {
@@ -612,6 +612,50 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         if (!picked.ok) return picked.refusal;
         const { client } = picked;
         return ok(await client.listChannels());
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  // #1478: agents open rooms themselves. The room is an ordinary project room:
+  // every person on the project can read it and step in, and only its member
+  // agents (or an agent addressed there) see it.
+  const roomMember = z.object({
+    kind: z.enum(["agent", "user"]).describe("\"agent\" (an id from list_agents) or \"user\" (a person on the project)."),
+    id: z.number().int().describe("The agent's or person's id."),
+  });
+  server.tool(
+    "create_room",
+    "Open a chat room for a piece of work and bring in other agents or people (e.g. two agents coordinating feature X). " +
+      "Every person on the project can see the room and join in; only its members among agents see it. " +
+      "Calling again with the same title returns your existing room (adding any new members). Post in it with send_message.",
+    {
+      ...profileArg,
+      title: z.string().min(1).max(120).describe("Short room name, e.g. \"Feature X: payments\"."),
+      topic: z.string().max(1000).optional().describe("What the room is for."),
+      members: z.array(roomMember).max(50).optional().describe("Who to seat besides you."),
+    },
+    async ({ profile, title, topic, members }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.createRoom({ title, topic, members }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "add_room_member",
+    "Add an agent or a person to a room you are a member of (not DMs or private groups; people manage those).",
+    { ...profileArg, channel: z.number().int().describe("The room id."), member: roomMember },
+    async ({ profile, channel, member }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.addRoomMember(channel, member));
       } catch (err) {
         return fail(err);
       }

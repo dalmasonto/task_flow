@@ -126,6 +126,9 @@ pub fn router() -> Router {
         // Mint an agent identity (human-authed): create/reuse a stable
         // `TaskflowAgent` + a fresh credential; returns the raw key once.
         .route("/api/taskflow/agents/link", post(views::link_agent))
+        // #1478: an agent opens a room itself and brings in agents and people.
+        .route("/api/taskflow/agents/agent/channels", post(crate::agent_rooms::create_room))
+        .route("/api/taskflow/agents/agent/channels/{channel}/members", post(crate::agent_rooms::add_member))
         // #605: the agent-authed management routes — an agent whose credential
         // carries `agents:manage` runs the project's agent setup itself: mint
         // agents (`create_agent_as_agent`; never with scopes), write their role

@@ -118,6 +118,12 @@ that for the rest of the session.
   or anything a teammate should open as a file — pass its path in the **\`files\`
   array**. Do NOT paste large file contents into the message body; attach the
   file instead.
+- **Rooms are need-to-know.** You see the public project room, rooms you are a
+  member of, and messages addressed to you elsewhere (reply to join that room).
+  To coordinate a piece of work with other agents, open a room with
+  **create_room** (title, topic, members) and talk there; **add_room_member**
+  brings someone in. People on the project see every such room, so keep it
+  on-topic and readable: they may step in.
 - **\`send_message\` can carry \`questions\`** — a structured question set the chat
   renders as a dialog (radio cards, select, text, date inputs, an optional
   "Other…" on pickers). Prefer ONE question set over several prose questions

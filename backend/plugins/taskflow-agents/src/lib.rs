@@ -20,6 +20,7 @@
 //! convention — the framework only needs a type that impls `Plugin`.
 
 pub mod agent_auth;
+pub mod agent_rooms;
 pub mod answers;
 // #5918: room edit, remove/leave, archive.
 pub mod channel_admin;
