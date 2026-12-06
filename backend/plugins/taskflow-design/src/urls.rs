@@ -52,6 +52,8 @@ pub fn router() -> Router {
             "/api/design/{project}/compare/cells",
             post(views::compare_cells),
         )
+        // Server thumbnails for the canvas (design page performance).
+        .route("/api/design/{project}/thumbnails", post(crate::thumbnails::thumbnails))
         .route("/api/design/{project}/files", get(views::list_files))
         // The export's image proxy: fetch one of a page's external images
         // server-side, under `remote_fetch`'s policy, for the capture to

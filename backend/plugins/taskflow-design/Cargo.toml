@@ -23,6 +23,8 @@ tokio = { version = "1", features = ["sync", "rt", "process", "io-util", "fs", "
 # the engine gives Unicode case folding and `\b` word boundaries for both, so
 # the literal path is the regex path and the two flags cannot drift apart.
 regex = "1"
+# Design thumbnails: decode the renderer's PNG, fit it to 480 px, encode WebP.
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 # Sandbox tokens are HMAC-SHA256 over (project_id, expiry).
 hmac = "0.12"
 sha2 = "0.10"

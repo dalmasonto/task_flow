@@ -3796,6 +3796,7 @@ dependencies = [
  "chrono",
  "hmac",
  "http",
+ "image",
  "regex",
  "reqwest",
  "serde",
