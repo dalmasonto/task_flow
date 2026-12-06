@@ -304,6 +304,10 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
     return await authRequest<AuthUser>("/api/auth/me")
   } catch (error) {
     if (error instanceof AuthHttpError && (error.status === 401 || error.status === 403)) {
+      // The session is over (expired or revoked): its cached workspace goes
+      // too, as on logout. Lazy: local-cache imports this module.
+      const gone = getStoredUser()
+      if (gone) await import("@/lib/local-cache").then((m) => m.clearLocalCache(gone.id)).catch(() => undefined)
       clearStoredSession()
       // The kept copy for this server is the same dead token; drop it too, or a
       // later switch back would adopt it and bounce to sign-in once.

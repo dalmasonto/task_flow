@@ -75,6 +75,19 @@ export function cacheDb(): CacheDb | null {
   return opened
 }
 
+/// Signing out: drop every cached manifest and page snapshot. Rows are keyed by
+/// project id only (not user, not server), so the next account or server in
+/// this browser must not be shown them. The next `cacheDb()` reopens it empty.
+export async function clearDesignCache(): Promise<void> {
+  try {
+    opened?.close()
+    opened = undefined
+    await Dexie.delete("taskflow_design_cache")
+  } catch {
+    /* nothing to recover */
+  }
+}
+
 export async function readCachedManifest(project: number): Promise<ManifestCacheRow | null> {
   try {
     const db = cacheDb()

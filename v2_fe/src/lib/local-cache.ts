@@ -34,16 +34,19 @@ class CacheDb extends Dexie {
 
 const dbs = new Map<string, CacheDb>()
 
-function hostKey(): string {
+/// `server` is a base URL ("" = this page's origin); default: the active server.
+function hostKey(server: string = API_BASE_URL): string {
   try {
-    return new URL(API_BASE_URL || window.location.origin).host
+    return new URL(server || window.location.origin).host
   } catch {
     return "local"
   }
 }
 
+const dbName = (userId: number, server?: string) => `taskflow_cache:${hostKey(server)}:${userId}`
+
 function dbFor(userId: number): CacheDb {
-  const name = `taskflow_cache:${hostKey()}:${userId}`
+  const name = dbName(userId)
   let db = dbs.get(name)
   if (!db) {
     db = new CacheDb(name)
@@ -136,16 +139,21 @@ export function withCached(ws: TaskflowWorkspace, cached: Partial<TaskflowWorksp
   return out as TaskflowWorkspace
 }
 
-/// Signing out (or switching account): this user's copy goes.
-export async function clearLocalCache(userId: number): Promise<void> {
+/// A session ended (logout, or the server refused the token): this user's copy
+/// for that server goes, and so does the design cache, which isn't keyed by
+/// user or server. `server` defaults to the active one; pass a kept session's
+/// URL to clear a server you're not on.
+export async function clearLocalCache(userId: number, server?: string): Promise<void> {
+  const name = dbName(userId, server)
   try {
-    const db = dbFor(userId)
-    db.close()
-    dbs.delete(db.name)
-    await Dexie.delete(db.name)
+    dbs.get(name)?.close()
+    dbs.delete(name)
+    await Dexie.delete(name)
   } catch {
     /* nothing to recover */
   }
+  // Lazy: the design cache is only loaded by the design pages.
+  await import("@/pages/design/design-cache").then((m) => m.clearDesignCache()).catch(() => undefined)
 }
 
 /// Small keyed values (the cross-project unread totals, sync marks).

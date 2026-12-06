@@ -11,6 +11,7 @@
 /// Its own module because auth-api imports server-choice, so neither of those
 /// can import the other.
 import { adoptStoredSession, API_BASE_URL, clearStoredSession, getStoredToken, getStoredUser } from "@/lib/auth-api"
+import { clearLocalCache } from "@/lib/local-cache"
 import { markServerUsed, writeServerChoice } from "@/lib/server-choice"
 import { db as siteDb, type ServerSessionRow } from "@/lib/site-config"
 
@@ -59,4 +60,6 @@ export async function forgetKeptSession(server: string): Promise<void> {
     await fetch(`${base}/api/auth/logout`, { method: "POST", headers: { authorization: `Bearer ${kept.token}` } }).catch(() => undefined)
   }
   await siteDb.sessions.delete(server).catch(() => undefined)
+  // That server's cached workspace for this account goes with its session.
+  if (kept?.user) await clearLocalCache(kept.user.id, server)
 }
