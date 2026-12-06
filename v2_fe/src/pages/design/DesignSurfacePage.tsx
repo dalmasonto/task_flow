@@ -871,8 +871,14 @@ export function DesignSurfacePage({
   // order the flow does not name, since `resolveRouteOrder` appends those in the
   // order it is handed. Rebuilding from the manifest (rather than appending the
   // clicked route) is what keeps that tail canonical however the user clicks.
+  // The page you last went to on purpose (Pages panel, a chat page chip, the
+  // palette). "This page" for Versions and the comments filter, after a live
+  // canvas selection; without it, they fell back to the first open board,
+  // which is rarely the one you are looking at.
+  const [focusedRoute, setFocusedRoute] = useState<string | null>(null)
   const openRoute = useCallback(
     (route: string) => {
+      setFocusedRoute(route)
       setOpenRoutes((current) => {
         if (current.includes(route)) return current
         const set = new Set([...current, route])
@@ -886,6 +892,8 @@ export function DesignSurfacePage({
 
   // Toggle a route open/closed from the Pages panel, focusing the row when it
   // just opened (closing needs no focus — there's nothing left to look at).
+  const pageInView: string | null =
+    selection?.route ?? (focusedRoute && openRoutes.includes(focusedRoute) ? focusedRoute : null) ?? openRoutes[0] ?? null
   const toggleRouteFromPanel = useCallback(
     (route: string) => {
       const willOpen = !openRoutes.includes(route)
@@ -1393,6 +1401,17 @@ export function DesignSurfacePage({
               Board
             </Button>
           ) : null}
+          {/* Versions in plain sight (Dalmas, 2026-12-06), not only under More. */}
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={!(pageInView)}
+            onClick={() => setHistoryRoute(pageInView ?? null)}
+            aria-label={`Versions of ${labelFor(pageInView ?? "/")}`}
+            title={`Versions of ${labelFor(pageInView ?? "/")}`}
+          >
+            <HistoryIcon className="size-4" />
+          </Button>
           <ThemeSwitcher themes={themeOptions} value={activeTheme} onChange={setTheme} />
           {/* #5945: as designed, the less-used actions live under More. */}
           <DropdownMenu>
@@ -1400,9 +1419,9 @@ export function DesignSurfacePage({
               <MoreHorizontalIcon className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-56">
-              <DropdownMenuItem disabled={!(selection?.route ?? openRoutes[0])} onClick={() => setHistoryRoute(selection?.route ?? openRoutes[0] ?? null)}>
+              <DropdownMenuItem disabled={!(pageInView)} onClick={() => setHistoryRoute(pageInView ?? null)}>
                 <HistoryIcon className="size-4" />
-                Versions of {labelFor(selection?.route ?? openRoutes[0] ?? "/")}
+                Versions of {labelFor(pageInView ?? "/")}
               </DropdownMenuItem>
               <DropdownMenuItem disabled={!manifest || manifest.routes.length === 0} onClick={() => setExportOpen(true)}>
                 <DownloadIcon className="size-4" />
@@ -1628,7 +1647,7 @@ export function DesignSurfacePage({
                   labels={commentLabels}
                   agents={designAgents}
                   agentInfo={agentInfo}
-                  currentRoute={selection?.route ?? openRoutes[0] ?? null}
+                  currentRoute={pageInView ?? null}
                   onFocus={focusComment}
                   onOpenThread={(c) => setThreadFor(c.id)}
                   onChanged={refreshComments}
@@ -1809,6 +1828,7 @@ export function DesignSurfacePage({
           asked, and keyed to the route — the dialog loads its own versions. */}
       {historyRoute && projectId !== null && historyEntry ? (
         <VersionHistoryDialog
+          key={historyEntry.file}
           open
           onOpenChange={(next) => {
             if (!next) setHistoryRoute(null)
@@ -1819,6 +1839,8 @@ export function DesignSurfacePage({
           label={labelFor(historyRoute)}
           getSandboxToken={getSandboxToken}
           onRestored={refreshManifestNow}
+          pages={(manifest?.routes ?? []).map((r) => ({ route: r.path, label: labelFor(r.path) }))}
+          onPickPage={setHistoryRoute}
         />
       ) : null}
     </section>

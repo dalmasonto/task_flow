@@ -147,20 +147,23 @@ async fn a_restore_repeats_a_version_number_and_the_newest_row_wins() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn history_is_pruned_per_path_to_twenty() {
+async fn history_is_pruned_per_path_to_the_keep_count() {
     let app = TestApp::new().await;
     let (_, project) = app.create_member_with_project().await;
 
-    for i in 1..=25 {
+    // Five more writes than the path may keep.
+    let writes = KEEP_VERSIONS_PER_PATH as i64 + 5;
+    for i in 1..=writes {
         write(project, "pages/long.html", &format!("<p>{i}</p>")).await;
     }
+    let oldest_kept = writes - KEEP_VERSIONS_PER_PATH as i64 + 1;
     let versions = store::list_versions(project, "pages/long.html").await;
     assert_eq!(versions.len(), KEEP_VERSIONS_PER_PATH);
-    assert_eq!(versions[0].version, 25, "newest kept");
-    assert_eq!(versions.last().unwrap().version, 6, "oldest kept");
+    assert_eq!(versions[0].version, writes, "newest kept");
+    assert_eq!(versions.last().unwrap().version, oldest_kept, "oldest kept");
     assert!(
-        store::read_version(project, "pages/long.html", 5).await.is_none(),
-        "v5 aged out"
+        store::read_version(project, "pages/long.html", oldest_kept - 1).await.is_none(),
+        "the one before the window aged out"
     );
 }
 

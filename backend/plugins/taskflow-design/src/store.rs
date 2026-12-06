@@ -360,10 +360,10 @@ pub async fn restore_version(
     }
 }
 
-/// How many versions of one path are kept. The owner's call ("keep like the
-/// last versions of the design screen"), 20 to start; a setting later if it
-/// ever matters.
-pub const KEEP_VERSIONS_PER_PATH: usize = 20;
+/// How many versions of one path are kept. The owner's call: 20 to start,
+/// then "keeping like the recent versions, maybe something like 10" (Dalmas,
+/// 2026-12-06). A setting later if it ever matters.
+pub const KEEP_VERSIONS_PER_PATH: usize = 10;
 
 /// The whole project's history may not outgrow this — a backstop under the
 /// per-path count, for a project of many very large files.
