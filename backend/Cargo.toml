@@ -102,3 +102,12 @@ umbral-testing = "0.0.13"
 axum           = "0.8"
 http           = "1"
 
+
+# Each tests/*.rs is its own fully linked binary (~145 of them); with the
+# default full debug info a clean `cargo test --workspace` filled 60 GB.
+# Line tables keep file:line in backtraces; dependencies carry none.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
