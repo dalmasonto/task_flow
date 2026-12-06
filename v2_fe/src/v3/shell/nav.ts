@@ -3,7 +3,6 @@
 /// so the shell never links to something that isn't there.
 import {
   ActivityIcon,
-  Building2Icon,
   CheckCheckIcon,
   DatabaseIcon,
   HouseIcon,
@@ -66,10 +65,13 @@ export const V3_NAV: NavGroup[] = [
       { id: "api", label: "Agents & keys", icon: KeyRoundIcon, href: "/v3/api-keys" },
     ],
   },
-  {
-    title: "Organisation",
-    items: [{ id: "org", label: "Organisation", icon: Building2Icon, href: "/v3/org" }],
-  },
+  // Organisation (#1111) is on hold (Dalmas, 2026-12-06): agents join projects
+  // only, and a self-hosted server already plays the org's part. The pages and
+  // routes stay (/v3/org*), just unlinked. Restore this group to bring it back.
+  // {
+  //   title: "Organisation",
+  //   items: [{ id: "org", label: "Organisation", icon: Building2Icon, href: "/v3/org" }],
+  // },
   {
     // Pinned above the account menu, outside the scroll (like Jupiter's
     // "Your data"): reachable from anywhere, out of the way of daily work.
