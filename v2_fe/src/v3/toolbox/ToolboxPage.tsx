@@ -45,6 +45,7 @@ import {
   setToolboxStatus,
   type ToolboxIndexEntry,
   type ToolboxKind,
+  type ToolboxVersionFull,
 } from "@/lib/toolbox-api"
 import { cn } from "@/lib/utils"
 
@@ -120,12 +121,17 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
   const [reason, setReason] = useState("")
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [diff, setDiff] = useState<{ name: string; from: number; to: number; lines: DiffLine[] } | null>(null)
+  // An older version opened from the list: its content replaces the current
+  // one below the header until you go back (#1476: versions you can read).
+  const [viewing, setViewing] = useState<(ToolboxVersionFull & { name: string }) | null>(null)
 
   if (data.error && !data.data) return <p className="p-6 text-sm text-destructive">{data.error}</p>
   if (!data.data) return <Skeleton className="h-96 w-full rounded-xl" />
   const [entry, history] = data.data
   const rows = versionRows(entry, history.current_version, history.versions)
   const label = statusLabel(entry.status)
+  const older = viewing && viewing.name === name && viewing.version !== entry.version ? viewing : null
+  const shown = older ?? entry
   const shownDiff = diff?.name === name ? diff : null
 
   async function act(run: () => Promise<unknown>, done: string) {
@@ -134,12 +140,22 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
       await run()
       toast.success(done)
       setDiff(null)
+      setViewing(null)
       data.reload()
       onChanged()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "That didn't work.")
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function view(version: number) {
+    if (version === entry.version) return setViewing(null)
+    try {
+      setViewing({ ...(await fetchToolboxVersion(projectId, name, version)), name })
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't open that version.")
     }
   }
 
@@ -182,13 +198,32 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
           </div>
         </div>
         {entry.title && entry.title !== entry.name ? <p className="font-medium">{entry.title}</p> : null}
-        <p className="text-sm text-muted-foreground">{entry.description}</p>
+        <p className="text-sm text-muted-foreground">{shown.description}</p>
         <p className="text-xs text-muted-foreground">
           Saved by {entry.author_label}, version {entry.version}
           {entry.updated_at ? `, updated ${timeAgo(entry.updated_at, now)?.toLowerCase()}` : ""}
         </p>
         {entry.deprecated_reason ? <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">Retired: {entry.deprecated_reason}</p> : null}
       </header>
+
+      {older ? (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
+          <HistoryIcon className="size-4 text-primary" />
+          <span>
+            Viewing <span className="font-mono">v{older.version}</span>, saved by {older.author_label}
+            {older.created_at ? ` ${timeAgo(older.created_at, now)?.toLowerCase()}` : ""}
+            {older.note ? <span className="text-muted-foreground italic">: {older.note}</span> : null}
+          </span>
+          <span className="ml-auto flex gap-1">
+            <Button size="sm" variant="ghost" onClick={() => setViewing(null)}>
+              Back to current
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => restoreToolboxVersion(projectId, name, older.version), `Restored v${older.version} as a new version`)}>
+              Restore this version
+            </Button>
+          </span>
+        </div>
+      ) : null}
 
       {entry.kind === "script" ? (
         <dl className="grid grid-cols-2 gap-3 rounded-xl border p-4 text-sm sm:grid-cols-4">
@@ -209,13 +244,13 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
           <div>
             <dt className="text-xs text-muted-foreground">Needs</dt>
             <dd className="flex flex-wrap gap-1">
-              {entry.requires_env.length ? entry.requires_env.map((v) => <code key={v} className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{v}</code>) : <span className="text-muted-foreground">Nothing</span>}
+              {shown.requires_env.length ? shown.requires_env.map((v) => <code key={v} className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{v}</code>) : <span className="text-muted-foreground">Nothing</span>}
             </dd>
           </div>
         </dl>
       ) : null}
 
-      {entry.params.length ? (
+      {shown.params.length ? (
         <section className="grid gap-2">
           <h3 className="text-sm font-medium">Parameters</h3>
           <div className="overflow-hidden rounded-xl border">
@@ -228,7 +263,7 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {entry.params.map((p) => (
+                {shown.params.map((p) => (
                   <TableRow key={p.name}>
                     <TableCell className="font-mono text-xs">{p.name}</TableCell>
                     <TableCell>{p.required ? "Yes" : "No"}</TableCell>
@@ -241,18 +276,18 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
         </section>
       ) : null}
 
-      {entry.body_markdown ? (
+      {shown.body_markdown ? (
         <section className="rounded-xl border p-4 text-sm">
-          <MarkdownRenderer content={entry.body_markdown} />
+          <MarkdownRenderer content={shown.body_markdown} />
         </section>
       ) : entry.kind === "memory" ? (
         <p className="text-sm text-muted-foreground">No text saved.</p>
       ) : null}
 
-      {entry.kind === "script" && entry.code ? (
+      {entry.kind === "script" && shown.code ? (
         <section className="grid gap-2">
           <h3 className="text-sm font-medium">Script</h3>
-          <CodeView code={entry.code} language={entry.language} label={entry.entrypoint ?? entry.name} />
+          <CodeView code={shown.code} language={entry.language} label={entry.entrypoint ?? entry.name} />
         </section>
       ) : null}
 
@@ -265,8 +300,16 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
           {rows.map((row, i) => {
             const newer = i === 0 ? null : rows[i - 1]
             return (
-              <li key={row.version} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-                <span className="font-mono text-xs">v{row.version}</span>
+              <li key={row.version} className={cn("flex flex-wrap items-center gap-2 px-3 py-2 text-sm", (older ? older.version === row.version : row.current) && "bg-muted/50")}>
+                <button
+                  type="button"
+                  className="rounded font-mono text-xs text-link underline-offset-4 hover:underline focus-visible:outline-2"
+                  aria-current={(older ? older.version === row.version : row.current) ? "true" : undefined}
+                  title={row.current ? "Show the current version" : `Open v${row.version}`}
+                  onClick={() => void view(row.version)}
+                >
+                  v{row.version}
+                </button>
                 {row.current ? <Badge variant="secondary">Current</Badge> : null}
                 <span className="text-muted-foreground">{row.author_label}</span>
                 {row.note ? <span className="truncate text-muted-foreground italic">{row.note}</span> : null}
@@ -288,7 +331,11 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
             )
           })}
         </ul>
-        {rows.length === 1 ? <p className="text-xs text-muted-foreground">No earlier versions. Every update is kept here, and restoring is a new version.</p> : null}
+        {rows.length === 1 ? (
+          <p className="text-xs text-muted-foreground">No earlier versions. Every update is kept here, and restoring is a new version.</p>
+        ) : (
+          <p className="text-xs text-muted-foreground">Click a version to read it in full.</p>
+        )}
       </section>
 
       {shownDiff ? <DiffView from={shownDiff.from} to={shownDiff.to} lines={shownDiff.lines} onClose={() => setDiff(null)} /> : null}
