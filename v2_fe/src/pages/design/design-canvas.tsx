@@ -375,7 +375,9 @@ export const DesignCanvas = memo(function DesignCanvas({
    *  header. A context change re-renders only the consumers — the frames, which
    *  is exactly what has to change. */
   const liveWindow = useMemo(
-    () => ({ live: liveKeys, wanted: snapshotWantedKeys }),
+    // `rank`: distance order (the wanted set is built nearest-first), so the
+    // server renders what is in view before what is merely near.
+    () => ({ live: liveKeys, wanted: snapshotWantedKeys, rank: new Map([...snapshotWantedKeys].map((k, i) => [k, i])) }),
     [liveKeys, snapshotWantedKeys],
   )
 
@@ -714,8 +716,8 @@ export const FOCUS_BOARD_EVENT = "design:focus-board"
 /// that consume it. The default (empty sets) is for a frame rendered outside a
 /// canvas — a test, a story — where nothing is live, which is the honest
 /// answer: without a canvas there is no viewport to be live in.
-type LiveWindow = { live: ReadonlySet<string>; wanted: ReadonlySet<string> }
-const LiveWindowContext = createContext<LiveWindow>({ live: new Set(), wanted: new Set() })
+type LiveWindow = { live: ReadonlySet<string>; wanted: ReadonlySet<string>; rank: ReadonlyMap<string, number> }
+const LiveWindowContext = createContext<LiveWindow>({ live: new Set(), wanted: new Set(), rank: new Map() })
 
 type BoardNodeData = {
   board: Artboard
@@ -1491,7 +1493,7 @@ export const LazyFrame = memo(function LazyFrame({
   getSandboxToken: () => Promise<string>
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
-  const { live, wanted } = useContext(LiveWindowContext)
+  const { live, wanted, rank } = useContext(LiveWindowContext)
   const isLive = live.has(name)
   /** A load failure, STAMPED with the epoch of the frame that produced it. */
   const [failed, setFailed] = useState<{ epoch: number; reason: string } | null>(null)
@@ -1505,6 +1507,7 @@ export const LazyFrame = memo(function LazyFrame({
     // Only boards a human can see may ask for a capture — the promise that a
     // queue of page loads is not running behind a canvas nobody is looking at.
     wanted: wanted.has(name) && projectId !== null,
+    rank: rank.get(name) ?? Number.MAX_SAFE_INTEGER,
     getSandboxToken,
   })
 

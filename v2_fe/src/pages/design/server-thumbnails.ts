@@ -4,7 +4,7 @@
 /// screen once per version and hands back an image url, so this device does no
 /// rendering at all: that is what lets a phone open 150 screens. Boards ask
 /// here; calls made within 50 ms go out as ONE request, screens still being
-/// rendered are re-asked every 5 s (for at most 3 minutes), and a server with
+/// rendered are re-asked every 2 s (for at most 3 minutes), and a server with
 /// no renderer is remembered as `unavailable`, which sends the canvas back to
 /// its in-browser capture.
 ///
@@ -14,11 +14,11 @@ import { fetchThumbnails } from "@/lib/design-api"
 import { mediaUrlFromKey } from "@/lib/media-items"
 
 const BATCH_MS = 50
-const POLL_MS = 5000
+const POLL_MS = 2000
 const GIVE_UP_MS = 3 * 60 * 1000
 const CHUNK = 200
 
-type Want = { project: number; route: string; device: string; theme: string; stamp: string; since: number }
+type Want = { project: number; route: string; device: string; theme: string; stamp: string; since: number; rank: number }
 
 const itemKey = (route: string, device: string, theme: string) => `${route}|${device}|${theme}`
 const fullKey = (project: number, route: string, device: string, theme: string) => `${project}|${itemKey(route, device, theme)}`
@@ -47,16 +47,24 @@ export function serverUnavailable(project: number): boolean {
   return unavailable.has(project)
 }
 
-export function requestThumb(project: number, route: string, device: string, theme: string, stamp: string): void {
+/// Ask for one screen's picture. `rank` is its distance order from the view's
+/// centre (0 = nearest): each request goes out nearest-first, and a screen
+/// already waiting is asked again when a pan changes its rank, which moves it
+/// to the front of the server's queue.
+export function requestThumb(project: number, route: string, device: string, theme: string, stamp: string, rank = 0): void {
   if (unavailable.has(project)) return
   const key = fullKey(project, route, device, theme)
   if (urls.get(key)?.stamp === stamp) return
   const waiting = pending.get(key) ?? queued.get(key)
-  if (waiting?.stamp === stamp) return
-  queued.set(key, { project, route, device, theme, stamp, since: Date.now() })
+  if (waiting?.stamp === stamp) {
+    if (waiting.rank === rank) return
+    waiting.rank = rank
+    if (queued.has(key)) return
+  }
+  queued.set(key, { project, route, device, theme, stamp, since: waiting?.stamp === stamp ? waiting.since : Date.now(), rank })
   flushTimer ??= setTimeout(() => {
     flushTimer = null
-    void send([...queued.values()])
+    void send([...queued.values()].sort((a, b) => a.rank - b.rank))
     queued = new Map()
   }, BATCH_MS)
 }
@@ -97,7 +105,7 @@ function schedulePoll() {
   if (pollTimer || pending.size === 0) return
   pollTimer = setTimeout(() => {
     pollTimer = null
-    void send([...pending.values()])
+    void send([...pending.values()].sort((a, b) => a.rank - b.rank))
   }, POLL_MS)
 }
 

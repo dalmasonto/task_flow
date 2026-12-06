@@ -26,7 +26,7 @@ describe("server thumbnails", () => {
     expect(thumbUrl(7, "/", "iphone-16-pro", "light", "s1")).toMatch(/a\.webp$/)
   })
 
-  it("polls pending every 5 s until ready", async () => {
+  it("polls pending every 2 s until ready", async () => {
     fetchThumbnails
       .mockResolvedValueOnce({ ready: {}, pending: [k("/")], unavailable: false })
       .mockResolvedValueOnce({ ready: { [k("/")]: "/media/a.webp" }, pending: [], unavailable: false })
@@ -35,7 +35,9 @@ describe("server thumbnails", () => {
     requestThumb(7, "/", "iphone-16-pro", "light", "s1")
     await vi.advanceTimersByTimeAsync(60)
     expect(thumbUrl(7, "/", "iphone-16-pro", "light", "s1")).toBeNull()
-    await vi.advanceTimersByTimeAsync(5000)
+    await vi.advanceTimersByTimeAsync(1900)
+    expect(fetchThumbnails).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(200)
     expect(fetchThumbnails).toHaveBeenCalledTimes(2)
     expect(thumbUrl(7, "/", "iphone-16-pro", "light", "s1")).toMatch(/a\.webp$/)
     expect(seen).toHaveBeenCalled()
@@ -59,5 +61,19 @@ describe("server thumbnails", () => {
     requestThumb(7, "/", "iphone-16-pro", "light", "s2")
     await vi.advanceTimersByTimeAsync(60)
     expect(fetchThumbnails).toHaveBeenCalledTimes(2)
+  })
+
+  it("sends nearest first, and re-sends a pending screen when a pan changes its rank", async () => {
+    fetchThumbnails.mockResolvedValue({ ready: {}, pending: [k("/far"), k("/near")], unavailable: false })
+    requestThumb(7, "/far", "iphone-16-pro", "light", "s1", 9)
+    requestThumb(7, "/near", "iphone-16-pro", "light", "s1", 0)
+    await vi.advanceTimersByTimeAsync(60)
+    expect(fetchThumbnails.mock.calls[0][1].map((i: { route: string }) => i.route)).toEqual(["/near", "/far"])
+    // A pan: /far is now in the middle of the view.
+    requestThumb(7, "/far", "iphone-16-pro", "light", "s1", 0)
+    requestThumb(7, "/near", "iphone-16-pro", "light", "s1", 0)
+    await vi.advanceTimersByTimeAsync(60)
+    expect(fetchThumbnails).toHaveBeenCalledTimes(2)
+    expect(fetchThumbnails.mock.calls[1][1].map((i: { route: string }) => i.route)).toEqual(["/far"])
   })
 })

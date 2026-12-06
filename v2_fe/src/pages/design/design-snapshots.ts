@@ -405,13 +405,16 @@ export type BoardSnapshotInput = {
   /** True while the board is somewhere a human can see it — the promise that
    *  a capture nobody asked for is not holding the queue. */
   wanted: boolean
+  /** Distance order from the view's centre (0 = nearest): the server renders
+   *  lower ranks first. */
+  rank?: number
   getSandboxToken: () => Promise<string>
 }
 
 /// The snapshot URL for one board, or null. Hydrates from IndexedDB on mount
 /// and re-renders when the store changes under this key.
 export function useBoardSnapshot(input: BoardSnapshotInput): string | null {
-  const { project, route, device, theme, stamp, wanted } = input
+  const { project, route, device, theme, stamp, wanted, rank = 0 } = input
   const key = snapshotKey(project, route, device, theme)
   const getTokenRef = useLatest(input.getSandboxToken)
   // A server thumbnail first (rendered once per version on the server, so this
@@ -440,13 +443,13 @@ export function useBoardSnapshot(input: BoardSnapshotInput): string | null {
     sync()
     const unsubscribeLocal = subscribeSnapshots(sync)
     const unsubscribeServer = subscribeThumbs(sync)
-    if (wanted && !serverUnavailable(project)) requestThumb(project, route, device, theme, stamp)
+    if (wanted && !serverUnavailable(project)) requestThumb(project, route, device, theme, stamp, rank)
     return () => {
       cancelled = true
       unsubscribeLocal()
       unsubscribeServer()
     }
-  }, [key, stamp, wanted, project, route, device, theme, getTokenRef])
+  }, [key, stamp, wanted, rank, project, route, device, theme, getTokenRef])
 
   return url
 }

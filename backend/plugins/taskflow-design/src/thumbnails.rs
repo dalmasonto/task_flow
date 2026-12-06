@@ -59,8 +59,10 @@ pub async fn current(project: i64, route: &str, device: &str, theme: &str) -> Op
 /// The stored picture's width cap, in pixels.
 pub const THUMB_WIDTH: u32 = 480;
 /// At most this many renders at once, server-wide (the renderer shares one
-/// Chromium; more would slow every other shot on the box).
-pub const MAX_CONCURRENT: usize = 2;
+/// Chromium and runs 4 shots at a time; this leaves one for agents'
+/// screenshots). The queue, not a second pool, keeps a screen in view ahead of
+/// a 150-screen warm-up.
+pub const MAX_CONCURRENT: usize = 3;
 /// Items per request.
 pub const MAX_ITEMS: usize = 200;
 const STORED_NAME: &str = "thumb.webp";
@@ -85,6 +87,47 @@ pub fn to_thumbnail(png: &[u8]) -> Result<Vec<u8>, String> {
 
 // ---- the render queue -------------------------------------------------------
 
+/// The order renders run in. Screens someone is looking at (`request`) go
+/// first, the NEWEST request ahead of older ones, so after a pan the new view
+/// jumps the queue; a screen already waiting is moved up rather than added
+/// twice. Warming the rest of a project (`background`) runs only when nothing
+/// is requested.
+#[derive(Debug)]
+pub struct RenderQueue<T> {
+    front: std::collections::VecDeque<T>,
+    warm: std::collections::VecDeque<T>,
+}
+
+impl<T> Default for RenderQueue<T> {
+    fn default() -> Self {
+        Self { front: Default::default(), warm: Default::default() }
+    }
+}
+
+impl<T: PartialEq + Clone> RenderQueue<T> {
+    /// Put `items` at the very front, in the order given.
+    pub fn request(&mut self, items: impl IntoIterator<Item = T>) {
+        let items: Vec<T> = items.into_iter().collect();
+        self.front.retain(|t| !items.contains(t));
+        self.warm.retain(|t| !items.contains(t));
+        for item in items.into_iter().rev() {
+            self.front.push_front(item);
+        }
+    }
+    /// Add `item` to the warm-up, unless it is already waiting.
+    pub fn background(&mut self, item: T) {
+        if !self.contains(&item) {
+            self.warm.push_back(item);
+        }
+    }
+    pub fn contains(&self, item: &T) -> bool {
+        self.front.contains(item) || self.warm.contains(item)
+    }
+    pub fn pop(&mut self) -> Option<T> {
+        self.front.pop_front().or_else(|| self.warm.pop_front())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Job {
     project: i64,
@@ -94,14 +137,29 @@ struct Job {
     stamp: String,
 }
 
-static INFLIGHT: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<Job>>> =
-    std::sync::LazyLock::new(Default::default);
+/// Queued or running renders (dedup), and the queue itself, under one lock.
+struct State {
+    inflight: std::collections::HashSet<Job>,
+    queue: RenderQueue<Job>,
+}
+
+static STATE: std::sync::LazyLock<std::sync::Mutex<State>> = std::sync::LazyLock::new(|| {
+    std::sync::Mutex::new(State { inflight: Default::default(), queue: RenderQueue::default() })
+});
 static PERMITS: std::sync::LazyLock<tokio::sync::Semaphore> =
     std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(MAX_CONCURRENT));
 
 /// How many renders are queued or running (for tests and diagnostics).
 pub fn inflight_len() -> usize {
-    INFLIGHT.lock().map(|s| s.len()).unwrap_or(0)
+    STATE.lock().map(|s| s.inflight.len()).unwrap_or(0)
+}
+
+/// How many renders of one route are queued or running.
+pub fn inflight_count(project: i64, route: &str) -> usize {
+    STATE
+        .lock()
+        .map(|s| s.inflight.iter().filter(|j| j.project == project && j.route == route).count())
+        .unwrap_or(0)
 }
 
 /// Is a renderer set up on this server?
@@ -110,23 +168,43 @@ pub fn renderer_available() -> bool {
         && std::env::var("TASKFLOW_DESIGN_BASE_URL").is_ok_and(|u| !u.trim().is_empty())
 }
 
-/// Queue a render unless the same one is already queued or running.
-fn enqueue(job: Job) {
-    {
-        let Ok(mut set) = INFLIGHT.lock() else { return };
-        if !set.insert(job.clone()) {
-            return;
+/// Queue renders: `background` ones at the back of the warm-up, the others at
+/// the front in the order given (moving up any that already wait). One worker
+/// task per NEW job; each takes a permit and then renders whatever is at the
+/// head of the queue, so the queue, not spawn order, decides what runs next.
+fn enqueue(jobs: Vec<Job>, background: bool) {
+    let fresh = {
+        let Ok(mut state) = STATE.lock() else { return };
+        let mut fresh = 0usize;
+        let mut front = Vec::new();
+        for job in jobs {
+            let new = state.inflight.insert(job.clone());
+            fresh += usize::from(new);
+            if background {
+                if new {
+                    state.queue.background(job);
+                }
+            } else if new || state.queue.contains(&job) {
+                front.push(job);
+            }
         }
+        if !front.is_empty() {
+            state.queue.request(front);
+        }
+        fresh
+    };
+    for _ in 0..fresh {
+        tokio::spawn(async {
+            let _permit = PERMITS.acquire().await;
+            let Some(job) = STATE.lock().ok().and_then(|mut s| s.queue.pop()) else { return };
+            if let Err(e) = run(&job).await {
+                eprintln!("design thumbnail failed: project {} route {}: {e}", job.project, job.route);
+            }
+            if let Ok(mut state) = STATE.lock() {
+                state.inflight.remove(&job);
+            }
+        });
     }
-    tokio::spawn(async move {
-        let _permit = PERMITS.acquire().await;
-        if let Err(e) = run(&job).await {
-            eprintln!("design thumbnail failed: project {} route {}: {e}", job.project, job.route);
-        }
-        if let Ok(mut set) = INFLIGHT.lock() {
-            set.remove(&job);
-        }
-    });
 }
 
 async fn run(job: &Job) -> Result<(), String> {
@@ -216,7 +294,9 @@ pub async fn thumbnails(
         return Err(StatusCode::BAD_REQUEST);
     }
     let files = crate::store::list_files(project).await;
-    let stamps = route_stamps(&crate::manifest::build(project, &files, 0));
+    let manifest = crate::manifest::build(project, &files, 0);
+    let stamps = route_stamps(&manifest);
+    let order: Vec<String> = manifest.routes.iter().map(|r| r.path.clone()).collect();
     let available = renderer_available();
     let stored = DesignThumbnail::objects()
         .filter(design_thumbnail::PROJECT.eq(project))
@@ -225,6 +305,8 @@ pub async fn thumbnails(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut ready = serde_json::Map::new();
     let mut pending = Vec::new();
+    let mut asked: std::collections::HashSet<(String, String, String)> = std::collections::HashSet::new();
+    let mut requested = Vec::new();
     for item in input.items {
         let Some(stamp) = stamps.get(&item.route) else { continue };
         let key = format!("{}|{}|{}", item.route, item.device, item.theme);
@@ -234,8 +316,34 @@ pub async fn thumbnails(
         if let Some(t) = hit {
             ready.insert(key, serde_json::json!(umbral::orm::FileField::from(t.file.as_str()).url()));
         } else if available && crate::screenshots::viewport_for(&item.device).is_some() {
-            enqueue(Job { project, route: item.route, device: item.device, theme: item.theme, stamp: stamp.clone() });
+            requested.push(Job { project, route: item.route.clone(), device: item.device.clone(), theme: item.theme.clone(), stamp: stamp.clone() });
             pending.push(key);
+        }
+        asked.insert((item.route, item.device, item.theme));
+    }
+    enqueue(requested, false);
+    // Warm the rest of the project for the same devices and themes, behind
+    // every requested screen, in canvas (manifest) order: on a first visit, panning to a screen nobody asked for
+    // yet should still find its picture (measured: on-demand only left new
+    // screens on placeholders for seconds after every pan).
+    if available {
+        let kinds: std::collections::HashSet<(String, String)> = asked.iter().map(|(_, d, t)| (d.clone(), t.clone())).collect();
+        for (device, theme) in kinds {
+            if crate::screenshots::viewport_for(&device).is_none() {
+                continue;
+            }
+            let mut warm = Vec::new();
+            for route in &order {
+                let Some(stamp) = stamps.get(route) else { continue };
+                if asked.contains(&(route.clone(), device.clone(), theme.clone())) {
+                    continue;
+                }
+                let fresh = stored.iter().any(|t| &t.route == route && t.device == device && t.theme == theme && &t.stamp == stamp);
+                if !fresh {
+                    warm.push(Job { project, route: route.clone(), device: device.clone(), theme: theme.clone(), stamp: stamp.clone() });
+                }
+            }
+            enqueue(warm, true);
         }
     }
     Ok(umbral::web::Json(serde_json::json!({ "ready": ready, "pending": pending, "unavailable": !available })).into_response())

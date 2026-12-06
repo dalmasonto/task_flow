@@ -116,7 +116,10 @@ async fn the_thumbnail_endpoint() {
     assert!(body["ready"].as_object().unwrap().is_empty());
     let again = app.post_json_as(user.id, &url, &ask(&["/"])).await.json();
     assert_eq!(again["pending"], json!([key("/")]));
-    assert_eq!(taskflow_design::thumbnails::inflight_len(), 1, "asked twice, queued once");
+    assert_eq!(taskflow_design::thumbnails::inflight_count(project, "/"), 1, "asked twice, queued once");
+    // The rest of the project is rendered in the background, so panning to a
+    // screen nobody asked for yet finds its picture ready.
+    assert_eq!(taskflow_design::thumbnails::inflight_count(project, "/about"), 1, "the rest is warmed in the background");
 
     // The render lands; the picture is ready under a media url.
     let mut ready = serde_json::Value::Null;
@@ -139,4 +142,19 @@ async fn the_thumbnail_endpoint() {
 
     let (outsider, _) = app.create_member_with_project().await;
     assert_eq!(app.post_json_as(outsider.id, &url, &ask(&["/"])).await.status(), 404);
+}
+
+/// Screens someone is looking at go first, the newest request ahead of older
+/// ones (a pan makes the new view jump the queue), and warming only when no
+/// one is waiting. A screen asked for while it waits in the warm-up moves up.
+#[test]
+fn the_render_queue_serves_the_newest_view_first() {
+    use taskflow_design::thumbnails::RenderQueue;
+    let mut q: RenderQueue<&str> = RenderQueue::default();
+    q.background("a");
+    q.background("b");
+    q.request(["x", "y"]);
+    q.request(["p", "b"]);
+    let order: Vec<&str> = std::iter::from_fn(|| q.pop()).collect();
+    assert_eq!(order, vec!["p", "b", "x", "y", "a"]);
 }
