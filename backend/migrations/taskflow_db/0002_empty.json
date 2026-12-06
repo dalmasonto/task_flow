@@ -1,5 +1,5 @@
 {
-  "id": "0002_unseat_agents_from_design_and_db_rooms",
+  "id": "0002_empty",
   "plugin": "taskflow_db",
   "depends_on": [],
   "operations": [
@@ -62,6 +62,7 @@
           }
         ],
         "display": "DbRoom",
+        "str_template": null,
         "icon": "database",
         "unique_together": [
           [
@@ -161,6 +162,7 @@
           }
         ],
         "display": "DbSchema",
+        "str_template": null,
         "icon": "database",
         "unique_together": [
           [
@@ -259,6 +261,7 @@
           }
         ],
         "display": "DbSchemaVersion",
+        "str_template": null,
         "icon": "database",
         "app_label": "app"
       }
