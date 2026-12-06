@@ -94,6 +94,7 @@ async fn boot_app() {
             .plugin(TaskflowProjectsPlugin)
             .plugin(TaskflowTasksPlugin)
             .plugin(TaskflowAgentsPlugin)
+            .plugin(taskflow_design::TaskflowDesignPlugin)
             .plugin(MediaTestPlugin)
     })
     .await;
@@ -566,4 +567,31 @@ async fn current_avatars_are_readable_by_any_signed_in_caller() {
     v.insert("avatar".into(), serde_json::json!(format!("{}-avatar.webp", seq())));
     TaskflowUserSettings::objects().filter(taskflow_user_settings::USER.eq(owner)).update_values(v).await.unwrap();
     assert!(!media_access_allowed(&stranger_headers, &key).await, "a replaced photo is an orphan");
+}
+
+/// Design thumbnails: a picture of a project's screen is the project's, readable
+/// by its active members only.
+#[tokio::test]
+async fn a_thumbnail_is_readable_by_project_members_only() {
+    boot_app().await;
+    let project = seed_project().await;
+    let key = format!("thumb-{}.webp", seq());
+    taskflow_design::models::DesignThumbnail::objects()
+        .create(taskflow_design::models::DesignThumbnail {
+            id: 0,
+            project: ForeignKey::new(project),
+            route: "/".into(),
+            device: "iphone-16-pro".into(),
+            theme: "light".into(),
+            stamp: "1|1|0|".into(),
+            file: key.clone(),
+            created_at: None,
+        })
+        .await
+        .expect("thumbnail row");
+    let (member, member_headers) = user_with_headers(false).await;
+    make_project_member(project, member, TaskflowMembershipStatus::Active).await;
+    assert!(media_access_allowed(&member_headers, &key).await, "a member reads it");
+    let (_outsider, outsider_headers) = user_with_headers(false).await;
+    assert!(!media_access_allowed(&outsider_headers, &key).await, "an outsider does not");
 }

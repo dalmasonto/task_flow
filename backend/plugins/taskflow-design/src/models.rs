@@ -303,3 +303,30 @@ pub struct DesignLayout {
     #[umbral(noedit)]
     pub updated_at: Option<DateTime<Utc>>,
 }
+
+/// A server-rendered picture of one route (design page performance,
+/// 2026-12-06): the canvas shows it for every board without a live iframe, so
+/// a phone never builds snapshots itself. One row per (project, route, device,
+/// theme); `stamp` is the route's visual version (`thumbnails::route_stamps`)
+/// the picture was rendered at, so a row is only ever shown while its stamp is
+/// current. `file` is the storage key; `media_access` lets the project's
+/// members read it.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+#[umbral(unique_together = [["project", "route", "device", "theme"]])]
+pub struct DesignThumbnail {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    #[umbral(string, max_length = 512)]
+    pub route: String,
+    #[umbral(string, max_length = 64)]
+    pub device: String,
+    #[umbral(string, max_length = 64)]
+    pub theme: String,
+    #[umbral(string, max_length = 1024)]
+    pub stamp: String,
+    #[umbral(string, max_length = 255)]
+    pub file: String,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
+}

@@ -26,6 +26,7 @@
 //! .plugin(taskflow_design::TaskflowDesignPlugin::default())
 //! ```
 
+pub mod thumbnails;
 pub mod agent_views;
 // #5955: a person's Resolve and Reopen.
 pub mod comment_lifecycle;
@@ -81,6 +82,8 @@ impl Plugin for TaskflowDesignPlugin {
             umbral::migrate::ModelMeta::for_::<models::DesignLayout>(),
             // #520: append-only history, one row per accepted write.
             umbral::migrate::ModelMeta::for_::<models::DesignFileVersion>(),
+            // Server thumbnails: one picture per (route, device, theme).
+            umbral::migrate::ModelMeta::for_::<models::DesignThumbnail>(),
         ]
     }
 

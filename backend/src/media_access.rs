@@ -19,6 +19,7 @@
 //!   * task attachment → PROJECT-scoped: an active project member (human) or
 //!     an agent belonging to that project.
 //!   * a user's current profile photo (#1135) → any authenticated caller.
+//!   * a design thumbnail → PROJECT-scoped, like a task attachment.
 //!   * superusers bypass all of these.
 //!   * a key that maps to NO attachment row is DENIED (not "public"): orphans
 //!     become invisible rather than leaked — the same failure direction the
@@ -193,6 +194,17 @@ pub async fn media_access_allowed(headers: &HeaderMap, key: &str) -> bool {
         .await
     {
         return true;
+    }
+
+    // Design thumbnails: a server-rendered picture of one of a project's
+    // screens. The project's, like a task attachment: its active members (or
+    // its agents) read it.
+    if let Ok(Some(thumb)) = taskflow_design::models::DesignThumbnail::objects()
+        .filter(taskflow_design::models::design_thumbnail::FILE.eq(key))
+        .first()
+        .await
+    {
+        return has_project_access(&caller, thumb.project.id()).await;
     }
 
     // #1478: a room's logo. Readable by whoever may see the room.
