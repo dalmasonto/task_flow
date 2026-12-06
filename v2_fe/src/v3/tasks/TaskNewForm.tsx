@@ -28,7 +28,7 @@ import { type Priority } from "@/lib/workspace-view"
 import { cn } from "@/lib/utils"
 
 import { ActorAvatar } from "../components/actor-avatar"
-import { guessModel, type ModelId } from "../components/actor-models"
+import { agentModelId, type ModelId } from "../components/actor-models"
 import { STATUS_LABEL } from "../components/status-tones"
 import { STATUS_ORDER, type TaskStatus } from "../lib/task-status"
 import { useWorkspace } from "../workspace"
@@ -125,7 +125,7 @@ export function TaskNewForm({
         kind: "agent" as const,
         id: a.id,
         name: a.display_name,
-        model: guessModel(a.runtime) ?? guessModel(a.display_name),
+        model: agentModelId(a),
         online,
         detail: busy ? `Busy on #${busy.id}` : online ? "Online, free" : "Offline",
       }
