@@ -1,22 +1,25 @@
-import { API_BASE_URL } from "@/lib/auth-api"
-import { BookOpenIcon, BotIcon, CheckCircle2Icon, ClipboardCheckIcon, CopyIcon, FileJsonIcon, FileTextIcon, GitBranchIcon, KeyRoundIcon, LockIcon, RotateCcwIcon, ShieldCheckIcon, ShieldOffIcon, TerminalIcon, Trash2Icon } from "lucide-react"
+import { BookOpenIcon, BotIcon, CheckCircle2Icon, FileJsonIcon, FileTextIcon, GitBranchIcon, PlusIcon, KeyRoundIcon, PencilIcon, ShieldCheckIcon, TerminalIcon, Trash2Icon } from "lucide-react"
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/copy-button"
+import { LaunchCommandDialog } from "@/components/launch-command-panel"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { GithubNeedsConnectError, addGithubProjectRepo, deleteAgent, fetchGithubProjectStatus, linkAgent, setAgentInstructions, setGithubAutoMirror, setProjectAgentInstructions, setGithubPostAsMe, removeGithubProjectRepo, setDefaultGithubProjectRepo, type GithubProjectStatus, type LinkAgentResult, type TaskflowWorkspace } from "@/lib/taskflow-api"
+import { GithubNeedsConnectError, addGithubProjectRepo, deleteAgent, fetchGithubProjectStatus, setAgentInstructions, setGithubAutoMirror, setProjectAgentInstructions, setGithubPostAsMe, removeGithubProjectRepo, setDefaultGithubProjectRepo, type GithubProjectStatus, type TaskflowWorkspace, type UpdateAgentInput, updateAgent } from "@/lib/taskflow-api"
 import { Input } from "@/components/ui/input"
 import { AgentInstructionsDialog, InstructionsEditor } from "@/components/instructions-editor"
 import { agentInstructionsOf, instructionsChanged, instructionsSnippet, latestInstructions, normalizeInstructions, patchAgentInstructions, patchProjectInstructions, type InstructionsBlock } from "@/lib/agent-instructions"
-import { AGENT_CAPABILITIES, agentScopesOf, capabilityLabel, deniedCapabilitiesOf, effectiveCapabilities, mayGrantAgentScopes, scopeLabel } from "@/lib/agent-scopes"
+import { agentScopesOf, deniedCapabilitiesOf, mayGrantAgentScopes, policySummary, type AgentPolicy } from "@/lib/agent-scopes"
 import { type AuthUser } from "@/lib/auth-api"
 import { Link } from "react-router-dom"
 import { PageShell } from "@/components/layout"
 import { cn } from "@/lib/utils"
 import { type Project } from "@/lib/workspace-view"
 import { formatLiveDate, isSessionLive, liveId } from "@/lib/live-mappers"
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
-import { PROFILE_PATTERN, profileOf } from "@/lib/agent-profile"
+import { profileOf } from "@/lib/agent-profile"
+import { AgentEditSheet, ModelLogo, type AgentEditDraft } from "@/components/agent-policy"
+import { agentVendorOf, providerOf } from "@/lib/agent-providers"
 
 /// The install one-liners, as the MCP README and docs give them.
 const INSTALL_SCRIPT = "curl -fsSL https://raw.githubusercontent.com/dalmasonto/task_flow/main/scripts/install.sh | sh"
@@ -53,41 +56,14 @@ export function ApiBasePage({
   // Agents deleted from this page, hidden at once for the same reason.
   const [deletedAgentIds, setDeletedAgentIds] = useState<number[]>([])
   const [localInstructions, setLocalInstructions] = useState<Record<number, InstructionsBlock>>({})
-  const [justLinked, setJustLinked] = useState<{
-    agent: TaskflowWorkspace["agents"][number]
-    keyPrefix: string
-    scopesText: string | null
-    deniedText: string | null
-  }[]>([])
-  const projectAgents = useMemo(() => {
-    if (numericProjectId == null) return []
-    const known = agents.filter((agent) => agent.project === numericProjectId)
-    const extra = justLinked
-      .map((entry) => entry.agent)
-      .filter((agent) => agent.project === numericProjectId && !known.some((k) => k.id === agent.id))
-    return [...known, ...extra].filter((agent) => !deletedAgentIds.includes(agent.id))
-  }, [agents, justLinked, numericProjectId, deletedAgentIds])
-  const credentials = useMemo(
-    () => [
-      ...(workspace?.agentCredentials ?? []),
-      ...justLinked.map((entry, index) => ({
-        id: -1 - index,
-        project: entry.agent.project,
-        agent: entry.agent.id,
-        issued_by: null,
-        name: "",
-        key_prefix: entry.keyPrefix,
-        key_hash: "",
-        status: "active" as const,
-        scopes: entry.scopesText,
-        denied_scopes: entry.deniedText,
-        expires_at: null,
-        revoked_at: null,
-        created_at: null,
-      })),
-    ],
-    [workspace?.agentCredentials, justLinked]
+  const projectAgents = useMemo(
+    () =>
+      numericProjectId == null
+        ? []
+        : agents.filter((agent) => agent.project === numericProjectId && !deletedAgentIds.includes(agent.id)),
+    [agents, numericProjectId, deletedAgentIds]
   )
+  const credentials = useMemo(() => workspace?.agentCredentials ?? [], [workspace?.agentCredentials])
   /// Record a saved agent block: patch the workspace roster (the durable copy)
   /// and keep it locally too, for an agent linked here that the roster does not
   /// list yet.
@@ -154,53 +130,28 @@ export function ApiBasePage({
             <FileJsonIcon />
             API Contract
           </Button>
+          <Button size="sm" nativeButton={false} render={<Link to="/dashboard/api/new" />}>
+            <PlusIcon />
+            Add agent
+          </Button>
         </div>
       }
     >
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      {/* #1079: the install steps matter until an agent has connected once;
+          after that they fold away instead of taking half the page. */}
+      {projectAgents.some((agent) => agent.last_seen_at) ? (
+        <details className="group rounded-lg border bg-card shadow-sm">
+          <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-muted-foreground select-none hover:text-foreground">
+            <span className="inline-block transition-transform group-open:rotate-90">›</span> Install the TaskFlow MCP on
+            another machine
+          </summary>
+          <div className="border-t">
+            <InstallCard />
+          </div>
+        </details>
+      ) : (
         <InstallCard />
-        <LinkAgentCard
-          projectId={numericProjectId}
-          projectAgents={projectAgents}
-          canGrantScopes={canGrantScopes}
-          onLinked={(linked, instructions) => {
-            // A re-link's fallback save (or a create with instructions) lands in
-            // the workspace like any other save, not only in the hidden entry.
-            if (instructions.updated_at) recordAgentInstructions(linked.agent_id, instructions)
-            setJustLinked((current) => [
-              ...current,
-              {
-                agent: {
-                  id: linked.agent_id,
-                  project: linked.project,
-                  display_name: linked.display_name,
-                  identifier: linked.identifier,
-                  fingerprint: null,
-                  project_root: null,
-                  taskflow_file_path: null,
-                  runtime: null,
-                  version: null,
-                  status: "offline" as const,
-                  linked_by: null,
-                  linked_user_label: null,
-                  last_seen_at: null,
-                  instructions_markdown: instructions.markdown,
-                  instructions_updated_at: instructions.updated_at,
-                  created_at: null,
-                },
-                keyPrefix: linked.key.slice(0, 16),
-                // #605: the scopes the freshly-minted key carries, in the same
-                // canonical JSON form the credential row stores, so the badge
-                // shows for a just-linked agent without re-reading the table.
-                scopesText: linked.scopes?.length ? JSON.stringify(linked.scopes) : null,
-                // #700: the denials ride along the same way, so a just-linked
-                // restricted key badges correctly without a reload.
-                deniedText: linked.denied_scopes?.length ? JSON.stringify(linked.denied_scopes) : null,
-              },
-            ])
-          }}
-        />
-      </div>
+      )}
 
       <AgentsList
         agents={projectAgents}
@@ -214,6 +165,25 @@ export function ApiBasePage({
         onSaveInstructions={async (agentId, markdown) => {
           const saved = await setAgentInstructions(agentId, markdown)
           recordAgentInstructions(agentId, { markdown: saved.markdown, updated_at: saved.updated_at })
+        }}
+        canChangePermissions={canGrantScopes}
+        onUpdate={async (agentId, input) => {
+          const saved = await updateAgent(agentId, input)
+          // #1078: patch the shared workspace with the PATCH's reply. The key is
+          // unchanged; only its policy moved.
+          const scopesText = saved.scopes.length ? JSON.stringify(saved.scopes) : null
+          const deniedText = saved.denied_scopes.length ? JSON.stringify(saved.denied_scopes) : null
+          if (numericProjectId != null) {
+            onWorkspaceUpdate?.(numericProjectId, (current) => ({
+              ...current,
+              agents: current.agents.map((agent) => (agent.id === agentId ? { ...agent, ...saved.agent } : agent)),
+              agentCredentials: saved.policyChanged
+                ? current.agentCredentials.map((c) =>
+                    c.agent === agentId && c.status === "active" ? { ...c, scopes: scopesText, denied_scopes: deniedText } : c
+                  )
+                : current.agentCredentials,
+            }))
+          }
         }}
       />
 
@@ -508,33 +478,6 @@ function CommandLine({ command }: { command: string }) {
 
 /// Copies `value` to the clipboard and briefly flips to a "Copied" state so the
 /// user gets feedback. Falls back silently if the Clipboard API is unavailable.
-export function CopyButton({ value, label = "Copy", className }: { value: string; label?: string; className?: string }) {
-  const [copied, setCopied] = useState(false)
-  // #44: keep the reset timer in a ref so rapid re-clicks don't stack timers and
-  // a timer never fires setCopied on an unmounted component.
-  const resetTimer = useRef<number | null>(null)
-  useEffect(() => () => {
-    if (resetTimer.current !== null) window.clearTimeout(resetTimer.current)
-  }, [])
-
-  const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      if (resetTimer.current !== null) window.clearTimeout(resetTimer.current)
-      resetTimer.current = window.setTimeout(() => setCopied(false), 1800)
-    } catch {
-      setCopied(false)
-    }
-  }, [value])
-
-  return (
-    <Button type="button" variant="outline" size="sm" className={className} onClick={handleCopy}>
-      {copied ? <ClipboardCheckIcon /> : <CopyIcon />}
-      {copied ? "Copied" : label}
-    </Button>
-  )
-}
 
 
 /// Steps 2 and 3: mint a credential, then save it. The key is shown ONCE, so the
@@ -544,329 +487,6 @@ export function CopyButton({ value, label = "Copy", className }: { value: string
 /// a `.taskflow.json` needs only the NEW profile added to that file's `profiles`;
 /// the first agent needs the whole file. Both are offered, and the one that fits
 /// this project is shown first.
-export function LinkAgentCard({
-  projectId,
-  projectAgents,
-  canGrantScopes = false,
-  onLinked,
-}: {
-  projectId: number | null
-  projectAgents: TaskflowWorkspace["agents"]
-  /// #605: show the "can manage agents" checkbox. True only for an active
-  /// owner/admin (or superuser) — the server refuses the scope for anyone else,
-  /// so offering it would only produce a 403.
-  canGrantScopes?: boolean
-  /// Called with each new link, so the page can list the agent at once.
-  onLinked?: (linked: LinkAgentResult, instructions: InstructionsBlock) => void
-}) {
-  const usedProfiles = useMemo(
-    () => new Map(projectAgents.map((agent) => [profileOf(agent.identifier), agent.display_name])),
-    [projectAgents]
-  )
-  const [displayName, setDisplayName] = useState("")
-  const [profile, setProfile] = useState("")
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<LinkAgentResult | null>(null)
-  /// Whether the project already had agents when this one was linked — decides
-  /// which save form is shown first.
-  const [hadAgents, setHadAgents] = useState(false)
-  const [instructions, setInstructions] = useState("")
-  const [instructionsWarning, setInstructionsWarning] = useState<string | null>(null)
-  /// #605: mint the key with `agents:manage`, so this agent can run the rest of
-  /// the project's agent setup itself. Off by default — an ordinary agent key is
-  /// the safer, common case.
-  /// #700: unchecked default-on capabilities (sent as `denied_scopes`) and
-  /// checked default-off ones (sent as `scopes`). Two lists because the backend
-  /// keeps two columns; the single checkbox list above is their UI.
-  const [deniedCapabilities, setDeniedCapabilities] = useState<string[]>([])
-  const [grantedScopes, setGrantedScopes] = useState<string[]>([])
-
-  // The first agent is `main` (the profile the MCP picks by default); later
-  // ones must be named.
-  const suggested = usedProfiles.has("main") ? "" : "main"
-  const effectiveProfile = (profile || suggested).trim()
-  const profileProblem = !effectiveProfile
-    ? "Name the profile, e.g. reviewer."
-    : !PROFILE_PATTERN.test(effectiveProfile)
-      ? "Lowercase letters, numbers, - and _ only (e.g. main, reviewer)."
-      : null
-  const profileTakenBy = usedProfiles.get(effectiveProfile)
-
-  const toggleCapability = useCallback((id: string, defaultOn: boolean, checked: boolean) => {
-    // The two lists point in OPPOSITE directions, which is why this is not one
-    // generic "add or remove":
-    //   * a default-on capability is TICKED means allowed, and the stored list
-    //     is what is DENIED — so ticking REMOVES from it;
-    //   * a grant is TICKED means the key has it, and the stored list is the
-    //     grants themselves — so ticking ADDS to it.
-    if (defaultOn) {
-      setDeniedCapabilities((list) =>
-        checked ? list.filter((entry) => entry !== id) : [...new Set([...list, id])]
-      )
-    } else {
-      setGrantedScopes((list) =>
-        checked ? [...new Set([...list, id])] : list.filter((entry) => entry !== id)
-      )
-    }
-  }, [])
-
-  const handleSubmit = useCallback(
-    async (event: FormEvent<HTMLFormElement>) => {
-      event.preventDefault()
-      if (projectId == null) {
-        setError("This project is still syncing — try again in a moment.")
-        return
-      }
-      const name = displayName.trim()
-      if (!name) {
-        setError("Enter a display name for the agent.")
-        return
-      }
-      if (profileProblem) {
-        setError(profileProblem)
-        return
-      }
-      setPending(true)
-      setError(null)
-      try {
-        setHadAgents(projectAgents.length > 0)
-        const markdown = normalizeInstructions(instructions)
-        const linked = await linkAgent({
-          project: projectId,
-          display_name: name,
-          profile: effectiveProfile,
-          ...(markdown ? { instructions_markdown: markdown } : {}),
-          // #605/#700: only send what changed — absent lists mean "no grant,
-          // nothing denied", which is the ordinary key.
-          ...(grantedScopes.length ? { scopes: grantedScopes } : {}),
-          ...(deniedCapabilities.length ? { denied_scopes: deniedCapabilities } : {}),
-        })
-        let block: InstructionsBlock = linked.instructions_applied
-          ? { markdown, updated_at: new Date().toISOString() }
-          : { markdown: null, updated_at: null }
-        setInstructionsWarning(null)
-        if (markdown && !linked.instructions_applied) {
-          // The identity already existed, so the link left its instructions alone
-          // (only its manager may change them). Save them through the gated call.
-          try {
-            const saved = await setAgentInstructions(linked.agent_id, markdown)
-            block = { markdown: saved.markdown, updated_at: saved.updated_at }
-          } catch (caught) {
-            setInstructionsWarning(
-              `Linked, but the role instructions were not saved: ${caught instanceof Error ? caught.message : "unknown error"}`
-            )
-          }
-        }
-        setResult(linked)
-        onLinked?.(linked, block)
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : "Could not link the agent.")
-      } finally {
-        setPending(false)
-      }
-    },
-    [projectId, displayName, profileProblem, effectiveProfile, projectAgents.length, onLinked, instructions, grantedScopes, deniedCapabilities]
-  )
-
-  const handleReset = useCallback(() => {
-    setResult(null)
-    setError(null)
-    setDisplayName("")
-    setProfile("")
-    setInstructions("")
-    setInstructionsWarning(null)
-    setDeniedCapabilities([])
-    setGrantedScopes([])
-  }, [])
-
-  // The BACKEND origin, not this page's: an agent runs headless and must not
-  // depend on the frontend being up (in dev the app is Vite on :5173, proxying
-  // /api to :8000). `API_BASE_URL` is the real backend when configured; the page
-  // origin covers a same-origin deployment.
-  const server = API_BASE_URL || window.location.origin
-  const entry = result
-    ? {
-        agent_id: result.taskflow_profile.agent_id,
-        key: result.taskflow_profile.key,
-        display_name: result.taskflow_profile.display_name,
-      }
-    : null
-  const profileSnippet = result && entry ? `"${result.profile}": ${JSON.stringify(entry, null, 2)}` : ""
-  const fileSnippet =
-    result && entry
-      ? JSON.stringify(
-          { server, project: result.project, default_profile: result.profile, profiles: { [result.profile]: entry } },
-          null,
-          2
-        )
-      : ""
-
-  return (
-    <section className="rounded-lg border bg-card p-4 shadow-sm">
-      {result ? (
-        <div className="space-y-3">
-          <StepTitle n={3} icon={<KeyRoundIcon className="size-4 text-primary" />}>
-            Save the credential in your repo
-          </StepTitle>
-          <p className="flex items-start gap-2 text-sm leading-6 text-muted-foreground">
-            <CheckCircle2Icon className="mt-1 size-4 shrink-0 text-emerald-600" />
-            <span>
-              Linked <span className="font-semibold text-foreground">{result.display_name}</span> as profile{" "}
-              <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{result.profile}</code>.
-            </span>
-          </p>
-          {instructionsWarning ? <p className="text-xs font-medium text-rose-600">{instructionsWarning}</p> : null}
-          <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300">
-            <LockIcon className="size-3.5 shrink-0" />
-            The key below is shown once and cannot be recovered — save it now.
-          </div>
-
-          <Tabs defaultValue={hadAgents ? "entry" : "file"}>
-            <TabsList className={SEGMENTED_LIST}>
-              <TabsTrigger value="entry" className={SEGMENTED_TRIGGER}>Add to existing .taskflow.json</TabsTrigger>
-              <TabsTrigger value="file" className={SEGMENTED_TRIGGER}>New .taskflow.json</TabsTrigger>
-            </TabsList>
-            <TabsContent value="entry" className="mt-3 space-y-2">
-              <p className="text-xs leading-5 text-muted-foreground">
-                Paste this inside <code className="rounded bg-muted px-1 py-0.5">"profiles"</code> in the{" "}
-                <code className="rounded bg-muted px-1 py-0.5">.taskflow.json</code> your other agents already use (add a
-                comma after the previous profile).
-              </p>
-              <Snippet value={profileSnippet} />
-            </TabsContent>
-            <TabsContent value="file" className="mt-3 space-y-2">
-              <p className="text-xs leading-5 text-muted-foreground">
-                Save this as <code className="rounded bg-muted px-1 py-0.5">.taskflow.json</code> in the repo root and add
-                it to <code className="rounded bg-muted px-1 py-0.5">.gitignore</code> — it holds a secret.
-              </p>
-              <Snippet value={fileSnippet} />
-            </TabsContent>
-          </Tabs>
-
-          <p className="text-xs leading-5 text-muted-foreground">
-            With several profiles in one file, start each agent with{" "}
-            <code className="rounded bg-muted px-1 py-0.5">TASKFLOW_PROFILE={result.profile}</code>, or it will ask which
-            one it is on first use.
-          </p>
-          <Button type="button" variant="outline" size="sm" onClick={handleReset}>
-            <RotateCcwIcon />
-            Link another agent
-          </Button>
-        </div>
-      ) : (
-        <form className="space-y-3" onSubmit={handleSubmit}>
-          <StepTitle n={2} icon={<BotIcon className="size-4 text-primary" />}>
-            Link a coding agent
-          </StepTitle>
-          <p className="text-sm leading-6 text-muted-foreground">
-            Creates the agent's identity in this project and a key for it.
-          </p>
-          <label className="grid gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Display name</span>
-            <Input
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-              placeholder="e.g. Claude (builder)"
-              maxLength={80}
-              disabled={pending}
-            />
-            <span className="text-xs text-muted-foreground">How it appears in chat, on tasks and in activity.</span>
-          </label>
-          <label className="grid gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Profile</span>
-            <Input
-              value={profile}
-              onChange={(event) => setProfile(event.target.value.toLowerCase())}
-              placeholder={suggested || "e.g. reviewer"}
-              maxLength={32}
-              spellCheck={false}
-              autoCapitalize="off"
-              disabled={pending}
-              aria-invalid={profile !== "" && !!profileProblem}
-              className="font-mono"
-            />
-            <span className={cn("text-xs", profile !== "" && profileProblem ? "text-rose-600" : "text-muted-foreground")}>
-              {profile !== "" && profileProblem
-                ? profileProblem
-                : profileTakenBy
-                  ? `Already used by ${profileTakenBy} — pick another name to keep both in one .taskflow.json.`
-                  : "The identity's key inside .taskflow.json. The first agent is usually main."}
-            </span>
-          </label>
-          <div className="grid gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Role &amp; instructions (optional)</span>
-            <InstructionsEditor
-              label="Role & instructions"
-              value={instructions}
-              onChange={setInstructions}
-              disabled={pending}
-              showTemplates
-              placeholder={"## Role\nWhat this agent is for, what it owns, and the conventions it follows."}
-            />
-            <span className="text-xs text-muted-foreground">
-              Markdown the agent reads through <code className="rounded bg-muted px-1 py-0.5">whoami</code>. Edit it any
-              time; the agent picks up changes on its next whoami.
-            </span>
-          </div>
-          {canGrantScopes ? (
-            <fieldset className="rounded-lg border bg-muted/40 p-3" disabled={pending}>
-              <legend className="px-1 text-xs font-medium">What this key may do</legend>
-              <p className="mb-2 text-xs text-muted-foreground">
-                Everything an agent normally does is on. Switch off what this one should not touch — it still reads
-                everything, it just cannot change it. Only a project owner or admin can change this.
-              </p>
-              <div className="grid gap-1.5 sm:grid-cols-2">
-                {AGENT_CAPABILITIES.map((capability) => {
-                  // Default-on capabilities start ticked and DENY when unticked;
-                  // the grant starts unticked and GRANTS when ticked. One list,
-                  // two meanings, spelled out in the labels.
-                  const checked = capability.defaultOn
-                    ? !deniedCapabilities.includes(capability.id)
-                    : grantedScopes.includes(capability.id)
-                  return (
-                    <label key={capability.id} className="flex items-start gap-2" title={capability.description}>
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 size-4 accent-primary"
-                        checked={checked}
-                        onChange={(event) => toggleCapability(capability.id, capability.defaultOn, event.target.checked)}
-                      />
-                      <span className="grid gap-0.5">
-                        <span className="text-xs font-medium">
-                          {capability.label}
-                          {capability.defaultOn ? null : (
-                            <span className="ml-1 text-muted-foreground">(off by default)</span>
-                          )}
-                        </span>
-                        <span className="text-xs text-muted-foreground">{capability.description}</span>
-                      </span>
-                    </label>
-                  )
-                })}
-              </div>
-            </fieldset>
-          ) : null}
-          {error ? <p className="text-xs font-medium text-rose-600">{error}</p> : null}
-          <Button type="submit" size="sm" disabled={pending || projectId == null}>
-            <BotIcon />
-            {pending ? "Linking…" : "Link agent"}
-          </Button>
-        </form>
-      )}
-    </section>
-  )
-}
-
-function Snippet({ value }: { value: string }) {
-  return (
-    <div className="relative">
-      <pre className="max-h-72 overflow-auto rounded-lg border bg-background p-3 pr-24 font-mono text-xs leading-5">{value}</pre>
-      <CopyButton value={value} className="absolute top-2 right-2" />
-    </div>
-  )
-}
-
 /// Every agent linked to this project: who it is, whether it is online, and
 /// what credential it holds — the page's answer to "which agents do I have?".
 export function AgentsList({
@@ -876,6 +496,8 @@ export function AgentsList({
   onDelete,
   instructionsOf,
   onSaveInstructions,
+  onUpdate,
+  canChangePermissions = false,
 }: {
   agents: TaskflowWorkspace["agents"]
   sessions: TaskflowWorkspace["agentSessions"]
@@ -883,10 +505,21 @@ export function AgentsList({
   onDelete?: (agentId: number) => Promise<void>
   instructionsOf?: (agent: TaskflowWorkspace["agents"][number]) => InstructionsBlock
   onSaveInstructions?: (agentId: number, markdown: string | null) => Promise<void>
+  /// #1078: save the Edit-agent sheet. `input` carries only what changed.
+  onUpdate?: (agentId: number, input: UpdateAgentInput) => Promise<void>
+  /// #1078: an owner/admin (or superuser) — the only callers whose permission
+  /// edits the server accepts.
+  canChangePermissions?: boolean
 }) {
   const now = useLivenessNow()
   const [toDelete, setToDelete] = useState<TaskflowWorkspace["agents"][number] | null>(null)
   const [editing, setEditing] = useState<TaskflowWorkspace["agents"][number] | null>(null)
+  const [editingAgent, setEditingAgent] = useState<TaskflowWorkspace["agents"][number] | null>(null)
+  const [launching, setLaunching] = useState<TaskflowWorkspace["agents"][number] | null>(null)
+  const policyOfAgent = (agentId: number): AgentPolicy => {
+    const active = credentials.find((c) => c.agent === agentId && c.status === "active")
+    return active ? { denied: deniedCapabilitiesOf(active), granted: agentScopesOf(active) } : { denied: [], granted: [] }
+  }
   const blockOf = (agent: TaskflowWorkspace["agents"][number]) => (instructionsOf ? instructionsOf(agent) : agentInstructionsOf(agent))
   return (
     <section className="rounded-lg border bg-card shadow-sm">
@@ -913,20 +546,16 @@ export function AgentsList({
               .pop()
             const keys = credentials.filter((c) => c.agent === agent.id)
             const active = keys.find((c) => c.status === "active")
-            // #605: the scopes on the LIVE key — the badge answers "what can this
-            // agent do beyond talking?" for the human who granted it.
-            const activeScopes = active ? agentScopesOf(active) : []
-            // #700: what the live key may NOT do — the visible half of a
-            // restricted key, so a human can tell "worker" from "orchestrator"
-            // at a glance.
-            const activeDenied = active ? deniedCapabilitiesOf(active) : []
-            const effective = active ? effectiveCapabilities(active).length : 0
+            // #1078: ONE chip for what the live key may do — the preset's name
+            // ("Builder", "Read-only") or "n of m permissions"; the detail is in
+            // the Edit sheet, not spread across the row.
+            const summary = active ? policySummary(policyOfAgent(agent.id)) : null
             const profile = profileOf(agent.identifier)
             const snippet = instructionsSnippet(blockOf(agent).markdown)
             return (
               <li key={agent.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                <span className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <BotIcon className="size-4" />
+                <span className="relative inline-flex shrink-0">
+                  <ModelLogo provider={agent.provider} model={agent.model} className="size-9" />
                   <span
                     className={cn(
                       "absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-card",
@@ -964,7 +593,7 @@ export function AgentsList({
                       .join(" · ")}
                   </p>
                 </div>
-                <div className="text-right text-xs">
+                <div className="flex flex-col items-end gap-1 text-xs">
                   {active ? (
                     <span className="inline-flex items-center gap-1 font-mono text-muted-foreground" title="Active key (prefix)">
                       <KeyRoundIcon className="size-3.5" />
@@ -973,32 +602,42 @@ export function AgentsList({
                   ) : (
                     <span className="text-rose-600">No active key</span>
                   )}
-                  {activeScopes.length || activeDenied.length ? (
-                    <div className="mt-1 flex flex-wrap justify-end gap-1">
-                      {activeScopes.map((scope) => (
-                        <span
-                          key={scope}
-                          className="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary"
-                          title={`This key carries the ${scope} scope.`}
-                        >
-                          <ShieldCheckIcon className="size-3" />
-                          {scopeLabel(scope)}
-                        </span>
-                      ))}
-                      {activeDenied.map((capability) => (
-                        <span
-                          key={capability}
-                          className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
-                          title={`This key cannot change anything in the ${capabilityLabel(capability)} group (it can still read). ${effective} capabilities are on.`}
-                        >
-                          <ShieldOffIcon className="size-3" />
-                          No {capabilityLabel(capability).toLowerCase()}
-                        </span>
-                      ))}
-                    </div>
+                  {summary ? (
+                    <span
+                      className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                      title="What this key may change. It can always read."
+                    >
+                      <ShieldCheckIcon className="size-3" />
+                      {summary}
+                    </span>
                   ) : null}
                 </div>
-                {onSaveInstructions ? (
+                {profile ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground"
+                    title={`The command that starts ${agent.display_name}`}
+                    onClick={() => setLaunching(agent)}
+                  >
+                    <TerminalIcon />
+                    Run
+                  </Button>
+                ) : null}
+                {onUpdate ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground"
+                    title={`Edit ${agent.display_name}`}
+                    onClick={() => setEditingAgent(agent)}
+                  >
+                    <PencilIcon />
+                    Edit
+                  </Button>
+                ) : onSaveInstructions ? (
                   <Button
                     type="button"
                     variant="ghost"
@@ -1040,6 +679,64 @@ export function AgentsList({
           confirmLabel="Delete agent"
           onConfirm={async () => {
             if (toDelete) await onDelete(toDelete.id)
+          }}
+        />
+      ) : null}
+      {launching ? (
+        <LaunchCommandDialog
+          key={launching.id}
+          open
+          onOpenChange={(open) => {
+            if (!open) setLaunching(null)
+          }}
+          agentName={launching.display_name}
+          agentId={launching.id}
+          profile={profileOf(launching.identifier)}
+          projectId={launching.project}
+          provider={launching.provider}
+          // Where it last ran (its newest session's folder), else the root it was
+          // linked with — so the command starts in the repo with .taskflow.json.
+          cwd={
+            sessions
+              .filter((s) => s.agent === launching.id && s.cwd)
+              .sort((a, b) => (b.last_seen_at ?? "").localeCompare(a.last_seen_at ?? ""))[0]?.cwd ?? launching.project_root
+          }
+        />
+      ) : null}
+      {onUpdate && editingAgent ? (
+        <AgentEditSheet
+          key={editingAgent.id}
+          open
+          onOpenChange={(open) => {
+            if (!open) setEditingAgent(null)
+          }}
+          canChangePermissions={canChangePermissions}
+          initial={{
+            displayName: editingAgent.display_name,
+            provider: providerOf(editingAgent.provider).id,
+            model: editingAgent.model ?? "",
+            policy: policyOfAgent(editingAgent.id),
+            profile: profileOf(editingAgent.identifier) || null,
+          }}
+          onOpenInstructions={
+            onSaveInstructions
+              ? () => {
+                  const agent = editingAgent
+                  setEditingAgent(null)
+                  setEditing(agent)
+                }
+              : undefined
+          }
+          onSave={async (draft: AgentEditDraft, changedPermissions) => {
+            const input: UpdateAgentInput = {}
+            if (draft.displayName.trim() !== editingAgent.display_name) input.display_name = draft.displayName.trim()
+            if (agentVendorOf(draft.provider) !== agentVendorOf(providerOf(editingAgent.provider).id)) input.provider = agentVendorOf(draft.provider)
+            if (draft.model.trim() !== (editingAgent.model ?? "")) input.model = draft.model.trim()
+            if (changedPermissions) {
+              input.denied_scopes = draft.policy.denied
+              input.scopes = draft.policy.granted
+            }
+            await onUpdate(editingAgent.id, input)
           }}
         />
       ) : null}

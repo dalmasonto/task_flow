@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { SecurityPage } from "@/pages/account/SecurityPage"
 import { InvitationsPage } from "@/pages/account/InvitationsPage"
 import { SettingsPage } from "@/pages/account/SettingsPage"
+import { AgentNewPage } from "@/pages/agent-new"
 import { ProfilePage } from "@/pages/account/ProfilePage"
 import { AccountLayout } from "@/pages/account/AccountLayout"
 import { MediaPage } from "@/pages/dashboard/MediaPage"
@@ -2711,6 +2712,21 @@ function App() {
                   // without leaving the design page.
                   onOpenBoard={() => setBoardDialogOpen(true)}
                 />
+              }
+            />
+            <Route
+              path="/dashboard/api/new"
+              element={
+                activeProject ? (
+                  <AgentNewPage
+                    project={activeProject}
+                    workspace={activeLiveWorkspace}
+                    currentUser={currentUser}
+                    onWorkspaceUpdate={applyWorkspaceUpdate}
+                  />
+                ) : (
+                  <NoProjectEmptyState onNewProject={() => setDialogMode("new-project")} syncing={isLiveSyncing} />
+                )
               }
             />
             <Route

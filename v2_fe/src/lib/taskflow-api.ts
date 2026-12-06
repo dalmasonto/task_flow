@@ -1471,6 +1471,9 @@ export type LinkAgentInput = {
   /// #700: default-on capabilities to switch OFF for this key. Same
   /// owner/admin rule as `scopes`.
   denied_scopes?: string[]
+  /// #1078: which CLI this agent usually runs under (lib/agent-providers).
+  provider?: string
+  model?: string
 }
 
 /// The link response. `key` (a `tfk_…` string) is returned ONCE and is never
@@ -1490,6 +1493,10 @@ export type LinkAgentResult = {
   scopes?: string[]
   /// #700: the default-on capabilities it may NOT use.
   denied_scopes?: string[]
+  /// #1078: the provider / model labels stored by this call (null on a re-link,
+  /// which keeps the identity's own).
+  provider?: string | null
+  model?: string | null
   /// #700: the EFFECTIVE set — defaults minus denials plus grants. What the key
   /// can actually do; `scopes` alone says nothing about denials.
   capabilities?: string[]
@@ -1678,6 +1685,66 @@ export async function deleteAgent(agentId: number): Promise<void> {
         ? "Only the person who linked this agent, or a project owner/admin, can delete it."
         : await readErrorDetail(response, `Could not delete the agent (${response.status}).`)
     )
+  }
+}
+
+/// #1078: what `PATCH /api/taskflow/agents/{id}` accepts. Absent keys are left
+/// alone; `""` clears a label; `scopes` / `denied_scopes` replace the whole list.
+export type UpdateAgentInput = {
+  display_name?: string
+  provider?: string
+  model?: string
+  scopes?: string[]
+  denied_scopes?: string[]
+}
+
+export type UpdateAgentResult = {
+  agent: TaskflowWorkspace["agents"][number]
+  scopes: string[]
+  denied_scopes: string[]
+  capabilities: string[]
+  /// False when only labels changed: scopes/denied_scopes are then empty
+  /// placeholders, not the agent's policy.
+  policyChanged: boolean
+}
+
+/// #1078: edit an agent after linking it, keeping its key. v3 serves this as
+/// two endpoints: the labels through `PATCH /agents/{id}` (the linker or an
+/// owner/admin) and the permissions through `PATCH /agents/{id}/scopes`
+/// (owner/admin only, applies on the agent's next call). `provider` is the
+/// model vendor (anthropic | openai | google | other; see agentVendorOf).
+export async function updateAgent(agentId: number, input: UpdateAgentInput): Promise<UpdateAgentResult> {
+  let agent: UpdateAgentResult["agent"] | null = null
+  const labels: Record<string, string | null> = {}
+  if (input.display_name !== undefined) labels.display_name = input.display_name
+  if (input.provider !== undefined) labels.provider = input.provider || null
+  if (input.model !== undefined) labels.model = input.model || null
+  if (Object.keys(labels).length) {
+    const response = await fetch(`${API_BASE_URL}/api/taskflow/agents/${agentId}`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: bearerHeaders(),
+      body: JSON.stringify(labels),
+    })
+    if (!response.ok) {
+      throw new Error(
+        response.status === 403
+          ? "Only the person who linked this agent, or a project owner/admin, can edit it."
+          : await readErrorDetail(response, `Could not save the agent (${response.status}).`)
+      )
+    }
+    agent = await readJson(response)
+  }
+  let policy: AgentScopesResult | null = null
+  if (input.scopes || input.denied_scopes) {
+    policy = await setAgentScopes(agentId, { scopes: input.scopes ?? [], denied_scopes: input.denied_scopes ?? [] })
+  }
+  return {
+    agent: agent ?? ({ id: agentId } as UpdateAgentResult["agent"]),
+    scopes: policy?.scopes ?? [],
+    denied_scopes: policy?.denied_scopes ?? [],
+    capabilities: policy?.capabilities ?? [],
+    policyChanged: policy != null,
   }
 }
 

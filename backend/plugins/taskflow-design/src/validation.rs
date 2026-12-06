@@ -505,20 +505,15 @@ fn find_arbitrary_value(content: &str) -> Option<(String, usize)> {
                 // [13px], [1.5px]: digits/dots then px, nothing else.
                 close
                     .map(|k| {
-                        let inner = &rest[1..k];
-                        let digits = &inner[..inner.len().saturating_sub(2)];
-                        if inner.ends_with("px")
-                            && !digits.is_empty()
-                            && digits
-                                .chars()
-                                .all(|c| c.is_ascii_digit() || c == '.')
-                        {
-                            Some(k + 1)
-                        } else {
-                            None
-                        }
+                        // #1027: `strip_suffix`, never a byte-length slice —
+                        // `inner` can end in a multibyte char (`[x="…"]`), and
+                        // slicing two bytes off it would split that char and panic.
+                        let digits = rest[1..k].strip_suffix("px")?;
+                        (!digits.is_empty()
+                            && digits.chars().all(|c| c.is_ascii_digit() || c == '.'))
+                        .then_some(k + 1)
                     })
-                    .and_then(|x| x)
+                    .flatten()
             };
             if let Some(len) = matched_len {
                 // Walk back over the utility prefix so the error can quote the
@@ -559,13 +554,18 @@ fn find_style_hex(content: &str) -> Option<(String, usize)> {
         };
         let value = &lower[value_range.clone()];
         if let Some(hash_rel) = value.find('#') {
-            let hexish = value[hash_rel + 1..]
+            // #1027: count the hex digits that are really there and slice by
+            // that (ASCII, so a char boundary). The old `abs + 7` reached past a
+            // short `#ab"` into whatever followed — a multibyte char there panicked.
+            let hex_len = value[hash_rel + 1..]
                 .chars()
                 .take(6)
-                .all(|c| c.is_ascii_hexdigit());
-            if hexish {
+                .take_while(|c| c.is_ascii_hexdigit())
+                .count();
+            let all_hex = value[hash_rel + 1..].chars().take(6).count() == hex_len;
+            if all_hex {
                 let abs = value_range.start + hash_rel;
-                return Some((content[abs..(abs + 7).min(content.len())].to_string(), abs));
+                return Some((content[abs..abs + 1 + hex_len].to_string(), abs));
             }
         }
         search = value_range.end.max(style_start + 1);

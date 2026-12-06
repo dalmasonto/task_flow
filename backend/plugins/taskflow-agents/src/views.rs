@@ -1468,6 +1468,12 @@ pub struct LinkAgentInput {
     /// owner/admin rule as `scopes` — resting a capability is authority too.
     #[serde(default)]
     pub denied_scopes: Option<Vec<String>>,
+    /// #1078: which CLI this identity usually runs under (display only).
+    #[serde(default)]
+    pub provider: Option<String>,
+    /// #1078: free-text model label (display only).
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// `POST /api/taskflow/agents/link` (human-authed) — mint an agent identity.
@@ -1539,6 +1545,10 @@ pub async fn link_agent(
                 .into_response());
         }
     };
+    let (provider, model) = match labels_from_input(input.provider.as_deref(), input.model.as_deref()) {
+        Ok(labels) => labels,
+        Err(response) => return Ok(response),
+    };
     if (scopes.is_some() || denied_scopes.is_some())
         && !matches!(
             caller_member.role,
@@ -1574,8 +1584,33 @@ pub async fn link_agent(
         denied_scopes,
         issued_by: Some(user_id),
         created_by_label: Some(linked_user_label),
+        provider,
+        model,
     })
     .await
+}
+
+/// #1078: validate the optional provider / model labels of a link or PATCH.
+/// `Err` is the ready-made 400 naming the refused field and value.
+fn labels_from_input(
+    provider: Option<&str>,
+    model: Option<&str>,
+) -> Result<(Option<String>, Option<String>), Response> {
+    let provider = crate::providers::normalize_provider(provider.unwrap_or("")).map_err(|value| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "unknown_provider", "provider": value, "allowed": crate::providers::PROVIDERS })),
+        )
+            .into_response()
+    })?;
+    let model = crate::providers::normalize_model(model.unwrap_or("")).map_err(|value| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "invalid_model", "model": value })),
+        )
+            .into_response()
+    })?;
+    Ok((provider, model))
 }
 
 /// Everything either mint path fixes BEFORE the shared core runs: whose agent
@@ -1602,6 +1637,11 @@ struct AgentMintSpec {
     /// agent, which is what the "linked by …" line in the dashboard shows.
     issued_by: Option<i64>,
     created_by_label: Option<String>,
+    /// #1078: canonical provider id (`providers::normalize_provider`) and model
+    /// label. Applied only when this call CREATES the agent; a re-link keeps
+    /// what the identity already has (edit it through the PATCH instead).
+    provider: Option<String>,
+    model: Option<String>,
 }
 
 /// The shared body of both mint paths — see [`link_agent`] for the contract.
@@ -1618,6 +1658,8 @@ async fn mint_agent_core(spec: AgentMintSpec) -> Result<Response, StatusCode> {
         denied_scopes,
         issued_by,
         created_by_label,
+        provider,
+        model,
     } = spec;
 
     // Stable identity: the same (project, display_name, profile) always maps to
@@ -1685,6 +1727,8 @@ async fn mint_agent_core(spec: AgentMintSpec) -> Result<Response, StatusCode> {
     let tx_instructions = instructions.clone();
     let tx_scopes = scopes.clone();
     let tx_denied = denied_scopes.clone();
+    let tx_provider = provider.clone();
+    let tx_model = model.clone();
 
     let result = umbral::transaction(move |tx| {
         Box::pin(async move {
@@ -1739,8 +1783,8 @@ async fn mint_agent_core(spec: AgentMintSpec) -> Result<Response, StatusCode> {
                             linked_user_label: created_by_label.clone(),
                             instructions_markdown: tx_instructions.clone(),
                             instructions_updated_at: stamped,
-                            provider: None,
-                            model: None,
+                            provider: tx_provider.clone(),
+                            model: tx_model.clone(),
                             last_seen_at: None,
                             created_at: None,
                         })
@@ -1832,6 +1876,10 @@ async fn mint_agent_core(spec: AgentMintSpec) -> Result<Response, StatusCode> {
             "instructions_applied": created && instructions.is_some(),
             "relinked": !created,
             "revoked": revoked,
+            // #1078: the labels this call stored — only a CREATE applies them; a
+            // re-link keeps the identity's own (edit those through the PATCH).
+            "provider": if created { provider.clone() } else { None },
+            "model": if created { model.clone() } else { None },
             "scopes": crate::scopes::parse_scopes(scopes.as_deref()),
             "denied_scopes": crate::scopes::parse_denied(denied_scopes.as_deref()),
             "capabilities": crate::scopes::effective_capabilities(
@@ -1880,6 +1928,11 @@ pub struct AgentCreateAgentInput {
     pub version: Option<String>,
     #[serde(default)]
     pub instructions_markdown: Option<String>,
+    /// #1078: display labels, same rules as on [`LinkAgentInput`].
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// `POST /api/taskflow/agents/agent/agents` (agent-authed) — #605: an agent that
@@ -1908,6 +1961,10 @@ pub async fn create_agent_as_agent(
     if display_name.is_empty() || profile.is_empty() {
         return Err(StatusCode::BAD_REQUEST.into());
     }
+    let (provider, model) = match labels_from_input(input.provider.as_deref(), input.model.as_deref()) {
+        Ok(labels) => labels,
+        Err(response) => return Ok(response),
+    };
 
     mint_agent_core(AgentMintSpec {
         project_id: identity.project_id,
@@ -1923,6 +1980,8 @@ pub async fn create_agent_as_agent(
         denied_scopes: None,
         issued_by: None,
         created_by_label: Some(identity.display_name.clone()),
+        provider,
+        model,
     })
     .await
     .map_err(Into::into)

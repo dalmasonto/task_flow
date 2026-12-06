@@ -54,6 +54,7 @@ pub mod models;
 // #525: posting from inside another tool (deliver), one membership rule.
 pub mod posting;
 pub mod evidence;
+pub mod providers;
 pub mod questions;
 // Chat threads: placement, targets, reads.
 pub mod threads;
