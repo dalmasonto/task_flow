@@ -39,7 +39,10 @@ that for the rest of the session.
   heartbeating on its own — you do not need to call \`register_session\` or
   \`heartbeat\` to appear online. Call **whoami** to CONFIRM your identity,
   project, connection and terminal mirror. A \`mirror.state\` of \`off\` only
-  means there is no tmux pane to stream; you are still connected.
+  means there is no tmux pane to stream; you are still connected. **Dates and
+  weekdays are never guessed:** \`whoami\` carries \`server_time\` (date, weekday,
+  time, zone) — quote a day or date in a message, update or handover from it,
+  not from memory.
 - **If a tool returns \`profile_ambiguous\`**, this repo defines several
   identities and nothing says which one this terminal is. Never guess a
   profile. Do not guess based on cwd, hostname, or any other assumption — ask

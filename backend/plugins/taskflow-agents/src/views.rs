@@ -5099,6 +5099,20 @@ pub(crate) async fn agent_can_see_channel(
 /// who it is and which project it is scoped to before doing anything else.
 /// Also returns the agent's role instructions (#615) and its project's agent
 /// instructions (#616), each `{markdown, updated_at}`. Additive: old MCPs ignore them.
+/// #886 §2.2: the server's own clock, so an agent writing a date or weekday
+/// in prose (a daily update, a report-back) never guesses one wrong. Local
+/// server time with its zone name and UTC offset.
+fn server_time_block() -> serde_json::Value {
+    let local = chrono::Local::now();
+    json!({
+        "date": local.format("%Y-%m-%d").to_string(),
+        "weekday": local.format("%A").to_string(),
+        "time": local.format("%H:%M:%S").to_string(),
+        "timezone": local.format("%Z").to_string(),
+        "utc_offset": local.format("%z").to_string(),
+    })
+}
+
 pub async fn whoami_as_agent(RequireAgent(agent): RequireAgent) -> Result<Response, StatusCode> {
     let row = TaskflowAgent::objects()
         .filter(taskflow_agent::ID.eq(agent.agent_id))
@@ -5142,6 +5156,9 @@ pub async fn whoami_as_agent(RequireAgent(agent): RequireAgent) -> Result<Respon
             "agent_id": row.id,
             // #1134: IANA zone of the human who linked this agent, or null.
             "human_timezone": human_timezone,
+            // #886 §2.2: the server's clock at this moment — quote dates and
+            // weekdays from here, never from memory.
+            "server_time": server_time_block(),
             // #1127: the user id of this agent's human. The MCP marks a pane
             // message "from your human" only when its sender_user is this id.
             "linked_by_user": row.linked_by.as_ref().map(|u| u.id()),

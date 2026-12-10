@@ -168,6 +168,15 @@ const API_PREFIX = "/api/taskflow";
 
 // ---- Endpoint payload / response shapes (only the fields the client asserts) ----
 
+/** #886 §2.2: the server's clock at whoami time, so dates/weekdays in prose are never guessed. */
+export interface ServerTime {
+  date: string;
+  weekday: string;
+  time: string;
+  timezone: string;
+  utc_offset: string;
+}
+
 /** #615/#616: one instructions block on `whoami`; both keys null when unset. */
 export interface InstructionsBlock {
   markdown: string | null;
@@ -196,6 +205,8 @@ export interface Whoami {
   /** #1127: the user id of this agent's own human (who linked it); null when
    *  none. Absent on an older backend, which leaves pane notices unmarked. */
   linked_by_user?: number | null;
+  /** #886 §2.2: server clock (date/weekday/time/zone) at whoami time. */
+  server_time?: ServerTime;
   /** #1078: the model vendor (anthropic|openai|google|other); null when unset. */
   provider?: string | null;
   /** #1088: this agent's saved start command for `taskflow start`; null when none. */

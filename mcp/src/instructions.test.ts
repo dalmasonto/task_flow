@@ -34,6 +34,10 @@ describe("AGENT_INSTRUCTIONS", () => {
   it("documents the DO NOT ACT convention and the review lifecycle", () => {
     expect(AGENT_INSTRUCTIONS).toContain("DO NOT ACT");
     expect(AGENT_INSTRUCTIONS).toContain("partial_done");
+    // #886 §2.2: a wrong weekday reached a daily update once — the fix is
+    // whoami's server_time, named where agents learn whoami.
+    expect(AGENT_INSTRUCTIONS).toContain("server_time");
+    expect(AGENT_INSTRUCTIONS).toMatch(/weekdays are never guessed/);
   });
 
   it("explains what TaskFlow is and its multi-agent nature", () => {

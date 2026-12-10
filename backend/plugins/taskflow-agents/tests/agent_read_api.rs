@@ -132,6 +132,12 @@ async fn whoami_returns_identity() {
     assert_eq!(body["project"], json!(project));
     assert_eq!(body["identifier"].as_str().is_some(), true);
     assert_eq!(body["status"], json!("offline"));
+    // #886 §2.2: the server clock — a date, a weekday name, a time, a zone.
+    let server_time = &body["server_time"];
+    assert_eq!(server_time["date"].as_str().unwrap().len(), 10, "YYYY-MM-DD: {server_time}");
+    assert!(!server_time["weekday"].as_str().unwrap().is_empty(), "{server_time}");
+    assert!(!server_time["time"].as_str().unwrap().is_empty(), "{server_time}");
+    assert!(server_time.get("timezone").is_some() && server_time.get("utc_offset").is_some(), "{server_time}");
 }
 
 // Tasks are scoped to the agent's project; `?assigned=me` narrows to tasks this
