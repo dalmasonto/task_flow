@@ -21,6 +21,7 @@ import { markChannelRead } from "@/lib/taskflow-api"
 import { cancelBody, parseQuestionSet, questionState, type QuestionSet } from "@/lib/structured-questions"
 import { firstUnreadIndex, isAtBottom, tailChange, unreadCountFrom, windowCountToRevealBoundary } from "@/lib/thread-follow"
 import { speechRecognitionSupported, startDictation, type DictationHandle } from "@/lib/speech"
+import { whisperDictationSupported, startWhisperDictation } from "@/lib/whisper-dictation"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment, type ChangeEvent, type DragEvent, type FormEvent, type ReactNode, type UIEvent } from "react"
 import { useNavigate } from "react-router-dom"
 
@@ -197,11 +198,15 @@ export function AgentsConversationView({
   const threadRef = useRef<HTMLDivElement>(null)
   const pendingCaret = useRef<number | null>(null)
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false)
-  // #739 dictation (opt-in `dictate` prop): browser SpeechRecognition.
+  // #739 dictation (opt-in `dictate` prop): offline Whisper in a worker is
+  // primary; browser SpeechRecognition remains only for browsers without
+  // Worker/MediaRecorder (and its audio leaves the device — see speech.ts).
   const [dictating, setDictating] = useState(false)
   const [dictError, setDictError] = useState<string | null>(null)
+  const [dictStatus, setDictStatus] = useState<string | null>(null)
   const dictationRef = useRef<DictationHandle | null>(null)
-  const [dictSupported] = useState(() => speechRecognitionSupported())
+  const [dictWhisper] = useState(() => whisperDictationSupported())
+  const [dictSupported] = useState(() => whisperDictationSupported() || speechRecognitionSupported())
   const stopDictation = () => {
     dictationRef.current?.stop()
     dictationRef.current = null
@@ -267,18 +272,24 @@ export function AgentsConversationView({
       return
     }
     setDictError(null)
-    const handle = startDictation({
-      onFinalText: (text) => insertAtCaret(text),
-      onError: (msg) => {
+    setDictStatus(null)
+    const callbacks = {
+      onFinalText: (text: string) => insertAtCaret(text),
+      onError: (msg: string) => {
         setDictError(msg)
+        setDictStatus(null)
         setDictating(false)
         dictationRef.current = null
       },
       onEnd: () => {
         dictationRef.current = null
         setDictating(false)
+        setDictStatus(null)
       },
-    })
+    }
+    const handle = dictWhisper
+      ? startWhisperDictation({ ...callbacks, onStatus: setDictStatus })
+      : startDictation(callbacks)
     if (!handle) {
       setDictError("Dictation isn't supported in this browser.")
       return
@@ -1354,6 +1365,7 @@ export function AgentsConversationView({
             />
             </div>
 
+            {dictStatus && !dictError ? <p className="px-1 pb-1 text-xs text-muted-foreground">{dictStatus}</p> : null}
             {dictError ? <p className="px-1 pb-1 text-xs text-destructive">{dictError}</p> : null}
             <div className={cn("flex min-w-0 items-center justify-between gap-2", v3Composer && "flex-wrap")}>
               <div className="flex min-w-0 items-center gap-0.5">
@@ -1398,7 +1410,7 @@ export function AgentsConversationView({
                         className={cn("rounded-xl", dictating && "text-destructive")}
                         aria-label={dictating ? "Stop dictation" : "Dictate"}
                         aria-pressed={dictating}
-                        title={dictating ? "Stop dictation" : "Dictate — speech stays in your browser"}
+                        title={dictating ? "Stop dictation" : dictWhisper ? "Dictate — offline Whisper, audio never leaves this device" : "Dictate"}
                         onClick={toggleDictate}
                       >
                         {dictating ? <MicOffIcon className="animate-pulse motion-reduce:animate-none" /> : <MicIcon />}

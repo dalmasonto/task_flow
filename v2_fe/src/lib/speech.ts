@@ -1,10 +1,12 @@
-/// #739: browser speech recognition for dictation.
+/// #739: browser speech recognition for dictation — the FALLBACK engine.
 ///
-/// The Web Speech API (`SpeechRecognition`) is the pragmatic embeddable
-/// option: no model to bundle, no audio ever touches our server (the
-/// browser's own speech service handles it), and it is already on the
-/// machine. Where it does not exist (Firefox, insecure contexts) the
-/// feature simply reports unsupported and the UI hides the mic.
+/// The primary engine is offline Whisper (`whisper-dictation.ts`); this
+/// Web Speech API path remains only for browsers without Worker /
+/// MediaRecorder. Note what that means for privacy: the browser's own
+/// speech service handles the audio (in Chrome, Google's) — it never
+/// touches our server, but it does leave the device. Where neither engine
+/// exists (insecure contexts) dictation simply reports unsupported and
+/// the UI hides the mic.
 ///
 /// Everything here is framework-free and injectable: the recognizer
 /// constructor is resolved at call time, final transcripts are extracted
