@@ -11,11 +11,13 @@
 /// <reference lib="webworker" />
 import { env, pipeline } from "@huggingface/transformers"
 
+import { createDownloadProgress, type FileProgress } from "../lib/download-progress"
+
 env.allowLocalModels = false
 
 const MODEL = "onnx-community/whisper-base"
 
-type ProgressInfo = { status?: string; progress?: number }
+type ProgressInfo = FileProgress
 type TranscribeFn = (
   audio: Float32Array,
   options: Record<string, unknown>,
@@ -47,7 +49,13 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
   const { type, id, audio, language } = event.data
   const post = (msg: Record<string, unknown>) => self.postMessage(msg)
   try {
-    const onProgress = (p: ProgressInfo) => post({ type: "progress", id, status: p.status, progress: p.progress })
+    // One overall, monotonic percentage across every file the model needs
+    // (per-file progress made the number jump around).
+    const overall = createDownloadProgress()
+    const onProgress = (p: ProgressInfo) => {
+      const percent = overall.update(p)
+      if (percent != null) post({ type: "progress", id, status: p.status, progress: percent })
+    }
     const pipe = await load(onProgress)
     if (type === "load") {
       post({ type: "ready", id })
