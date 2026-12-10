@@ -200,7 +200,9 @@ export type AgentChatContext = {
 
 /// One streamed terminal frame, kept structured (stream + content) so the
 /// transcript can colour by stream instead of flattening to prefixed text.
-export type TerminalLine = { stream: string; content: string }
+/// One mirrored terminal frame. `id`/`sequence` are set for real frames (they
+/// order and de-duplicate history pages); placeholder lines carry neither.
+export type TerminalLine = { stream: string; content: string; id?: number; sequence?: number }
 
 
 export type AgentTerminalSessionView = {

@@ -966,14 +966,35 @@ export type WorkspaceTerminalSlice = Pick<TaskflowWorkspace, "terminalFrames">
 // ONLY the terminal surface renders them — split out of the chat slice so the
 // chat dock and the board don't pay for them. Loaded when a terminal surface is
 // mounted; realtime appends live frames on top.
+//
+// #1493: the NEWEST page, not the oldest — ordering ascending handed every
+// session its first 100 frames forever and hid everything after them. Older
+// history for the session being watched pages in on demand
+// (`fetchEarlierTerminalFrames`).
 export async function fetchWorkspaceTerminalFrames(projectId: number): Promise<WorkspaceTerminalSlice> {
   const terminalFrames = await taskflowApi
     .from(taskflowTables.terminalFrames)
     .filter({ project: projectId })
-    .orderBy("agent", "sequence", "id")
+    .orderBy("-id")
     .param("page_size", REFERENCE_PAGE_SIZE)
     .list()
   return { terminalFrames: terminalFrames.results }
+}
+
+/// #1493: one page of a session's HISTORY rows (never its replaceable
+/// snapshots), newest first, strictly older than `beforeSequence` (or the
+/// newest page when null). `hasMore` says whether an older page exists.
+export async function fetchEarlierTerminalFrames(
+  sessionId: number,
+  beforeSequence: number | null,
+): Promise<{ frames: TaskflowWorkspace["terminalFrames"]; hasMore: boolean }> {
+  const page = await taskflowApi
+    .from(taskflowTables.terminalFrames)
+    .filter({ session: sessionId, stream__ne: "snapshot", ...(beforeSequence != null ? { sequence__lt: beforeSequence } : {}) })
+    .orderBy("-sequence")
+    .param("page_size", REFERENCE_PAGE_SIZE)
+    .list()
+  return { frames: page.results, hasMore: page.next != null }
 }
 
 export type WorkspaceSettingsSlice = Pick<TaskflowWorkspace, "apiEndpoints" | "agentCredentials">

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { KEYFRAME_INTERVAL_MS, PaneDiffer, capturePaneArgs, normalizeSnapshot, sanitizeForPane, buildNotice, detectTmuxPane, choosePane, suffixPrefixOverlap } from "./tmux.js";
+import { MirrorState, TranscriptTracker, historyFrames, scrolledOffRows, capturePaneArgs, normalizeSnapshot, sanitizeForPane, buildNotice, detectTmuxPane, choosePane, suffixPrefixOverlap } from "./tmux.js";
 
 describe("normalizeSnapshot", () => {
   // A TUI pads the screen to its full height. Keeping that padding would make
@@ -60,71 +60,140 @@ describe("suffixPrefixOverlap", () => {
   });
 });
 
-// #1493: normal panes append scrolled-in lines; the volatile prompt line is
-// never sent until it scrolls into history; mismatches and the keyframe
-// interval resync with a snapshot. Alternate-screen TUIs always snapshot.
-describe("PaneDiffer", () => {
-  it("first normal capture is a keyframe WITHOUT the volatile last line", () => {
-    const d = new PaneDiffer();
-    const plan = d.plan("screen", ["$ ls", "file.txt", "$ "], false, 0);
-    expect(plan.kind).toBe("snapshot");
-    if (plan.kind === "snapshot") expect(plan.content).toBe("$ ls\nfile.txt");
+// #1493 append-only: a TUI's content region scrolls under a fixed footer.
+const footer = ["", "────", "> ", "────", "  status line"];
+const screen = (...content: string[]) => [...content, ...footer].join("\n");
+
+describe("scrolledOffRows", () => {
+  it("returns the rows that left the top when content scrolls up", () => {
+    const prev = screen("one", "two", "three", "four", "five", "six").split("\n");
+    const cur = screen("three", "four", "five", "six", "seven", "eight").split("\n");
+    expect(scrolledOffRows(prev, cur)).toEqual(["one", "two"]);
   });
 
-  it("appends lines that scrolled in, and holds the prompt line back while typing", () => {
-    const d = new PaneDiffer();
-    d.plan("s", ["$ ls", "file.txt", "$ "], false, 0).commit();
-
-    // Typing at the prompt changes only the last line: nothing to send.
-    const typing = d.plan("s2", ["$ ls", "file.txt", "$ ec"], false, 1000);
-    expect(typing.kind).toBe("noop");
-
-    // Enter: the command + its output scroll in; the new prompt is held back.
-    const ran = d.plan("s3", ["$ ls", "file.txt", "$ echo hi", "hi", "$ "], false, 2000);
-    expect(ran.kind).toBe("append");
-    if (ran.kind === "append") expect(ran.content).toBe("$ echo hi\nhi");
-    ran.commit();
-
-    // Nothing new since (same capture re-planned after commit): noop.
-    expect(d.plan("s3", ["$ ls", "file.txt", "$ echo hi", "hi", "$ "], false, 3000).kind).toBe("noop");
+  it("returns nothing for an in-place redraw lower down (spinner, collapse)", () => {
+    const prev = screen("one", "two", "three", "four", "⠋ working").split("\n");
+    const cur = screen("one", "two", "three", "four", "⠙ working").split("\n");
+    expect(scrolledOffRows(prev, cur)).toEqual([]);
+    const collapsed = screen("one", "two", "three").split("\n");
+    expect(scrolledOffRows(prev, collapsed)).toEqual([]);
   });
 
-  it("does not advance state until commit — a coalesced send re-plans identically", () => {
-    const d = new PaneDiffer();
-    d.plan("s", ["a", "prompt"], false, 0).commit();
-    const cur = ["a", "b", "prompt"];
-    const p1 = d.plan("s2", cur, false, 1000);
-    const p2 = d.plan("s2", cur, false, 2000);
-    expect(p1.kind).toBe("append");
-    expect(p2).toMatchObject({ kind: "append", content: "b" });
+  it("keeps a fixed header out of history", () => {
+    const prev = ["TITLE", "a1", "a2", "a3", "a4", "a5", "a6", ...footer];
+    const cur = ["TITLE", "a3", "a4", "a5", "a6", "a7", "a8", ...footer];
+    expect(scrolledOffRows(prev, cur)).toEqual(["a1", "a2"]);
   });
 
-  it("a mismatch (clear/redraw) falls back to a keyframe", () => {
-    const d = new PaneDiffer();
-    d.plan("s", ["a", "b", "prompt"], false, 0).commit();
-    const plan = d.plan("s2", ["totally", "different", "prompt"], false, 1000);
-    expect(plan.kind).toBe("snapshot");
-    if (plan.kind === "snapshot") expect(plan.content).toBe("totally\ndifferent");
+  it("compares text, but returns the rows with their colours", () => {
+    const prev = ["\u001b[32mone\u001b[0m", "two", "three", "four", "five", "six"];
+    const cur = ["two", "three", "four", "five", "six", "seven"];
+    expect(scrolledOffRows(prev, cur)).toEqual(["\u001b[32mone\u001b[0m"]);
   });
 
-  it("rekeys after the keyframe interval even when lines merely append", () => {
-    const d = new PaneDiffer();
-    d.plan("s", ["a", "prompt"], false, 0).commit();
-    const plan = d.plan("s2", ["a", "b", "prompt"], false, KEYFRAME_INTERVAL_MS + 1);
-    expect(plan.kind).toBe("snapshot");
+  it("a screenful printed between captures: keeps the replaced content, not the chrome or spinner", () => {
+    const chrome = ["────", "> ", "────", "  model · $1.00"];
+    const prev = ["old 1", "old 2", "old 3", "old 4", "old 5", "", "✶ Thinking… (12s · ↓ 1k tokens)", "", ...chrome];
+    const cur = ["new 1", "new 2", "new 3", "new 4", "new 5", "", "✶ Thinking… (13s · ↓ 1k tokens)", "", ...chrome.slice(0, 3), "  model · $1.01"];
+    expect(scrolledOffRows(prev, cur)).toEqual(["old 1", "old 2", "old 3", "old 4", "old 5"]);
   });
 
-  it("alternate screen always snapshots whole screens, deduped by content", () => {
-    const d = new PaneDiffer();
-    const p1 = d.plan("TUI v1", [], true, 0);
-    expect(p1.kind).toBe("snapshot");
-    p1.commit();
-    expect(d.plan("TUI v1", [], true, 1000).kind).toBe("noop");
-    const p3 = d.plan("TUI v2", [], true, 2000);
-    expect(p3.kind).toBe("snapshot");
-    // Leaving the alternate screen starts a fresh normal transcript.
-    const back = d.plan("shell", ["$ ",], false, 3000);
-    expect(back.kind).toBe("snapshot");
+  it("needs a solid run — blank rows alone never prove a scroll", () => {
+    expect(scrolledOffRows(["x", "", "", "", "", ""], ["", "", "", "", "", "y"])).toEqual([]);
+  });
+});
+
+describe("TranscriptTracker", () => {
+  it("first capture only seeds — a restarted mirror re-sends nothing", () => {
+    const t = new TranscriptTracker();
+    expect(t.observe({ screen: screen("a", "b", "c", "d", "e"), alternate: true, history: [] })).toEqual([]);
+    const t2 = new TranscriptTracker();
+    expect(t2.observe({ screen: "$ ", alternate: false, history: ["old1", "old2"] })).toEqual([]);
+  });
+
+  it("alternate screen: appends each scrolled-off block once, in order", () => {
+    const t = new TranscriptTracker();
+    t.observe({ screen: screen("a", "b", "c", "d", "e", "f"), alternate: true, history: [] });
+    expect(t.observe({ screen: screen("c", "d", "e", "f", "g", "h"), alternate: true, history: [] })).toEqual(["a", "b"]);
+    expect(t.observe({ screen: screen("d", "e", "f", "g", "h", "i"), alternate: true, history: [] })).toEqual(["c"]);
+  });
+
+  it("alternate screen: scrolling the TUI back up and down does not duplicate history", () => {
+    const t = new TranscriptTracker();
+    t.observe({ screen: screen("a", "b", "c", "d", "e", "f"), alternate: true, history: [] });
+    expect(t.observe({ screen: screen("c", "d", "e", "f", "g", "h"), alternate: true, history: [] })).toEqual(["a", "b"]);
+    // The user scrolls the TUI back up (content moves DOWN) …
+    expect(t.observe({ screen: screen("a", "b", "c", "d", "e", "f"), alternate: true, history: [] })).toEqual([]);
+    // … and down again: "a","b" are already in the transcript.
+    expect(t.observe({ screen: screen("c", "d", "e", "f", "g", "h"), alternate: true, history: [] })).toEqual([]);
+  });
+
+  it("normal pane: appends exactly the history rows that scrolled in", () => {
+    const t = new TranscriptTracker();
+    t.observe({ screen: "$ ", alternate: false, history: ["l1", "l2"] });
+    expect(t.observe({ screen: "$ ", alternate: false, history: ["l1", "l2", "l3", "l4"] })).toEqual(["l3", "l4"]);
+    // A sliding window (oldest rows fell out of the capture) still lines up.
+    expect(t.observe({ screen: "$ ", alternate: false, history: ["l3", "l4", "l5"] })).toEqual(["l5"]);
+    expect(t.observe({ screen: "$ ", alternate: false, history: ["l3", "l4", "l5"] })).toEqual([]);
+  });
+
+  it("normal pane: a cleared history starts over without re-sending", () => {
+    const t = new TranscriptTracker();
+    t.observe({ screen: "$ ", alternate: false, history: ["l1", "l2", "l3"] });
+    expect(t.observe({ screen: "$ ", alternate: false, history: ["x"] })).toEqual([]);
+    expect(t.observe({ screen: "$ ", alternate: false, history: ["x", "y"] })).toEqual(["y"]);
+  });
+
+  it("switching between normal and alternate screen re-seeds", () => {
+    const t = new TranscriptTracker();
+    t.observe({ screen: "$ ", alternate: false, history: ["l1"] });
+    expect(t.observe({ screen: screen("a", "b", "c", "d", "e"), alternate: true, history: [] })).toEqual([]);
+    expect(t.observe({ screen: "$ ", alternate: false, history: ["l1", "l2"] })).toEqual([]);
+  });
+});
+
+describe("MirrorState", () => {
+  it("sends history rows and the live screen together, then nothing until something changes", () => {
+    const m = new MirrorState();
+    const s1 = screen("a", "b", "c", "d", "e", "f");
+    m.observe({ screen: s1, alternate: true, history: [] });
+    const first = m.plan(s1);
+    expect(first?.frames).toEqual([{ stream: "snapshot", content: s1 }]);
+    first!.commit();
+    expect(m.plan(s1)).toBeNull();
+
+    const s2 = screen("c", "d", "e", "f", "g", "h");
+    m.observe({ screen: s2, alternate: true, history: [] });
+    const second = m.plan(s2);
+    expect(second?.frames).toEqual([
+      { stream: "stdout", content: "a\nb" },
+      { stream: "snapshot", content: s2 },
+    ]);
+  });
+
+  it("keeps history queued across captures until a send commits — nothing is lost to coalescing", () => {
+    const m = new MirrorState();
+    m.observe({ screen: screen("a", "b", "c", "d", "e", "f"), alternate: true, history: [] });
+    m.observe({ screen: screen("c", "d", "e", "f", "g", "h"), alternate: true, history: [] });
+    // Not sent (rate-limited); the next capture scrolls further.
+    const s3 = screen("d", "e", "f", "g", "h", "i");
+    m.observe({ screen: s3, alternate: true, history: [] });
+    const plan = m.plan(s3)!;
+    expect(plan.frames[0]).toEqual({ stream: "stdout", content: "a\nb\nc" });
+    // A failed send (no commit) re-plans the same history.
+    expect(m.plan(s3)!.frames[0]).toEqual({ stream: "stdout", content: "a\nb\nc" });
+    plan.commit();
+    expect(m.plan(s3)).toBeNull();
+  });
+});
+
+describe("historyFrames", () => {
+  it("chunks long history under the backend frame cap", () => {
+    const rows = Array.from({ length: 3000 }, (_, i) => `row ${i} ${"x".repeat(20)}`);
+    const frames = historyFrames(rows);
+    expect(frames.length).toBeGreaterThan(1);
+    for (const f of frames) expect(f.content.length).toBeLessThan(20_000);
+    expect(frames.map((f) => f.content).join("\n").split("\n")).toEqual(rows);
   });
 });
 

@@ -3,7 +3,7 @@
 /// tail unless you scroll up; a line typed at the prompt goes to the pane as
 /// keystrokes (not a chat message); with the line empty, arrows, Esc, Tab and
 /// Enter pass straight through, so answering a TUI menu feels like a terminal.
-import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
 import { ArrowDownIcon, EyeIcon, MessageSquareIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -11,8 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { sendTerminalKey, sendTerminalText } from "@/lib/taskflow-api"
 import { cn } from "@/lib/utils"
 import type { AgentTerminalSessionView } from "@/lib/workspace-view"
-import { AnsiText } from "@/components/chat/ansi-text"
-import { transcriptAfterSnapshot } from "@/lib/terminal-frames"
+import { TerminalHistoryBody } from "@/components/chat/terminal-history"
 
 /// #180: the longest line the server accepts.
 const MAX_LINE = 1000
@@ -62,18 +61,12 @@ export function ChatTerminal({
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const frames = session?.frames
-  // A snapshot frame is a whole screen (a full-screen TUI); only the newest counts.
-  const snapshot = useMemo(() => {
-    for (let i = (frames?.length ?? 0) - 1; i >= 0; i -= 1) if (frames![i]?.stream === "snapshot") return frames![i]!
-    return null
-  }, [frames])
-  // #1493: diff appends after the keyframe continue its transcript.
-  const afterSnapshot = useMemo(() => transcriptAfterSnapshot(frames ?? []).after, [frames])
+  const newest = frames?.[frames.length - 1]
 
   useLayoutEffect(() => {
     const el = screen.current
     if (el && pinned) el.scrollTop = el.scrollHeight
-  }, [frames?.length, snapshot?.content, pinned])
+  }, [frames?.length, newest?.content, pinned])
 
   // #1493: only a CONNECTED session can be driven — a past session with
   // retained frames is read-only history, however much stream it keeps.
@@ -170,23 +163,11 @@ export function ChatTerminal({
               setPinned(el.scrollHeight - el.scrollTop - el.clientHeight < 48)
             }}
             onClick={() => drive && window.getSelection()?.isCollapsed && input.current?.focus()}
-            className="absolute inset-0 overflow-auto px-4 py-3 font-mono text-[13px] leading-5 [scrollbar-color:var(--color-zinc-700)_transparent]"
+            className="absolute inset-0 overflow-x-hidden overflow-y-auto px-4 py-3 font-mono text-[13px] leading-5 [scrollbar-color:var(--color-zinc-700)_transparent]"
             role="log"
             aria-label={`${session.agent}'s terminal`}
           >
-            {snapshot ? (
-              <pre className="font-mono whitespace-pre"><AnsiText text={snapshot.content} /></pre>
-            ) : null}
-            {afterSnapshot.length ? (
-              afterSnapshot.map((f, i) => (
-                <div key={i} className={cn("break-words whitespace-pre-wrap", f.stream === "stderr" && "text-rose-400", f.stream === "system" && "text-zinc-500 italic", f.stream === "stdin" && "text-emerald-300")}>
-                  {f.stream === "stdin" ? <span className="text-emerald-500">❯ </span> : null}
-                  <AnsiText text={f.content || " "} />
-                </div>
-              ))
-            ) : !snapshot ? (
-              <p className="text-zinc-500">Waiting for the first frame…</p>
-            ) : null}
+            <TerminalHistoryBody key={session.sessionId ?? "none"} frames={frames ?? []} sessionId={session.sessionId ?? null} scrollRef={screen} variant="chat" />
           </div>
           {!pinned ? (
             <Button size="sm" variant="secondary" className="absolute right-4 bottom-3 shadow-md" onClick={() => setPinned(true)}>

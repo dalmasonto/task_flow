@@ -4,9 +4,8 @@ import { MessageSquareIcon, TerminalIcon, XIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { sendTerminalKey, sendTerminalText } from "@/lib/taskflow-api"
 import { type AgentTerminalSessionView } from "@/lib/workspace-view"
-import { AnsiText } from "./ansi-text"
-import { transcriptAfterSnapshot } from "@/lib/terminal-frames"
-import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type UIEvent } from "react"
+import { TerminalHistoryBody } from "./terminal-history"
+import { useLayoutEffect, useRef, useState, type FormEvent, type UIEvent } from "react"
 
 
 export function AgentTerminalPanel({
@@ -198,22 +197,19 @@ export function TerminalKeypad({ agentId, disabled }: { agentId: number; disable
 /// Live terminal transcript: a dark, monospace stream that colours frames by
 /// their source and follows the tail (auto-scrolls to the bottom as new frames
 /// arrive, unless the reader has scrolled up to look back).
-export function TerminalTranscript({ session }: { session: AgentTerminalSessionView }) {
+export function TerminalTranscript({ session, preview = false }: { session: AgentTerminalSessionView; preview?: boolean }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const pinnedRef = useRef(true)
   const frameCount = session.frames.length
 
-  // A `snapshot` frame is a keyframe that REPLACES the view — a full-screen
-  // TUI on tmux's alternate screen has no scrollback to append, so its mirror
-  // arrives as repeated complete captures and only the newest one is
-  // meaningful. #1493: on normal panes the keyframe is a scrollback window
-  // and the frames after it are diff appends continuing it.
-  const transcript = useMemo(() => transcriptAfterSnapshot(session.frames), [session.frames])
+  // #1493: the session's full append-only history with its live screen below
+  // (see TerminalHistoryBody); older pages load on demand.
+  const newest = session.frames[frameCount - 1]
 
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (el && pinnedRef.current) el.scrollTop = el.scrollHeight
-  }, [frameCount])
+  }, [frameCount, newest?.content])
 
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     const el = event.currentTarget
@@ -224,39 +220,17 @@ export function TerminalTranscript({ session }: { session: AgentTerminalSessionV
     <div
       ref={scrollRef}
       onScroll={handleScroll}
-      className="scrollbar-y h-full overflow-y-auto rounded-lg bg-[oklch(0.16_0.014_238)] p-4 font-mono text-xs leading-6 text-[oklch(0.88_0.018_238)] shadow-inner"
+      className="scrollbar-y h-full overflow-x-hidden overflow-y-auto rounded-lg bg-[oklch(0.16_0.014_238)] p-4 font-mono text-xs leading-6 text-[oklch(0.88_0.018_238)] shadow-inner"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2 text-[oklch(0.72_0.02_238)]">
         <span>{session.task}</span>
         <span>{session.updated}</span>
       </div>
-      {transcript.snapshot ? (
-        // A live mirror keyframe, not a transcript line: kept intact rather
-        // than wrapped, so box-drawing TUIs line up. Diff appends from a
-        // normal pane follow it below.
-        <div className="overflow-x-auto">
-          <pre className="whitespace-pre font-mono text-xs leading-6"><AnsiText text={transcript.snapshot.content} /></pre>
-        </div>
-      ) : null}
-      {transcript.after.map((frame, index) => (
-        <div key={index} className={cn("whitespace-pre-wrap break-words", terminalStreamClass(frame.stream))}>
-          {frame.stream === "stdin" ? <span className="text-emerald-400">$ </span> : null}
-          <AnsiText text={frame.content || " "} />
-        </div>
-      ))}
+      <TerminalHistoryBody key={session.sessionId ?? "none"} frames={session.frames} sessionId={session.sessionId ?? null} scrollRef={scrollRef} variant="panel" loadHistory={!preview} />
     </div>
   )
 }
 
-
-/// Per-stream colour for a terminal frame — stdout stays neutral, stderr reads
-/// red, system output is dimmed/italic, stdin is the input prompt colour.
-function terminalStreamClass(stream: string): string {
-  if (stream === "stderr") return "text-rose-400"
-  if (stream === "system") return "italic text-[oklch(0.7_0.03_238)]"
-  if (stream === "stdin") return "text-emerald-300"
-  return ""
-}
 
 function terminalStatusClass(status: string) {
   if (status === "Awaiting input") return "bg-amber-100 text-amber-800 ring-amber-200"

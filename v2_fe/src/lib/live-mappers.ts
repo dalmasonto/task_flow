@@ -1391,7 +1391,7 @@ export function mapLiveTerminalSessions(workspace: TaskflowWorkspace, now: numbe
     // disagree about the same agent.
     const live = isSessionLive(session, now)
     const frames: TerminalLine[] = rows.length
-      ? rows.map((frame) => ({ stream: frame.stream, content: frame.content }))
+      ? rows.map((frame) => ({ stream: frame.stream, content: frame.content, id: frame.id, sequence: frame.sequence }))
       : [
           { stream: "system", content: `agent session ${session.session_identifier}` },
           // Honest about WHY it is empty. Registering a session does not stream a

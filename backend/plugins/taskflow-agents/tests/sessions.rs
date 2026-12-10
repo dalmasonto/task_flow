@@ -571,8 +571,8 @@ async fn output_frames_are_never_pruned() {
 
 // A reclaim must NOT hand the claimant the dead owner's row.
 //
-// Terminal frames FK the session id, and both prune helpers are scoped by
-// session alone (`prune_snapshots`, `prune_transcript_frames`). Transferring the
+// Terminal frames FK the session id, and the snapshot prune is scoped by
+// session alone (`prune_snapshots`). Transferring the
 // row therefore lets the claimant's very first frames inherit the dead agent's
 // sequence counter and prune that agent's history — across projects, since the
 // claimant may be in a different one. No read leak (frames carry their own

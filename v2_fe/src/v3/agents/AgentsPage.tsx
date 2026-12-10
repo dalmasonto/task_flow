@@ -129,7 +129,7 @@ export function AgentsPage() {
                     </div>
                     {term ? (
                       <div className="max-h-40 overflow-hidden border-y border-border bg-muted/30 text-xs [&_pre]:text-[11px]">
-                        <TerminalTranscript session={term} />
+                        <TerminalTranscript session={term} preview />
                       </div>
                     ) : null}
                     <div className="mt-auto flex items-center gap-2 px-4 py-2.5">

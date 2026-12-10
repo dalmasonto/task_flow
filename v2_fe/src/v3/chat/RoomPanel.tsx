@@ -380,7 +380,7 @@ export function RoomPanel({
             <div className="grid gap-2">
               {liveTerms.map((t) => (
                 <div key={t.agentId} className="max-h-48 overflow-hidden rounded-lg">
-                  <TerminalTranscript session={t} />
+                  <TerminalTranscript session={t} preview />
                 </div>
               ))}
             </div>

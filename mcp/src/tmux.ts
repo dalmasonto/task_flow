@@ -7,11 +7,15 @@
  * TUI agent (Claude Code itself) runs on tmux's ALTERNATE SCREEN buffer, which
  * has no scrollback — `history_size` stays flat no matter how much scrolls by,
  * so there is no stream of new lines to tail. The only observable state is the
- * current screen, redrawn in place. So each capture is sent as a `snapshot`
- * frame that REPLACES the view rather than appending to it.
+ * current screen, redrawn in place. So the current screen is sent as a
+ * `snapshot` frame that REPLACES the view, and — since #1493's append-only
+ * rework — rows that scroll off the top between captures are recovered by
+ * comparing consecutive screens and stored as `stdout` HISTORY that is never
+ * replaced or deleted (see {@link TranscriptTracker}). History + the newest
+ * screen is the whole session.
  *
- * Sends only when the screen actually changed, so an idle agent costs one cheap
- * capture per tick and no writes.
+ * Sends only when something changed, so an idle agent costs one cheap capture
+ * per tick and no writes.
  *
  * By default the pane is only ever READ (`capture-pane`) — nothing is injected and
  * no tmux option is altered, so mirroring cannot disturb the session. `--notify`
@@ -311,23 +315,34 @@ export function normalizeSnapshot(raw: string, max = MAX_SNAPSHOT_CHARS): string
 }
 
 /**
- * Capture the pane's scrollback window (history + visible screen) as lines,
- * escapes included. Used by the differ for NORMAL panes: `-J` unwraps joined
- * lines so a wrapped command is one logical line. Capped to the newest
- * {@link SCROLLBACK_LINES} lines and ~16k chars so a keyframe built from it
- * stays under the backend's 20k frame cap.
+ * How many history lines one capture reads from a NORMAL pane. Only lines that
+ * have scrolled ABOVE the visible screen are read (`-E -1`): tmux never redraws
+ * those, so they are a stable, append-only transcript. More than this many
+ * scrolling past between two captures (one second) is a burst we accept losing
+ * the head of.
  */
-export const SCROLLBACK_LINES = 200;
+export const HISTORY_WINDOW_LINES = 400;
 
-export async function captureScrollbackLines(target?: string): Promise<string[]> {
-  const args = ["capture-pane", "-p", "-e", "-J", "-S", `-${SCROLLBACK_LINES}`];
+/**
+ * Capture the lines above the visible screen of a normal pane, escapes
+ * included, newest last. `-J` unwraps wrapped lines. Empty when the pane has no
+ * history yet — `-E -1` with no history would otherwise return the first
+ * VISIBLE line, which is not history.
+ */
+export async function captureHistoryLines(target?: string): Promise<string[]> {
+  const sizeArgs = ["display-message", "-p"];
+  if (target) sizeArgs.push("-t", target);
+  sizeArgs.push("#{history_size}");
+  const { stdout: size } = await run("tmux", sizeArgs);
+  const history = Number.parseInt(size.trim(), 10);
+  if (!Number.isFinite(history) || history <= 0) return [];
+  const args = ["capture-pane", "-p", "-e", "-J", "-S", `-${Math.min(history, HISTORY_WINDOW_LINES)}`, "-E", "-1"];
   if (target) args.push("-t", target);
   const { stdout } = await run("tmux", args, { maxBuffer: 4 * 1024 * 1024 });
   const lines = stdout.split("\n").map(trimLinePadding);
-  while (lines.length > 0 && stripAnsi(lines[lines.length - 1]!).trim() === "") lines.pop();
-  const window = lines.slice(-SCROLLBACK_LINES);
-  while (window.length > 1 && window.join("\n").length > 16_000) window.shift();
-  return window;
+  // capture-pane ends with a newline; the empty string after it is not a line.
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return lines;
 }
 
 /** Is the pane showing the alternate screen (a full-screen TUI)? */
@@ -343,74 +358,213 @@ export async function paneAlternateOn(target?: string): Promise<boolean> {
   }
 }
 
-/** How long a normal-pane transcript goes between keyframe snapshots. */
-export const KEYFRAME_INTERVAL_MS = 120_000;
-
-export type DiffPlan =
-  | { kind: "noop"; commit: () => void }
-  | { kind: "snapshot" | "append"; content: string; commit: () => void };
+/** A screen line as compared (escapes stripped, right-trimmed). */
+const plain = (line: string): string => stripAnsi(line).trimEnd();
 
 /**
- * #1493: decides what the mirror sends for one capture, so normal panes stream
- * SCROLLBACK DIFFS instead of a fresh full snapshot every second.
- *
- * - Alternate-screen TUIs keep the snapshot model (there is no scrollback to
- *   diff on the alternate buffer).
- * - Normal panes: the newest line is the live prompt and mutates on every
- *   keystroke, so it is HELD BACK — only lines above it are ever appended,
- *   once a newer line has pushed them into history. Appends are the lines
- *   that scrolled in since the last sent capture, found by suffix/prefix
- *   overlap; a mismatch (clear, redraw, mode flip) or the periodic
- *   keyframe interval falls back to a snapshot keyframe the transcript
- *   continues from.
- *
- * `plan()` does not advance state — call `commit()` only after the send
- * lands, so a failed/coalesced send re-plans identically next tick.
+ * Fixed rows a TUI may keep at the TOP of its screen (a title bar) while its
+ * content scrolls underneath. A change that leaves more rows than this intact
+ * at the top is an in-place redraw lower down (a spinner, a collapsing tool
+ * call), not a scroll — so nothing has left the screen.
  */
-export class PaneDiffer {
-  private sentLines: string[] | null = null;
-  private lastKeyframeAt = 0;
-  private lastAlternateScreen: string | null = null;
+const MAX_FIXED_HEADER = 3;
+/** Matched rows (of which {@link MIN_SCROLL_TEXT_ROWS} non-blank) that prove a scroll. */
+const MIN_SCROLL_RUN = 4;
+const MIN_SCROLL_TEXT_ROWS = 2;
+/** A TUI's live activity line: a spinner glyph, then text with an ellipsis. */
+const SPINNER_LINE = /^\s*[✢✳✶✻✽✺✷✸*·•⠁-⣿◐◓◑◒]\s+\S.*…/u;
+/** Bottom rows searched for the TUI's fixed chrome (input box, status lines). */
+const FOOTER_PROBE_ROWS = 10;
+/** How much appended history the duplicate guard remembers. */
+const RECENT_HISTORY_LINES = 3000;
 
-  plan(screen: string, scrollbackLines: string[], alternate: boolean, now = Date.now()): DiffPlan {
-    if (alternate) {
-      if (screen === this.lastAlternateScreen) return { kind: "noop", commit: () => {} };
-      return {
-        kind: "snapshot",
-        content: screen,
-        commit: () => {
-          this.lastAlternateScreen = screen;
-          this.sentLines = null;
-        },
-      };
+/**
+ * Rows that scrolled off the top of a full-screen TUI between two captures.
+ *
+ * The alternate screen has no scrollback, so history is recovered by
+ * comparing consecutive screens: when the content moved up by `k` rows, the
+ * `k` rows that were at the top of `prev` (under any fixed header) have left
+ * the screen for good. The shift is the smallest `k` for which `prev`, offset
+ * by `k`, lines up with `cur` for a solid run of rows. Returns the RAW rows
+ * (escapes kept) of `prev` that scrolled off — empty when nothing did.
+ */
+export function scrolledOffRows(prev: string[], cur: string[]): string[] {
+  const p = prev.map(plain);
+  const c = cur.map(plain);
+  // The fixed footer (input box, status lines) is whatever both screens end
+  // with; only the content region above it can scroll.
+  let footer = 0;
+  while (footer < p.length && footer < c.length && p[p.length - 1 - footer] === c[c.length - 1 - footer]) footer += 1;
+  const pEnd = p.length - footer;
+  const cEnd = c.length - footer;
+  let header = 0;
+  while (header < pEnd && header < cEnd && p[header] === c[header]) header += 1;
+  if (header > MAX_FIXED_HEADER) return [];
+  for (let k = 1; header + k < pEnd; k += 1) {
+    let run = 0;
+    let text = 0;
+    while (header + k + run < p.length && header + run < c.length && p[header + k + run] === c[header + run]) {
+      // Only rows from prev's CONTENT region prove a scroll. A run made of
+      // the shared footer alone is the footer moving up because content
+      // above it collapsed — nothing left the screen.
+      if (header + k + run < pEnd && p[header + k + run] !== "") text += 1;
+      run += 1;
     }
+    if (run >= MIN_SCROLL_RUN && text >= MIN_SCROLL_TEXT_ROWS) return prev.slice(header, header + k);
+  }
+  // No shift lines up. If the content region was REPLACED outright (more
+  // than a screenful printed between two captures — a big diff, a long tool
+  // result), everything that was there has scrolled away: keep it. The fixed
+  // chrome at the bottom is found by matching rows near the bottom of both
+  // screens, since status lines with timers change every second and break a
+  // plain common-suffix match. (A view toggle — a help screen and back — is
+  // caught by the caller's duplicate guard.)
+  const cTail = new Set(c.slice(-FOOTER_PROBE_ROWS).filter((l) => l !== ""));
+  let end = pEnd;
+  for (let i = Math.max(header, p.length - FOOTER_PROBE_ROWS); i < pEnd; i += 1) {
+    if (p[i] !== "" && cTail.has(p[i]!)) {
+      end = i;
+      break;
+    }
+  }
+  const cSet = new Set(c.filter((l) => l !== ""));
+  const content = p.slice(header, end);
+  const kept = content.filter((l) => l !== "" && cSet.has(l)).length;
+  const text = content.filter((l) => l !== "").length;
+  if (text < MIN_SCROLL_RUN || kept > text * 0.1) return [];
+  // Drop trailing blank rows and the transient status line just above the
+  // chrome (a spinner with a running timer: "✶ Thinking… (12s · …)").
+  let stop = end;
+  while (stop > header && (p[stop - 1] === "" || SPINNER_LINE.test(p[stop - 1]!))) stop -= 1;
+  return prev.slice(header, stop);
+}
 
-    const candidate = scrollbackLines.slice(0, -1).slice(-400);
-    const keyframe = () => {
-      const content = candidate.length > 0 ? candidate.join("\n") : screen;
-      return {
-        kind: "snapshot" as const,
-        content,
-        commit: () => {
-          this.sentLines = candidate;
-          this.lastKeyframeAt = now;
-          this.lastAlternateScreen = null;
-        },
-      };
-    };
+/** Does `block` (≥2 non-blank rows) already sit contiguously inside `recent`? */
+function alreadyRecorded(recent: string[], block: string[]): boolean {
+  if (block.filter((l) => l !== "").length < 2 || block.length > recent.length) return false;
+  outer: for (let start = recent.length - block.length; start >= 0; start -= 1) {
+    for (let i = 0; i < block.length; i += 1) if (recent[start + i] !== block[i]) continue outer;
+    return true;
+  }
+  return false;
+}
 
-    if (this.sentLines === null || now - this.lastKeyframeAt >= KEYFRAME_INTERVAL_MS) return keyframe();
-    if (candidate.length === 0) return this.sentLines.length === 0 ? { kind: "noop", commit: () => {} } : keyframe();
+/**
+ * #1493 (append-only rework): turns a stream of captures into an APPEND-ONLY
+ * transcript. Each `observe()` returns the rows that became history since the
+ * previous capture; the caller stores them as `stdout` frames (never deleted)
+ * and sends the current screen separately as a `snapshot` (the live view,
+ * which does get replaced). History + the newest screen is the whole session,
+ * with nothing sent twice.
+ *
+ * - Normal panes: history is what tmux itself holds above the visible screen
+ *   — immutable, so new rows are found by suffix/prefix overlap with the
+ *   previous window.
+ * - Full-screen TUIs (alternate screen, no tmux history): rows that scrolled
+ *   off the top between two captures ({@link scrolledOffRows}). A block the
+ *   transcript already holds (the user scrolled the TUI up and back down) is
+ *   not appended again.
+ *
+ * Must see EVERY capture, not just the ones that get sent: a scroll is only
+ * visible between consecutive screens. The first capture (and a switch
+ * between normal and alternate screen) only seeds state — whatever was there
+ * before the mirror started is not re-sent, so a restarted mirror does not
+ * duplicate history.
+ */
+export class TranscriptTracker {
+  private mode: "normal" | "alternate" | null = null;
+  private prevHistory: string[] = [];
+  private prevScreen: string[] = [];
+  private recent: string[] = [];
 
-    const overlap = suffixPrefixOverlap(this.sentLines, candidate);
-    if (overlap === 0 && this.sentLines.length > 0) return keyframe();
-    const appended = candidate.slice(overlap);
-    if (appended.length === 0) return { kind: "noop", commit: () => {} };
+  observe(input: { screen: string; alternate: boolean; history: string[] }): string[] {
+    const mode = input.alternate ? "alternate" : "normal";
+    const screenRows = input.screen === "" ? [] : input.screen.split("\n");
+    if (this.mode !== mode) {
+      this.mode = mode;
+      this.prevHistory = input.history.map(plain);
+      this.prevScreen = screenRows;
+      return [];
+    }
+    let rows: string[];
+    if (mode === "normal") {
+      const cur = input.history.map(plain);
+      const overlap = suffixPrefixOverlap(this.prevHistory, cur);
+      if (overlap === 0 && this.prevHistory.length > 0 && cur.length < this.prevHistory.length) {
+        // History shrank with nothing in common: it was cleared. Start over.
+        rows = [];
+      } else {
+        rows = input.history.slice(overlap);
+      }
+      this.prevHistory = cur;
+    } else {
+      rows = scrolledOffRows(this.prevScreen, screenRows);
+      this.prevScreen = screenRows;
+      if (rows.length && alreadyRecorded(this.recent, rows.map(plain))) rows = [];
+    }
+    if (rows.length) {
+      this.recent.push(...rows.map(plain));
+      if (this.recent.length > RECENT_HISTORY_LINES) this.recent.splice(0, this.recent.length - RECENT_HISTORY_LINES);
+    }
+    return rows;
+  }
+}
+
+/** Backend frame cap is 20k chars; history chunks stay under it. */
+const MAX_HISTORY_FRAME_CHARS = 16_000;
+/** Pending history kept while the backend is unreachable (oldest dropped past this). */
+const MAX_PENDING_HISTORY_LINES = 20_000;
+
+/** Split history rows into `stdout` frames under the backend's size cap. */
+export function historyFrames(rows: string[]): { stream: "stdout"; content: string }[] {
+  const frames: { stream: "stdout"; content: string }[] = [];
+  let chunk: string[] = [];
+  let size = 0;
+  for (const raw of rows) {
+    const row = raw.length > MAX_HISTORY_FRAME_CHARS ? raw.slice(0, MAX_HISTORY_FRAME_CHARS) : raw;
+    if (chunk.length && size + row.length + 1 > MAX_HISTORY_FRAME_CHARS) {
+      frames.push({ stream: "stdout", content: chunk.join("\n") });
+      chunk = [];
+      size = 0;
+    }
+    chunk.push(row);
+    size += row.length + 1;
+  }
+  if (chunk.length) frames.push({ stream: "stdout", content: chunk.join("\n") });
+  return frames;
+}
+
+/**
+ * One mirror tick's bookkeeping, shared by the in-process loop and the CLI:
+ * feeds every capture to the tracker, queues history until a send lands, and
+ * says what to send now. `commit()` only after the send succeeds, so a failed
+ * or rate-limited send keeps everything for the next tick.
+ */
+export class MirrorState {
+  private readonly tracker = new TranscriptTracker();
+  private pending: string[] = [];
+  private lastSentScreen: string | null = null;
+
+  /** Record one capture. Call on EVERY capture. */
+  observe(input: { screen: string; alternate: boolean; history: string[] }): void {
+    const rows = this.tracker.observe(input);
+    if (!rows.length) return;
+    this.pending.push(...rows);
+    if (this.pending.length > MAX_PENDING_HISTORY_LINES) this.pending.splice(0, this.pending.length - MAX_PENDING_HISTORY_LINES);
+  }
+
+  /** Frames to send for the newest screen, or null when nothing is new. */
+  plan(screen: string): { frames: { stream: "stdout" | "snapshot"; content: string }[]; commit: () => void } | null {
+    const screenChanged = screen !== this.lastSentScreen;
+    if (!this.pending.length && !screenChanged) return null;
+    const sending = this.pending.length;
+    const frames: { stream: "stdout" | "snapshot"; content: string }[] = historyFrames(this.pending);
+    if (screenChanged) frames.push({ stream: "snapshot", content: screen });
     return {
-      kind: "append",
-      content: appended.join("\n"),
+      frames,
       commit: () => {
-        this.sentLines = candidate;
+        this.pending.splice(0, sending);
+        this.lastSentScreen = screen;
       },
     };
   }
@@ -752,26 +906,25 @@ export function startMirrorLoop(options: MirrorLoopOptions): () => void {
   let lastSentAt = 0;
   let lastContactAt = Date.now();
   let inFlight = false;
-  // #1493: normal panes diff their scrollback; alternate-screen TUIs snapshot.
-  const differ = new PaneDiffer();
+  // #1493: an append-only transcript (history rows, never re-sent) plus the
+  // live screen as a replaceable snapshot. Every capture is observed, even
+  // ones that are not sent — a scroll only shows between consecutive screens.
+  const mirror = new MirrorState();
 
   const tick = async () => {
     if (stopped || inFlight) return;
     try {
       const alternate = await paneAlternateOn(target);
       const current = await capturePane(target);
-      const scrollback = alternate ? [] : await captureScrollbackLines(target);
+      const history = alternate ? [] : await captureHistoryLines(target);
+      mirror.observe({ screen: current, alternate, history });
       const now = Date.now();
-      const plan = differ.plan(current, scrollback, alternate, now);
-      const changed = plan.kind !== "noop";
+      const plan = mirror.plan(current);
 
-      if (changed && now - lastSentAt >= MIN_SEND_INTERVAL_MS) {
+      if (plan && now - lastSentAt >= MIN_SEND_INTERVAL_MS) {
         inFlight = true;
         try {
-          await client.appendFrame(session, {
-            stream: plan.kind === "snapshot" ? "snapshot" : "stdout",
-            content: plan.content,
-          });
+          await client.appendFrames(session, plan.frames);
         } finally {
           inFlight = false;
         }
@@ -780,7 +933,7 @@ export function startMirrorLoop(options: MirrorLoopOptions): () => void {
         plan.commit();
         lastSentAt = now;
         lastContactAt = now;
-      } else if (plan.kind === "noop" && now - lastContactAt >= HEARTBEAT_INTERVAL_MS) {
+      } else if (!plan && now - lastContactAt >= HEARTBEAT_INTERVAL_MS) {
         // Quiet screen: the only reason to touch the network is liveness.
         await client.heartbeat(session, "busy");
         lastContactAt = now;
@@ -882,7 +1035,7 @@ export async function runTmuxMirror(options: TmuxOptions = {}): Promise<number> 
   }
 
   log(`Mirroring ${label} → ${resolved.server} as "${resolved.displayName}" (session ${session}).`);
-  log(`Mirroring the pane every ${intervalMs}ms — scrollback diffs for normal panes, snapshots for full-screen TUIs. Ctrl-C to stop.`);
+  log(`Mirroring the pane every ${intervalMs}ms — an append-only transcript plus the live screen. Ctrl-C to stop.`);
   if (options.notify) {
     log(
       options.notifySubmit
@@ -893,7 +1046,7 @@ export async function runTmuxMirror(options: TmuxOptions = {}): Promise<number> 
 
   let sent = 0;
   let stopping = false;
-  const differ = new PaneDiffer();
+  const mirror = new MirrorState();
 
   const stop = async (signal: string) => {
     if (stopping) return;
@@ -942,15 +1095,13 @@ export async function runTmuxMirror(options: TmuxOptions = {}): Promise<number> 
     try {
       const alternate = await paneAlternateOn(options.target);
       const current = await capturePane(options.target);
-      const scrollback = alternate ? [] : await captureScrollbackLines(options.target);
-      const plan = differ.plan(current, scrollback, alternate);
-      if (plan.kind !== "noop") {
-        await client.appendFrame(session, {
-          stream: plan.kind === "snapshot" ? "snapshot" : "stdout",
-          content: plan.content,
-        });
+      const history = alternate ? [] : await captureHistoryLines(options.target);
+      mirror.observe({ screen: current, alternate, history });
+      const plan = mirror.plan(current);
+      if (plan) {
+        await client.appendFrames(session, plan.frames);
         plan.commit();
-        sent += 1;
+        sent += plan.frames.length;
       } else {
         await client.heartbeat(session, "busy");
       }
