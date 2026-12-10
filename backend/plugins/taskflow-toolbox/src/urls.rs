@@ -23,7 +23,7 @@ pub fn router() -> Router {
         )
         .route(
             "/api/taskflow/toolbox/{project}/entry/{name}/versions/{version}",
-            get(views::get_version),
+            get(views::get_version).delete(views::delete_version),
         )
         .route(
             "/api/taskflow/toolbox/{project}/entry/{name}/versions/restore",

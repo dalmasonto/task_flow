@@ -208,7 +208,8 @@ pub async fn list_entries(
     let kind = match query.kind.as_deref() {
         Some("memory") => Some(ToolboxKind::Memory),
         Some("script") => Some(ToolboxKind::Script),
-        Some(_) => return Err(rejected(json!({ "error": "kind must be memory or script" }))),
+        Some("note") => Some(ToolboxKind::Note),
+        Some(_) => return Err(rejected(json!({ "error": "kind must be memory, script or note" }))),
         None => None,
     };
     let mut rows = ToolboxEntry::objects()
@@ -740,6 +741,35 @@ pub async fn delete_entry(
     let entry = load_entry(project_id, &name).await?;
     ToolboxEntry::objects()
         .filter(toolbox_entry::ID.eq(entry.id))
+        .delete()
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "db"))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// #1476 `DELETE .../entry/{name}/versions/{version}` — humans only: delete
+/// one PAST version's snapshot. The current version is the entry row itself
+/// and cannot be deleted this way (restore/retire instead); deleting an
+/// older snapshot never renumbers anything.
+pub async fn delete_version(
+    RequireAuth(user_id): RequireAuth<i64>,
+    Path((project_id, name, version)): Path<(i64, String, i64)>,
+) -> Result<StatusCode, ApiError> {
+    ensure_member(user_id, project_id).await?;
+    let entry = load_entry(project_id, &name).await?;
+    if version == entry.version {
+        return Err(err(StatusCode::BAD_REQUEST, "cannot_delete_current"));
+    }
+    let row = ToolboxEntryVersion::objects()
+        .filter(
+            toolbox_entry_version::ENTRY.eq(entry.id) & toolbox_entry_version::VERSION.eq(version),
+        )
+        .first()
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "db"))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "version"))?;
+    ToolboxEntryVersion::objects()
+        .filter(toolbox_entry_version::ID.eq(row.id))
         .delete()
         .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "db"))?;

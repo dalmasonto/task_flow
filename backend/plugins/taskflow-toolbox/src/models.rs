@@ -7,12 +7,15 @@ use umbral::orm::{Choices, ForeignKey};
 use umbral_auth::AuthUser;
 
 /// What an entry is for. A memory is prose an agent reads; a script is code an
-/// agent (or a person) runs locally.
+/// agent (or a person) runs locally; a note (#1476) is longer-form prose —
+/// a write-up, not a one-line fact (memories carry fact_kind/staleness, notes
+/// deliberately don't).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
 #[choices(rename_all = "lowercase")]
 pub enum ToolboxKind {
     Memory,
     Script,
+    Note,
 }
 
 /// The human gate. A script written by one agent is a `draft` until a person

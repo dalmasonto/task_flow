@@ -145,6 +145,12 @@ impl TestApp {
         TestResponse { inner: self.client.get(path).await }
     }
 
+    /// #1476: DELETE as a user (version deletion).
+    pub async fn delete_as(&self, user_id: i64, path: &str) -> TestResponse {
+        self.set_bearer(user_id);
+        TestResponse { inner: self.client.delete(path).await }
+    }
+
     pub async fn post_json_as(&self, user_id: i64, path: &str, body: Value) -> TestResponse {
         self.set_bearer(user_id);
         TestResponse { inner: self.client.post_json(path, &body).await }

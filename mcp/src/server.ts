@@ -2977,9 +2977,9 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "toolbox_list",
-    "What this project's toolbox already knows: memories (project facts, gotchas) and scripts other agents built, tested and saved. Titles, descriptions, tags, status, version and run stats ONLY — no code, no bodies. Call this BEFORE building tooling for a project: the report script you are about to reinvent probably already exists.",
+    "What this project's toolbox already knows: memories (project facts, gotchas), notes (longer write-ups) and scripts other agents built, tested and saved. Titles, descriptions, tags, status, version and run stats ONLY — no code, no bodies. Call this BEFORE building tooling for a project: the report script you are about to reinvent probably already exists.",
     {
-      kind: z.enum(["memory", "script"]).optional().describe("Filter to one kind."),
+      kind: z.enum(["memory", "script", "note"]).optional().describe("Filter to one kind."),
       tag: z.string().optional().describe("Only entries carrying this tag."),
       query: z.string().optional().describe("Free text over name, title and description."),
       ...profileArg,
@@ -3017,13 +3017,13 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "toolbox_save",
-    "Save a memory or a SCRIPT into the project toolbox, so every agent on the project — including on your colleagues' machines — starts from what you learned. A memory for a non-obvious project fact or gotcha; a script once you have RUN it and it works, not before. NEVER put credentials, tokens or private keys in the code: they are refused outright, and the right shape is requires_env plus reading the values at run time. Hosts, emails and IPs are REPLACED on save and reported back — parameterise them instead. Updating an existing entry needs `base_version` (from toolbox_get); a stale one is a 409.",
+    "Save a memory, a note or a SCRIPT into the project toolbox, so every agent on the project — including on your colleagues' machines — starts from what you learned. A memory for a non-obvious project fact or gotcha; a note for a longer write-up; a script once you have RUN it and it works, not before. NEVER put credentials, tokens or private keys in the code: they are refused outright, and the right shape is requires_env plus reading the values at run time. Hosts, emails and IPs are REPLACED on save and reported back — parameterise them instead. Updating an existing entry needs `base_version` (from toolbox_get); a stale one is a 409.",
     {
       name: z
         .string()
         .min(1)
         .describe("Unique slug for this project: lowercase letters, digits, `-`, `_`. The handle everything else uses."),
-      kind: z.enum(["memory", "script"]).describe("memory = prose an agent reads; script = code an agent runs locally."),
+      kind: z.enum(["memory", "script", "note"]).describe("memory = a fact for agents to read; note = a longer write-up an agent reads; script = code an agent runs locally."),
       title: z.string().min(1).describe("Human title."),
       description: z
         .string()

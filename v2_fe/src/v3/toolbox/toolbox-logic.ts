@@ -2,7 +2,7 @@
 import type { ToolboxEntry, ToolboxIndexEntry, ToolboxKind, ToolboxVersion } from "@/lib/toolbox-api"
 
 export function countKinds(entries: ToolboxIndexEntry[]): Record<ToolboxKind, number> {
-  const out: Record<ToolboxKind, number> = { memory: 0, script: 0 }
+  const out: Record<ToolboxKind, number> = { memory: 0, script: 0, note: 0 }
   for (const e of entries) out[e.kind] += 1
   return out
 }
@@ -28,11 +28,12 @@ export function filterEntries(entries: ToolboxIndexEntry[], kind: ToolboxKind, q
 }
 
 /// The kind tab to open on: what the selected entry is, else memories unless
-/// there are only scripts.
+/// there are only scripts (or only notes).
 export function initialKind(entries: ToolboxIndexEntry[], selected: string | null): ToolboxKind {
   const hit = selected ? entries.find((e) => e.name === selected) : undefined
   if (hit) return hit.kind
   const c = countKinds(entries)
+  if (c.memory === 0 && c.script === 0 && c.note > 0) return "note"
   return c.memory === 0 && c.script > 0 ? "script" : "memory"
 }
 

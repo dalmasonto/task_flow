@@ -7,7 +7,7 @@
 import { API_BASE_URL, readJson } from "@/lib/auth-api"
 import { getStoredToken, withBearer } from "@/lib/auth-api"
 
-export type ToolboxKind = "memory" | "script"
+export type ToolboxKind = "memory" | "script" | "note"
 export type ToolboxStatus = "draft" | "approved" | "deprecated"
 
 export type ToolboxIndexEntry = {
@@ -142,6 +142,38 @@ export function deleteToolboxEntry(projectId: number, name: string): Promise<voi
     method: "DELETE",
     headers: headers(),
   })
+}
+
+/// #1476: create or update an entry from the page itself (the human save
+/// door — same secret scan/redaction as the agent one).
+export type ToolboxSaveInput = {
+  kind: ToolboxKind
+  title: string
+  description: string
+  body_markdown: string
+  code?: string
+  language?: string
+  entrypoint?: string
+  tags?: string[]
+  base_version?: number
+  note?: string
+}
+
+export function saveToolboxEntry(projectId: number, name: string, input: ToolboxSaveInput): Promise<{ entry: ToolboxEntry }> {
+  return toolboxRequest(`/api/taskflow/toolbox/${projectId}/entry/${encodeURIComponent(name)}`, {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify(input),
+  })
+}
+
+/// #1476: delete one PAST version's snapshot (the current version is the
+/// entry row itself and is refused server-side).
+export function deleteToolboxVersion(projectId: number, name: string, version: number): Promise<void> {
+  return toolboxRequest<void>(
+    `/api/taskflow/toolbox/${projectId}/entry/${encodeURIComponent(name)}/versions/${version}`,
+    { method: "DELETE", headers: headers() },
+  )
 }
 
 /// A script's health, for the badges the design asks for.

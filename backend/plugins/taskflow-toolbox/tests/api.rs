@@ -298,3 +298,65 @@ async fn an_outsider_sees_nothing() {
         .await;
     assert_eq!(write.status(), 404);
 }
+
+// #1476: notes are a third kind — prose like a memory, without fact_kind
+// staleness — and a past version's snapshot can be deleted (the current
+// version cannot).
+#[tokio::test(flavor = "multi_thread")]
+async fn notes_and_version_deletion() {
+    let app = TestApp::new().await;
+    let (user, project) = seed_project(&app).await;
+    let _ = seed_member(project, user.id, "owner").await;
+
+    let saved = app
+        .post_json_as(
+            user.id,
+            &format!("/api/taskflow/toolbox/{project}/entry/release-notes"),
+            json!({
+                "kind": "note",
+                "title": "Release notes",
+                "description": "What shipped in the November release.",
+                "body_markdown": "# November\n\n things shipped",
+            }),
+        )
+        .await;
+    assert_eq!(saved.status(), 200, "{}", saved.text());
+    assert_eq!(saved.json().await["entry"]["kind"], json!("note"));
+
+    // Notes filter like the other kinds, and fact_kind is memories-only.
+    let notes = app.get_as(user.id, &format!("/api/taskflow/toolbox/{project}?kind=note")).await.json().await;
+    assert_eq!(notes["entries"].as_array().unwrap().len(), 1);
+    let bad_fact = app
+        .post_json_as(
+            user.id,
+            &format!("/api/taskflow/toolbox/{project}/entry/release-notes"),
+            json!({ "kind": "note", "fact_kind": "status", "base_version": 1, "body_markdown": "v2" }),
+        )
+        .await;
+    assert_eq!(bad_fact.status(), 400, "{}", bad_fact.text());
+
+    // v2, then delete v1's snapshot: v2 stays current, v1 is gone.
+    let v2 = app
+        .post_json_as(
+            user.id,
+            &format!("/api/taskflow/toolbox/{project}/entry/release-notes"),
+            json!({ "kind": "note", "base_version": 1, "body_markdown": "v2 body" }),
+        )
+        .await;
+    assert_eq!(v2.status(), 200, "{}", v2.text());
+    assert_eq!(v2.json().await["entry"]["version"], 2);
+
+    let current = app.delete_as(user.id, &format!("/api/taskflow/toolbox/{project}/entry/release-notes/versions/2")).await;
+    assert_eq!(current.status(), 400, "the current version cannot be deleted: {}", current.text());
+
+    let gone = app.delete_as(user.id, &format!("/api/taskflow/toolbox/{project}/entry/release-notes/versions/1")).await;
+    assert_eq!(gone.status(), 204, "{}", gone.text());
+    let read = app.get_as(user.id, &format!("/api/taskflow/toolbox/{project}/entry/release-notes/versions/1")).await;
+    assert_eq!(read.status(), 404, "the deleted snapshot reads as gone");
+    let versions = app.get_as(user.id, &format!("/api/taskflow/toolbox/{project}/entry/release-notes/versions")).await.json().await;
+    assert_eq!(versions["versions"].as_array().unwrap().len(), 0, "history is empty after deleting v1: {versions}");
+
+    let stranger = app.create_user().await;
+    let refused = app.delete_as(stranger, &format!("/api/taskflow/toolbox/{project}/entry/release-notes/versions/1")).await;
+    assert_eq!(refused.status(), 404, "outsiders learn nothing: {}", refused.text());
+}

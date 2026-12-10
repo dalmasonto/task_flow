@@ -3,13 +3,14 @@
 /// on the left, the open entry on the right (`?entry=<name>`).
 ///
 /// Agents write entries through the MCP (`toolbox_save`), where secrets are
-/// refused, so this page never edits code or text. People here approve a
-/// draft, retire an entry with a reason, restore an older version or delete
-/// it; the server decides who may. The toolbox isn't on App's stream, so the
-/// list reloads on Refresh and after every action.
+/// refused; people can also add and edit here (#1476) through the same
+/// server-side scan. People here approve a draft, retire an entry with a
+/// reason, restore or delete a version, or delete it; the server decides
+/// who may. The toolbox isn't on App's stream, so the list reloads on
+/// Refresh and after every action.
 import { useEffect, useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { ArchiveIcon, ArrowLeftIcon, CheckCircle2Icon, HistoryIcon, RefreshCwIcon, SearchIcon, Trash2Icon, WrenchIcon } from "lucide-react"
+import { ArchiveIcon, ArrowLeftIcon, CheckCircle2Icon, HistoryIcon, PencilIcon, PlusIcon, RefreshCwIcon, SearchIcon, Trash2Icon, WrenchIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { MarkdownRenderer } from "@/components/markdown-renderer"
@@ -28,7 +29,10 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
@@ -37,12 +41,15 @@ import { highlightCode } from "@/lib/shiki-highlighter"
 import { diffSummary, diffText, type DiffLine } from "@/lib/toolbox-diff"
 import {
   deleteToolboxEntry,
+  deleteToolboxVersion,
   fetchToolboxEntry,
   fetchToolboxIndex,
   fetchToolboxVersion,
   fetchToolboxVersions,
   restoreToolboxVersion,
+  saveToolboxEntry,
   setToolboxStatus,
+  type ToolboxEntry,
   type ToolboxIndexEntry,
   type ToolboxKind,
   type ToolboxVersionFull,
@@ -113,6 +120,133 @@ function DiffView({ from, to, lines, onClose }: { from: number; to: number; line
   )
 }
 
+/// #1476: add (or edit) an entry from the page itself. The human save door
+/// runs the same secret scan/redaction as the agent one; updates carry
+/// `base_version`, so a stale edit is a 409 rather than a silent overwrite.
+/// Mounted under a key that changes per entry/version, so the fields re-seed.
+function EntryFormDialog({
+  open,
+  onOpenChange,
+  projectId,
+  initial,
+  onSaved,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  projectId: number
+  initial?: ToolboxEntry | null
+  onSaved: (name: string, kind: ToolboxKind) => void
+}) {
+  const editing = initial != null
+  const [kind, setKind] = useState<ToolboxKind>(initial?.kind ?? "memory")
+  const [name, setName] = useState(initial?.name ?? "")
+  const [title, setTitle] = useState(initial?.title ?? "")
+  const [description, setDescription] = useState(initial?.description ?? "")
+  const [body, setBody] = useState(initial?.body_markdown ?? "")
+  const [code, setCode] = useState(initial?.code ?? "")
+  const [language, setLanguage] = useState(initial?.language ?? "")
+  const [tags, setTags] = useState((initial?.tags ?? []).join(", "))
+  const [saving, setSaving] = useState(false)
+
+  async function submit() {
+    const slug = name.trim().toLowerCase()
+    if (!/^[a-z0-9][a-z0-9_-]*$/.test(slug) || slug.length > 60) return toast.error("Name must be 1-60 chars of lowercase letters, digits, - or _.")
+    if (!title.trim() || !description.trim()) return toast.error("A title and a one-line description (when to use it) are required.")
+    if (kind === "script" && !code.trim()) return toast.error("A script needs its code.")
+    setSaving(true)
+    try {
+      const saved = await saveToolboxEntry(projectId, slug, {
+        kind,
+        title: title.trim(),
+        description: description.trim(),
+        body_markdown: body,
+        ...(kind === "script" ? { code, language: language.trim() || undefined } : {}),
+        tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
+        ...(editing ? { base_version: initial.version } : {}),
+      })
+      toast.success(`Saved ${slug} v${saved.entry.version}`)
+      onOpenChange(false)
+      onSaved(slug, kind)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't save it.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{editing ? `Edit ${initial.name}` : "New toolbox entry"}</DialogTitle>
+          <DialogDescription>
+            {editing
+              ? "Saving writes a new version; the current one stays in history."
+              : "Memories and notes are prose agents read; a script is code they run. Secrets are refused, hosts/emails redacted — same as an agent save."}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4">
+          <div className="grid gap-1.5">
+            <Label htmlFor="tb-kind">Kind</Label>
+            <Select items={{ memory: "Memory — a fact to read", note: "Note — a longer write-up", script: "Script — code to run" }} value={kind} onValueChange={(v) => v && setKind(v as ToolboxKind)}>
+              <SelectTrigger id="tb-kind" disabled={editing}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="memory">Memory — a fact to read</SelectItem>
+                <SelectItem value="note">Note — a longer write-up</SelectItem>
+                <SelectItem value="script">Script — code to run</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="tb-name">Name</Label>
+            <Input id="tb-name" value={name} disabled={editing} onChange={(e) => setName(e.target.value)} placeholder="deploy-runbook" className="font-mono" />
+            {!editing ? <p className="text-xs text-muted-foreground">The permanent slug agents use to read or install it.</p> : null}
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="tb-title">Title</Label>
+            <Input id="tb-title" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="tb-description">Description (when to use it)</Label>
+            <Input id="tb-description" value={description} maxLength={600} onChange={(e) => setDescription(e.target.value)} placeholder="Use when …" />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="tb-body">{kind === "script" ? "Usage notes" : "Text"}</Label>
+            <Textarea id="tb-body" rows={8} value={body} onChange={(e) => setBody(e.target.value)} className="font-mono text-xs" />
+          </div>
+          {kind === "script" ? (
+            <>
+              <div className="grid gap-1.5">
+                <Label htmlFor="tb-code">Code</Label>
+                <Textarea id="tb-code" rows={10} value={code} onChange={(e) => setCode(e.target.value)} className="font-mono text-xs" />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="tb-language">Language</Label>
+                <Input id="tb-language" value={language} onChange={(e) => setLanguage(e.target.value)} placeholder="bash, python, node…" className="font-mono" />
+              </div>
+            </>
+          ) : null}
+          <div className="grid gap-1.5">
+            <Label htmlFor="tb-tags">Tags (comma-separated)</Label>
+            <Input id="tb-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="ops, deploy" />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button disabled={saving} onClick={() => void submit()}>
+            {saving ? <Spinner /> : null}
+            {editing ? "Save new version" : "Save entry"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number; name: string; onBack: () => void; onChanged: () => void }) {
   const now = useLivenessNow()
   const data = useLoad(`toolbox:${projectId}:${name}`, () => Promise.all([fetchToolboxEntry(projectId, name), fetchToolboxVersions(projectId, name)]))
@@ -120,6 +254,8 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
   const [retireOpen, setRetireOpen] = useState(false)
   const [reason, setReason] = useState("")
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const [deleteVersion, setDeleteVersion] = useState<number | null>(null)
   const [diff, setDiff] = useState<{ name: string; from: number; to: number; lines: DiffLine[] } | null>(null)
   // An older version opened from the list: its content replaces the current
   // one below the header until you go back (#1476: versions you can read).
@@ -180,6 +316,10 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
           <Badge variant="secondary">v{entry.version}</Badge>
           {label ? <Badge variant="outline">{label}</Badge> : null}
           <div className="ml-auto flex gap-2">
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditOpen(true)}>
+              <PencilIcon />
+              Edit
+            </Button>
             {entry.status === "draft" ? (
               <Button size="sm" disabled={busy} onClick={() => act(() => setToolboxStatus(projectId, name, "approved"), "Approved")}>
                 <CheckCircle2Icon />
@@ -281,7 +421,7 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
         <section className="rounded-xl border p-4 text-sm">
           <MarkdownRenderer content={shown.body_markdown} />
         </section>
-      ) : entry.kind === "memory" ? (
+      ) : entry.kind !== "script" ? (
         <p className="text-sm text-muted-foreground">No text saved.</p>
       ) : null}
 
@@ -323,9 +463,22 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
                     </Button>
                   ) : null}
                   {!row.current ? (
-                    <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => restoreToolboxVersion(projectId, name, row.version), `Restored v${row.version} as a new version`)}>
-                      Restore
-                    </Button>
+                    <>
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => restoreToolboxVersion(projectId, name, row.version), `Restored v${row.version} as a new version`)}>
+                        Restore
+                      </Button>
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        className="text-muted-foreground hover:text-destructive"
+                        disabled={busy}
+                        aria-label={`Delete version ${row.version}`}
+                        title={`Delete v${row.version}`}
+                        onClick={() => setDeleteVersion(row.version)}
+                      >
+                        <Trash2Icon className="size-3.5" />
+                      </Button>
+                    </>
                   ) : null}
                 </span>
               </li>
@@ -397,12 +550,55 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <EntryFormDialog
+        key={`edit-${entry.name}-${entry.version}`}
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        projectId={projectId}
+        initial={entry}
+        onSaved={() => {
+          data.reload()
+          onChanged()
+        }}
+      />
+
+      <AlertDialog open={deleteVersion != null} onOpenChange={(o) => !o && setDeleteVersion(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete v{deleteVersion}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              That snapshot is removed from the history. The current version is untouched, and nothing renumbers.
+              This can&apos;t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={async () => {
+                const v = deleteVersion
+                setDeleteVersion(null)
+                if (v == null) return
+                await act(() => deleteToolboxVersion(projectId, name, v), `Deleted v${v}`)
+              }}
+            >
+              Delete version
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </article>
   )
 }
 
 function EntryList({ entries, kind, selected, onSelect }: { entries: ToolboxIndexEntry[]; kind: ToolboxKind; selected: string | null; onSelect: (name: string) => void }) {
-  if (!entries.length) return <p className="px-3 py-6 text-center text-sm text-muted-foreground">{kind === "script" ? "No scripts match." : "No memories match."}</p>
+  if (!entries.length)
+    return (
+      <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+        {kind === "script" ? "No scripts match." : kind === "note" ? "No notes match." : "No memories match."}
+      </p>
+    )
   return (
     <ul className="grid gap-1">
       {entries.map((e) => {
@@ -437,6 +633,7 @@ export function ToolboxPage() {
   const selected = params.get("entry")
   const index = useLoad(projectId == null ? null : `toolbox:${projectId}`, () => fetchToolboxIndex(projectId!))
   const [kindChoice, setKindChoice] = useState<ToolboxKind | null>(null)
+  const [newOpen, setNewOpen] = useState(false)
   const [query, setQuery] = useState("")
   const entries = useMemo(() => index.data ?? [], [index.data])
   const kind = kindChoice ?? initialKind(entries, selected)
@@ -454,10 +651,16 @@ export function ToolboxPage() {
     <V3Shell
       title="Toolbox"
       actions={
-        <Button size="sm" variant="outline" onClick={index.reload} disabled={index.loading}>
-          <RefreshCwIcon className={index.loading ? "animate-spin" : undefined} />
-          Refresh
-        </Button>
+        <>
+          <Button size="sm" onClick={() => setNewOpen(true)} disabled={projectId == null}>
+            <PlusIcon />
+            New entry
+          </Button>
+          <Button size="sm" variant="outline" onClick={index.reload} disabled={index.loading}>
+            <RefreshCwIcon className={index.loading ? "animate-spin" : undefined} />
+            Refresh
+          </Button>
+        </>
       }
     >
       {index.error && !index.data ? (
@@ -505,13 +708,16 @@ export function ToolboxPage() {
                 <TabsTrigger value="script">
                   Scripts <span className="text-muted-foreground">{counts.script}</span>
                 </TabsTrigger>
+                <TabsTrigger value="note">
+                  Notes <span className="text-muted-foreground">{counts.note}</span>
+                </TabsTrigger>
               </TabsList>
             </Tabs>
             <InputGroup>
               <InputGroupAddon>
                 <SearchIcon />
               </InputGroupAddon>
-              <InputGroupInput placeholder={kind === "script" ? "Search scripts" : "Search memories"} aria-label="Search the toolbox" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <InputGroupInput placeholder={kind === "script" ? "Search scripts" : kind === "note" ? "Search notes" : "Search memories"} aria-label="Search the toolbox" value={query} onChange={(e) => setQuery(e.target.value)} />
             </InputGroup>
             <EntryList entries={visible} kind={kind} selected={selected} onSelect={select} />
           </aside>
@@ -524,6 +730,19 @@ export function ToolboxPage() {
           </div>
         </div>
       )}
+      {projectId != null ? (
+        <EntryFormDialog
+          key={newOpen ? "new-open" : "new-closed"}
+          open={newOpen}
+          onOpenChange={setNewOpen}
+          projectId={projectId}
+          onSaved={(savedName, savedKind) => {
+            setKindChoice(savedKind)
+            index.reload()
+            select(savedName)
+          }}
+        />
+      ) : null}
     </V3Shell>
   )
 }
