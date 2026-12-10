@@ -19,8 +19,8 @@ import { PageMentionContext } from "@/lib/markdown-contexts"
 import { fileReferenceText, spliceAtCaret } from "@/lib/composer"
 import { markChannelRead } from "@/lib/taskflow-api"
 import { cancelBody, parseQuestionSet, questionState, type QuestionSet } from "@/lib/structured-questions"
-import { isAtBottom, tailChange } from "@/lib/thread-follow"
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type ReactNode, type UIEvent } from "react"
+import { firstUnreadIndex, isAtBottom, tailChange, unreadCountFrom, windowCountToRevealBoundary } from "@/lib/thread-follow"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment, type ChangeEvent, type DragEvent, type FormEvent, type ReactNode, type UIEvent } from "react"
 import { useNavigate } from "react-router-dom"
 
 
@@ -90,6 +90,8 @@ export function AgentsConversationView({
   aboveComposer,
   composerStyle = "classic",
   messageHighlight,
+  openAtLastRead = false,
+  initialReadMessageId,
 }: AgentsOutletContext & {
   variant?: "full" | "compact" | "design"
   /// #506: the design pages `@page:` can mention. Absent (every surface but the
@@ -140,6 +142,17 @@ export function AgentsConversationView({
   composerStyle?: "classic" | "v3"
   /// Row layout: which messages to mark as yours ("me") or urgent.
   messageHighlight?: (message: AgentMessage) => "me" | "urgent" | null
+  /// #1494 (v3 rooms only): open the conversation at the last-read boundary
+  /// with an unread divider instead of pinning to the newest message, so a
+  /// room arrives with its unread messages still unread and visible. Off for
+  /// every legacy surface (agents page, chat dock): they keep pinning to the
+  /// bottom exactly as before.
+  openAtLastRead?: boolean
+  /// #1494: the viewer's read cursor (the newest message id they had read)
+  /// snapshotted when the room was opened, before mark-read-by-sight can
+  /// advance it. Required for `openAtLastRead` to engage; null/undefined
+  /// (cursor not known yet) falls back to the classic open-at-bottom.
+  initialReadMessageId?: number | null
 }) {
   const compact = variant === "compact"
   const v3Composer = composerStyle === "v3"
@@ -371,6 +384,20 @@ export function AgentsConversationView({
   const messages = selectedChat?.messages
   const messageCount = messages?.length ?? 0
   const lastMessageId = messageCount ? messages![messageCount - 1].id : null
+  // #1494: where this visit's unread boundary sits, against the cursor
+  // snapshotted at open. -1 = nothing unread (or the feature is off).
+  const lastReadSnapshot = openAtLastRead ? (initialReadMessageId ?? null) : null
+  const boundaryIndex = lastReadSnapshot == null ? -1 : firstUnreadIndex(messages ?? [], lastReadSnapshot)
+  const boundaryUnread = lastReadSnapshot == null ? 0 : unreadCountFrom(messages ?? [], lastReadSnapshot)
+  const boundaryMessageId = boundaryIndex >= 0 ? messages![boundaryIndex].id : null
+  // Bumped when a conversation opens at its boundary: the layout effect below
+  // scrolls the divider into place once the (possibly grown) window renders.
+  const [openAnchor, setOpenAnchor] = useState<{ nonce: number; id: string }>({ nonce: 0, id: "" })
+  // The chat whose open has been settled (anchored at its boundary, or
+  // classic-bottom with a known cursor). Left unset while the #1494 snapshot
+  // is still unknown, so a late-arriving cursor can still anchor the room
+  // instead of leaving it pinned to the bottom.
+  const [anchoredChatKey, setAnchoredChatKey] = useState("")
   // Set from the scroll handler (only when it flips), so during render it holds
   // where the reader was BEFORE this change.
   const [atBottom, setAtBottom] = useState(true)
@@ -382,11 +409,30 @@ export function AgentsConversationView({
     setTail({ chatKey, lastId: lastMessageId })
     const change = tailChange(tail.lastId, messages ?? [])
     // A new conversation, or the first messages to load into this one, starts
-    // at the bottom.
+    // at the bottom — unless #1494 is on and there is unread to come back to:
+    // then it opens at the last-read boundary (growing the window to reach it)
+    // and the reader scrolls down through the unread messages themselves.
     if (tail.chatKey !== chatKey || tail.lastId == null) {
-      if (lastMessageId != null) setPinRequest((n) => n + 1)
-      setUnseenCount(0)
-      setAtBottom(true)
+      if (lastMessageId != null && openAtLastRead && boundaryIndex >= 0 && boundaryMessageId != null) {
+        // A fresh conversation starts from the reset window (above), not the
+        // previous room's grown one; a first load into the same room keeps its.
+        const baseWindow = tail.chatKey !== chatKey ? MESSAGE_PAGE_SIZE : visibleCount
+        setVisibleCount(windowCountToRevealBoundary(messageCount, baseWindow, boundaryIndex))
+        setOpenAnchor((a) => ({ nonce: a.nonce + 1, id: boundaryMessageId }))
+        setUnseenCount(boundaryUnread)
+        setAtBottom(false)
+        setAnchoredChatKey(chatKey)
+      } else {
+        if (lastMessageId != null) {
+          setPinRequest((n) => n + 1)
+          // Unknown snapshot (#1494 on, cursor not in yet): leave the open
+          // unsettled — the block below anchors when the cursor lands. A
+          // known cursor with nothing unread settles as classic-bottom.
+          if (!openAtLastRead || lastReadSnapshot != null) setAnchoredChatKey(chatKey)
+        }
+        setUnseenCount(0)
+        setAtBottom(true)
+      }
     } else if (change.appended > 0) {
       if (atBottom || change.ownAppended) {
         setPinRequest((n) => n + 1)
@@ -400,10 +446,54 @@ export function AgentsConversationView({
       }
     }
   }
+  // #1494: the snapshot landed after the messages did (the room already opened
+  // classic-bottom above). Anchor now, once — `anchoredChatKey` is what stops
+  // this firing again on later renders of the same visit.
+  if (
+    openAtLastRead &&
+    boundaryIndex >= 0 &&
+    boundaryMessageId != null &&
+    lastMessageId != null &&
+    tail.chatKey === chatKey &&
+    tail.lastId === lastMessageId &&
+    anchoredChatKey !== chatKey
+  ) {
+    setVisibleCount(windowCountToRevealBoundary(messageCount, visibleCount, boundaryIndex))
+    setOpenAnchor((a) => ({ nonce: a.nonce + 1, id: boundaryMessageId }))
+    setUnseenCount(boundaryUnread)
+    setAtBottom(false)
+    setAnchoredChatKey(chatKey)
+  }
   useLayoutEffect(() => {
     const el = threadRef.current
     if (el && pinRequest) el.scrollTop = el.scrollHeight
   }, [pinRequest])
+  // #1494: place the unread divider about a third down the viewport, so the
+  // last read messages sit above it, the first unread below it, and the rest
+  // of the unread run is a scroll-down the reader makes themselves. Keyed on
+  // the anchor nonce only — growing the window while scrolling up for older
+  // history must never yank the reader back here.
+  useLayoutEffect(() => {
+    if (!openAnchor.nonce) return
+    const el = threadRef.current
+    if (!el) return
+    let frame = 0
+    let tries = 0
+    const place = () => {
+      const node =
+        el.querySelector<HTMLElement>("[data-unread-divider]") ??
+        (openAnchor.id ? el.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(openAnchor.id)}"]`) : null)
+      if (!node) {
+        if (tries++ < 30) frame = requestAnimationFrame(place)
+        return
+      }
+      const rootRect = el.getBoundingClientRect()
+      const nodeRect = node.getBoundingClientRect()
+      el.scrollTop = Math.max(0, el.scrollTop + (nodeRect.top - rootRect.top) - el.clientHeight * 0.35)
+    }
+    place()
+    return () => cancelAnimationFrame(frame)
+  }, [openAnchor])
   const scrollToBottom = () => {
     threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: "smooth" })
   }
@@ -420,7 +510,9 @@ export function AgentsConversationView({
       wasAtBottom = isAtBottom(el)
     }
     const repin = () => {
-      if (wasAtBottom) el.scrollTop = el.scrollHeight
+      // #1494: a room that opened at its unread boundary must not be dragged
+      // to the bottom by late-loading rows growing underneath it.
+      if (wasAtBottom && !openAtLastRead) el.scrollTop = el.scrollHeight
     }
     el.addEventListener("scroll", track, { passive: true })
     el.addEventListener("load", repin, true)
@@ -435,7 +527,9 @@ export function AgentsConversationView({
       el.removeEventListener("load", repin, true)
       grown.disconnect()
     }
-  }, [])
+    // #1494: `openAtLastRead` is in the deps so `repin` reads the current
+    // value; it never flips for a mounted surface, so this still binds once.
+  }, [openAtLastRead])
 
   // Mark-read by SIGHT: my read cursor advances to the newest saved message
   // that has actually been on screen (at least half of it, or half the view
@@ -495,6 +589,12 @@ export function AgentsConversationView({
     [selectedChat, messageCount, visibleCount]
   )
   const hasMoreOlder = visibleCount < messageCount
+  // #1494: the divider sits before the first unread message in the rendered
+  // window. When the boundary itself is older than the window (a very long
+  // absence), the divider fronts the window instead — every rendered message
+  // is unread, and the label still counts them all.
+  const dividerMessageId =
+    boundaryIndex < 0 ? null : ((messages ?? [])[Math.max(boundaryIndex, Math.max(0, messageCount - windowedMessages.length))]?.id ?? null)
 
   // #644: every question in this conversation that still needs an answer. The
   // STATE comes from the thread itself (a reply answers it, a cancellation
@@ -877,17 +977,20 @@ export function AgentsConversationView({
               <p className="text-xs text-muted-foreground/70">Be the first to say something.</p>
             </div>
           )}
-          {buildThreadItems(windowedMessages).map((item, index, items) =>
-            item.type === "date" ? (
-              <div
-                key={item.key}
-                className="sticky top-0 z-10 -mx-4 flex items-center justify-center bg-gradient-to-b from-background via-background/85 to-transparent px-4 py-1"
-              >
-                <span className="rounded-full bg-muted px-3 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-border">
-                  {item.label}
-                </span>
-              </div>
-            ) : (
+          {buildThreadItems(windowedMessages).map((item, index, items) => {
+            if (item.type === "date") {
+              return (
+                <div
+                  key={item.key}
+                  className="sticky top-0 z-10 -mx-4 flex items-center justify-center bg-gradient-to-b from-background via-background/85 to-transparent px-4 py-1"
+                >
+                  <span className="rounded-full bg-muted px-3 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-border">
+                    {item.label}
+                  </span>
+                </div>
+              )
+            }
+            const bubble = (
               <AgentChatBubble
                 key={item.message.id}
                 message={item.message}
@@ -904,7 +1007,9 @@ export function AgentsConversationView({
                 threadSummary={threadSummaries?.[item.message.id] ?? null}
                 showDesignBadge={showDesignBadge}
                 layout={messageLayout}
-                continued={messageLayout === "row" && continuesFrom(items[index - 1], item.message)}
+                // #1494: the first unread message always shows its sender — it
+                // no longer "continues" the last read one across the divider.
+                continued={messageLayout === "row" && item.message.id !== dividerMessageId && continuesFrom(items[index - 1], item.message)}
                 renderAvatar={renderAvatar}
                 senderBadge={senderBadge}
                 renderBody={renderBody}
@@ -923,7 +1028,28 @@ export function AgentsConversationView({
                 }}
               />
             )
-          )}
+            // #1494: the unread divider — everything below it is still unread
+            // for this visit; everything above it was already read at open.
+            return dividerMessageId != null && item.message.id === dividerMessageId ? (
+              <Fragment key={item.message.id}>
+                <div
+                  data-unread-divider=""
+                  role="separator"
+                  aria-label={boundaryUnread === 1 ? "1 unread message below" : `${boundaryUnread} unread messages below`}
+                  className="flex items-center gap-3 py-1 text-primary"
+                >
+                  <span className="h-px flex-1 bg-primary/40" />
+                  <span className="text-[11px] font-semibold tracking-wide">
+                    {boundaryUnread === 1 ? "1 unread message" : `${boundaryUnread} unread messages`}
+                  </span>
+                  <span className="h-px flex-1 bg-primary/40" />
+                </div>
+                {bubble}
+              </Fragment>
+            ) : (
+              bubble
+            )
+          })}
           {/* #661/#644: the bottom row of the thread — the "new messages"
               pill and the red "needs an answer" control share one sticky
               container so neither can cover the other. */}

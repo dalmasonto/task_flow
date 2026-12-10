@@ -789,6 +789,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
                   <RoomConversation
                     context={outletContext}
                     channelId={channelId}
+                    openAtLastRead
                     readOnly={!!channel?.archived}
                     canSignalTyping={!!channel && channel.kind !== "direct" && channel.kind !== "group"}
                     onOpenThread={openThread}

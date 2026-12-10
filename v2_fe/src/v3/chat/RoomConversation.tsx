@@ -40,6 +40,7 @@ export function RoomConversation({
   channelId,
   readOnly = false,
   canSignalTyping = true,
+  openAtLastRead = false,
   onOpenThread,
   onShowActor,
   viewProps,
@@ -48,6 +49,10 @@ export function RoomConversation({
   /// What useAgentChat returns as `outletContext`, its selectedChat set.
   context: Omit<ViewProps, "variant">
   channelId: number | null
+  /// #1494: open at the last-read boundary with an unread divider instead of
+  /// the newest message. Opt-in per surface: only the v3 Chat and Database
+  /// rooms pass it; the design rail and thread panels keep the classic open.
+  openAtLastRead?: boolean
   /// An archived room: read, never write.
   readOnly?: boolean
   /// "X is writing" goes to shared rooms only (the server drops private
@@ -70,6 +75,25 @@ export function RoomConversation({
   const { live, currentUser } = useWorkspace()
   const mayDrive = useMayDrive()
   const navigate = useNavigate()
+  // #1494: my read cursor for THIS room, snapshotted the first render the
+  // workspace is known — before mark-read-by-sight can advance it — and frozen
+  // for the visit, so the unread boundary does not move while I scroll. A new
+  // room (or a new user) re-snapshots; no cursor row yet means never read (0).
+  const myUserId = currentUser?.id ?? null
+  const [readSnap, setReadSnap] = useState<{ channel: number | null; user: number | null; lastRead: number | null }>({ channel: null, user: null, lastRead: null })
+  if (
+    openAtLastRead &&
+    channelId != null &&
+    live != null &&
+    myUserId != null &&
+    (readSnap.channel !== channelId || (readSnap.user != null && readSnap.user !== myUserId))
+  ) {
+    const cursor = (live.channelReadCursors ?? []).find(
+      (c) => c.channel === channelId && c.member_kind === "user" && c.member_user === myUserId,
+    )
+    setReadSnap({ channel: channelId, user: myUserId, lastRead: cursor?.last_read_message ?? 0 })
+  }
+  const initialReadMessageId = openAtLastRead && readSnap.channel === channelId ? readSnap.lastRead : undefined
   const box = useRef<HTMLDivElement>(null)
   const messages = useMemo(() => context.selectedChat?.messages ?? [], [context.selectedChat?.messages])
   // The bubble's own "Seen" (on every read message of mine) gives way to one
@@ -198,6 +222,8 @@ export function RoomConversation({
           renderFooter={renderFooter}
           renderMeta={renderMeta}
           messageHighlight={(m) => (currentUser && m.from !== "user" && mentionsUser(m.body, currentUser.id) ? "me" : m.priority === "blocking" ? "urgent" : null)}
+          openAtLastRead={openAtLastRead}
+          initialReadMessageId={initialReadMessageId}
           onOpenThread={channelId && !inThread ? openThread : undefined}
           threadSummaries={threadSummaries}
           mayDrive={(id) => mayDrive(id) !== false}
