@@ -2874,6 +2874,33 @@ pub async fn list_sessions_as_agent(
     Ok((StatusCode::OK, Json(json!(sessions))).into_response())
 }
 
+/// #1192: this agent's currently-live sessions (heartbeat-fresh), newest
+/// activity first — capped at the list endpoint's 50.
+async fn own_live_sessions(
+    agent_id: i64,
+    project_id: i64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Vec<TaskflowAgentSession>, StatusCode> {
+    let mut rows = TaskflowAgentSession::objects()
+        .filter(
+            taskflow_agent_session::AGENT.eq(agent_id)
+                & taskflow_agent_session::PROJECT.eq(project_id),
+        )
+        .order_by(taskflow_agent_session::LAST_SEEN_AT.desc())
+        .limit(50)
+        .fetch()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    rows.retain(|s| session_is_live(s, now));
+    Ok(rows)
+}
+
+fn live_session_refs(rows: &[TaskflowAgentSession]) -> Vec<serde_json::Value> {
+    rows.iter()
+        .map(|s| json!({ "id": s.id, "session_identifier": s.session_identifier, "last_seen_at": s.last_seen_at }))
+        .collect()
+}
+
 pub async fn register_session(
     RequireAgent(agent): RequireAgent,
     Json(input): Json<RegisterSessionInput>,
@@ -2950,7 +2977,24 @@ pub async fn register_session(
     // Registering a session brings the agent online.
     touch_agent(agent.agent_id, TaskflowAgentStatus::Connected, now).await?;
 
-    Ok((StatusCode::OK, Json(session)).into_response())
+    // #1192: warn (additively, on the row) when ANOTHER live session already
+    // carries this identity — two terminals sharing one agent silently share
+    // one read cursor until somebody notices. The MCP surfaces this via
+    // whoami's live_sessions; closing the duplicate is `end_session`.
+    let mut value = serde_json::to_value(&session).unwrap_or_else(|_| json!({}));
+    // Advisory only: a failed lookup here must never fail the registration.
+    let others: Vec<TaskflowAgentSession> = match own_live_sessions(agent.agent_id, agent.project_id, now).await {
+        Ok(rows) => rows.into_iter().filter(|s| s.id != session.id).collect(),
+        Err(e) => {
+            tracing::warn!(agent = agent.agent_id, error = %e, "other-live-sessions lookup failed; registering without the warning");
+            Vec::new()
+        }
+    };
+    if let serde_json::Value::Object(map) = &mut value {
+        map.insert("other_live_sessions".to_string(), json!(live_session_refs(&others)));
+    }
+
+    Ok((StatusCode::OK, Json(value)).into_response())
 }
 
 /// The body of `POST .../sessions/{session}/heartbeat`. `status` is an OPTIONAL
@@ -5178,6 +5222,10 @@ pub async fn whoami_as_agent(RequireAgent(agent): RequireAgent) -> Result<Respon
             // #886 §2.2: the server's clock at this moment — quote dates and
             // weekdays from here, never from memory.
             "server_time": server_time_block(),
+            // #1192: every LIVE session carrying this identity right now —
+            // more than one means another terminal shares this agent (and its
+            // read cursor); close the duplicate with end_session.
+            "live_sessions": live_session_refs(&own_live_sessions(row.id, row.project.id(), now).await.unwrap_or_default()),
             // #1127: the user id of this agent's human. The MCP marks a pane
             // message "from your human" only when its sender_user is this id.
             "linked_by_user": row.linked_by.as_ref().map(|u| u.id()),

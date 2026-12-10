@@ -657,3 +657,32 @@ async fn list_sessions_returns_only_own() {
     assert!(ids.contains(&a["id"].as_i64().unwrap()), "own session listed: {ids:?}");
     assert!(!ids.contains(&b["id"].as_i64().unwrap()), "the peer's session is not listed: {ids:?}");
 }
+
+// #1192: registering a SECOND live session for the same agent names the
+// first in `other_live_sessions`, and whoami lists every live session
+// carrying the identity (own only).
+#[tokio::test(flavor = "multi_thread")]
+async fn duplicate_terminal_is_named_on_register_and_whoami() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (key, _me) = mint_agent(&app, user, project, "Builder", "main").await;
+    let (peer_key, _peer) = mint_agent(&app, user, project, "Reviewer", "review").await;
+
+    let first = register(&app, &key, "term-one").await.json().await;
+    assert_eq!(first["other_live_sessions"], json!([]), "the first terminal is alone: {first}");
+
+    let second = register(&app, &key, "term-two").await.json().await;
+    let others = second["other_live_sessions"].as_array().expect("others listed");
+    assert_eq!(others.len(), 1, "the second terminal is warned about the first: {second}");
+    assert_eq!(others[0]["session_identifier"], json!("term-one"));
+
+    let who = app.get_as_agent(&key, "/api/taskflow/agents/whoami").await.json().await;
+    let live_ids: Vec<i64> = who["live_sessions"].as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect();
+    assert_eq!(live_ids.len(), 2, "both terminals are live under this identity: {who}");
+
+    register(&app, &peer_key, "term-peer").await;
+    let peer_who = app.get_as_agent(&peer_key, "/api/taskflow/agents/whoami").await.json().await;
+    assert_eq!(peer_who["live_sessions"].as_array().unwrap().len(), 1, "the peer sees only its own");
+}

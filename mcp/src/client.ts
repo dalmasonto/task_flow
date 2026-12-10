@@ -177,6 +177,13 @@ export interface ServerTime {
   utc_offset: string;
 }
 
+/** #1192: one live session carrying this identity (whoami/register echoes). */
+export interface LiveSessionRef {
+  id: number;
+  session_identifier: string;
+  last_seen_at: string | null;
+}
+
 /** #615/#616: one instructions block on `whoami`; both keys null when unset. */
 export interface InstructionsBlock {
   markdown: string | null;
@@ -207,6 +214,9 @@ export interface Whoami {
   linked_by_user?: number | null;
   /** #886 §2.2: server clock (date/weekday/time/zone) at whoami time. */
   server_time?: ServerTime;
+  /** #1192: every LIVE session carrying this identity right now — more than
+   *  one means another terminal shares this agent (and its read cursor). */
+  live_sessions?: LiveSessionRef[];
   /** #1078: the model vendor (anthropic|openai|google|other); null when unset. */
   provider?: string | null;
   /** #1088: this agent's saved start command for `taskflow start`; null when none. */
