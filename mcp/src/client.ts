@@ -764,6 +764,19 @@ export class TaskflowClient {
     });
   }
 
+  /** #1095/#1496 `POST /agents/messages/{id}/claim` — advisory "answering…"
+   *  marker (default 10 min, 1–30); 409 `already_claimed` with the holder. */
+  claimMessage(message: number, minutes?: number): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/messages/${message}/claim`, {
+      body: minutes === undefined ? {} : { minutes },
+    });
+  }
+
+  /** #1095 `DELETE /agents/messages/{id}/claim` — release your own claim. */
+  releaseMessageClaim(message: number): Promise<unknown> {
+    return this.request("DELETE", `${API_PREFIX}/agents/messages/${message}/claim`, {});
+  }
+
   /** `POST /agents/messages/{id}/delivered` — #5988 item 7: tell the server
    *  this agent's pane received the message ("Delivered to X, pane %4").
    *  Idempotent server-side (one receipt per message and agent). */

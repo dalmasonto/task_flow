@@ -1511,6 +1511,45 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   );
 
   server.tool(
+    "claim_message",
+    "Announce that you are answering a message (#1095/#1496): puts an \"answering…\" marker on it (default 10 minutes) so other agents stand down instead of duplicating your answer. Advisory, not a lock — and if another agent already holds it you get a 409 `already_claimed` naming the holder: stand down unless your answer is still needed. Claim BEFORE you start composing a reply to a broadcast or multi-agent message; re-claiming extends your own claim, and replying to the message clears it automatically.",
+    {
+      message: z.number().int().describe("The message id (from a delivered notice's ⟦ctx⟧ or check_messages)."),
+      minutes: z.number().int().min(1).max(30).optional().describe("How long the claim lasts (default 10, max 30)."),
+      ...profileArg,
+    },
+    async ({ message, minutes, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.claimMessage(message, minutes));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "release_message_claim",
+    "Release your \"answering…\" claim on a message (#1496) — e.g. you claimed it, then realised it isn't yours to answer. Replying to the message clears the claim automatically; this is the explicit way out.",
+    {
+      message: z.number().int().describe("The message id you claimed."),
+      ...profileArg,
+    },
+    async ({ message, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await picked.client.releaseMessageClaim(message));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
     "mark_read",
     "Mark how far this agent has read in a channel (advance the read cursor forward).",
     {

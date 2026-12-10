@@ -801,7 +801,7 @@ function DbRoom({ projectId, project, onClose }: { projectId: number; project: P
         <p className="p-4 text-sm text-muted-foreground">Opening the database room…</p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <RoomConversation context={{ ...outletContext, selectedChat: chat }} channelId={room.id} onShowActor="none" openAtLastRead />
+          <RoomConversation context={{ ...outletContext, selectedChat: chat }} channelId={room.id} onShowActor="none" openAtLastRead showClaims />
         </div>
       )}
     </>

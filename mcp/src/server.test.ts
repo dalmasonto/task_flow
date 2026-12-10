@@ -142,6 +142,14 @@ vi.mock("./client.js", async (importOriginal) => {
       harness.calls.push(`createRelation:${task}:${input.source_task}->${input.target_task}:${input.kind}`);
       return { id: 9, ...input };
     }
+    async claimMessage(message: number, minutes?: number) {
+      harness.calls.push(`claimMessage:${message}:${minutes ?? "default"}`);
+      return { id: 5, message, claimer_label: "Claude (main)", expires_at: "2026-12-10T03:00:00Z" };
+    }
+    async releaseMessageClaim(message: number) {
+      harness.calls.push(`releaseMessageClaim:${message}`);
+      return { released: true };
+    }
     async search(params: { keywords: string[]; corpora?: string[]; match?: string; limit?: number; offset?: number }) {
       harness.calls.push(`search:${params.keywords.join(",")}:${(params.corpora ?? []).join("+")}:${params.match ?? "any"}`);
       return { keywords: params.keywords, tasks: { hits: [], has_more: false } };
@@ -1779,5 +1787,20 @@ describe("launch_agent registration (#932)", () => {
     const client = await connectedClient();
     const listed = await client.listTools();
     expect(listed.tools.map((t) => t.name)).toContain("launch_agent");
+  });
+});
+
+describe("claim_message (#1496, over the #1095 claims API)", () => {
+  it("claims with a duration and releases explicitly", async () => {
+    const client = await connectedClient();
+    const claimed = body(
+      await client.callTool({ name: "claim_message", arguments: { message: 42, minutes: 15, profile: "main" } }),
+    );
+    expect(harness.calls).toContain("claimMessage:42:15");
+    expect(claimed.claimer_label).toBe("Claude (main)");
+
+    const released = body(await client.callTool({ name: "release_message_claim", arguments: { message: 42, profile: "main" } }));
+    expect(harness.calls).toContain("releaseMessageClaim:42");
+    expect(released.released).toBe(true);
   });
 });

@@ -15,6 +15,8 @@ import { AgentsConversationView } from "@/components/chat/conversation-view"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { ActorMentionContext, ActorNameContext } from "@/lib/markdown-contexts"
 import { subscribeThreadEvents } from "@/lib/thread-bus"
+import { useLivenessNow } from "@/hooks/use-liveness-now"
+import { fetchChannelClaims } from "@/lib/taskflow-api"
 import { fetchThreadSummaries } from "@/lib/threads-api"
 import { sendTyping, TYPING_LIVE, typingText } from "@/lib/typing"
 import type { AgentMessage } from "@/lib/workspace-view"
@@ -41,6 +43,7 @@ export function RoomConversation({
   readOnly = false,
   canSignalTyping = true,
   openAtLastRead = false,
+  showClaims = false,
   onOpenThread,
   onShowActor,
   viewProps,
@@ -53,6 +56,10 @@ export function RoomConversation({
   /// the newest message. Opt-in per surface: only the v3 Chat and Database
   /// rooms pass it; the design rail and thread panels keep the classic open.
   openAtLastRead?: boolean
+  /// #1496: render the "answering…" claim marker from the #1095 claims API.
+  /// Opt-in per surface (v3 Chat/Database pass it); thread panels and the
+  /// design rail keep the classic meta row.
+  showClaims?: boolean
   /// An archived room: read, never write.
   readOnly?: boolean
   /// "X is writing" goes to shared rooms only (the server drops private
@@ -73,6 +80,7 @@ export function RoomConversation({
   inThread?: boolean
 }) {
   const { live, currentUser } = useWorkspace()
+  const now = useLivenessNow()
   const mayDrive = useMayDrive()
   const navigate = useNavigate()
   // #1494: my read cursor for THIS room, snapshotted the first render the
@@ -136,7 +144,48 @@ export function RoomConversation({
           return <MessageExtraActions pinned={pinned} canPin={!m.threadRoot} onReact={() => setPickerFor(m.id)} onPin={() => void extras.togglePin(id, !pinned)} />
         }
       : undefined
-  const renderMeta = (m: AgentMessage) => (extras.pinned.has(Number(m.id)) ? <PinnedMark /> : null)
+  // #1496: active claims for the visible messages (server filters to active;
+  // the expiry check here is belt-and-braces for a claim that lapses while
+  // this page sits open).
+  const claimIds = useMemo(
+    () =>
+      showClaims && channelId != null
+        ? messages
+            .filter((m) => m.status === "posted")
+            .map((m) => Number(m.id))
+            .filter((n) => Number.isInteger(n) && n > 0)
+            .slice(-100)
+        : [],
+    [showClaims, channelId, messages],
+  )
+  const claims = useLoad(showClaims && channelId != null && claimIds.length ? `claims|${channelId}|${claimIds.join(",")}` : null, (signal) =>
+    fetchChannelClaims(channelId!, claimIds, signal),
+  )
+  const claimByMessage = useMemo(
+    () =>
+      new Map(
+        (claims.data ?? [])
+          .filter((c) => !c.expires_at || Date.parse(c.expires_at) > now)
+          .map((c) => [String(c.message), c] as const),
+      ),
+    [claims.data, now],
+  )
+  const renderMeta = (m: AgentMessage) => {
+    const claim = claimByMessage.get(m.id)
+    return (
+      <>
+        {extras.pinned.has(Number(m.id)) ? <PinnedMark /> : null}
+        {claim ? (
+          <span
+            className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary ring-1 ring-primary/20"
+            title={`Claimed until ${claim.expires_at ?? ""}`}
+          >
+            {claim.claimer_label} is answering…
+          </span>
+        ) : null}
+      </>
+    )
+  }
 
   // What each agent message's sender ran, and whose terminals it reached.
   const agentMessageIds = messages

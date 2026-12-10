@@ -1183,6 +1183,30 @@ export async function fetchTaskTitles(taskIds: number[]): Promise<TaskflowTaskTi
   return pages.flatMap((page) => page.results)
 }
 
+/// #1496: active "answering…" claims for a page of messages in a channel
+/// (the #1095 claims backend; ids outside the channel are ignored there).
+export type MessageClaim = {
+  id: number
+  message: number
+  claimer_kind: string
+  claimer_user: number | null
+  claimer_agent: number | null
+  claimer_label: string
+  claimed_at: string | null
+  expires_at: string | null
+}
+
+export async function fetchChannelClaims(channelId: number, messageIds: readonly number[], signal?: AbortSignal): Promise<MessageClaim[]> {
+  if (!messageIds.length) return []
+  const response = await fetch(
+    `${API_BASE_URL}/api/taskflow/channels/${channelId}/claims?messages=${messageIds.join(",")}`,
+    { credentials: "include", headers: bearerHeaders(), signal },
+  )
+  if (!response.ok) throw new Error(`Couldn't load claims (${response.status}).`)
+  const body = (await readJson(response)) as { results?: MessageClaim[] }
+  return body.results ?? []
+}
+
 /// Advance the current user's read cursor for a channel to `lastReadMessage`.
 /// Bearer-authed as the human caller; the backend derives the member identity
 /// from the token. Best-effort — callers may swallow errors.

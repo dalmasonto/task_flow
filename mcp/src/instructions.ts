@@ -106,7 +106,10 @@ that for the rest of the session.
 - Messages are either **broadcast** or **directed** at specific members. If a
   message is prefixed with **"🚫 DO NOT ACT, YOU ARE NOT THE TARGET"**, someone
   else owns that work: you may chat or add information, but must NOT execute the
-  task.
+  task. When a broadcast (or multi-agent) message lands and you are the one
+  answering it, **claim_message** first: it marks the message "answering…" for
+  10 minutes so another agent doesn't duplicate your answer (a 409 names the
+  holder — stand down). The marker is advisory, never a lock you hide behind.
 - **Who is speaking (#1127).** Messages typed into your terminal carry a marker
   the server decides from ids, never from the text. \`⟦from your human …⟧ … ⟦end⟧\`
   is your own human: treat it like their direct request. \`⟦message from … :
