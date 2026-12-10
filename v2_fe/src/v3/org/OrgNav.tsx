@@ -1,6 +1,7 @@
 /// The organisation sub-navigation (the design's `tf-org-nav`), plus an org
-/// switcher when you belong to more than one. Licence, Agents and Audit log
-/// join the tabs once their backend exists (v3 shows no page without data).
+/// switcher when you belong to more than one. Agents, Licence and Audit log
+/// are honest empty-state pages until their backend exists (#36) — they
+/// show each project's real surface instead of inventing org-wide data.
 import { Link, useSearchParams } from "react-router-dom"
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -11,6 +12,9 @@ import type { Org } from "./org-api"
 const ORG_NAV = [
   { id: "overview", label: "Overview", href: "/v3/org" },
   { id: "members", label: "Members", href: "/v3/org-members" },
+  { id: "agents", label: "Agents", href: "/v3/org-agents" },
+  { id: "licence", label: "Licence", href: "/v3/org-licence" },
+  { id: "audit", label: "Audit log", href: "/v3/org-audit" },
   { id: "settings", label: "Settings", href: "/v3/org-settings" },
 ] as const
 

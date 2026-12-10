@@ -156,6 +156,9 @@ const InvitesPage = lazyNamed(() => import("./invites/InvitesPage"), "InvitesPag
 const HomePage = lazyNamed(() => import("./home/HomePage"), "HomePage");
 const OrgPage = lazyNamed(() => import("./org/OrgPage"), "OrgPage");
 const OrgMembersPage = lazyNamed(() => import("./org/OrgMembersPage"), "OrgMembersPage");
+const OrgAgentsPage = lazyNamed(() => import("./org/OrgAgentsPage"), "OrgAgentsPage");
+const OrgLicencePage = lazyNamed(() => import("./org/OrgLicencePage"), "OrgLicencePage");
+const OrgAuditPage = lazyNamed(() => import("./org/OrgAuditPage"), "OrgAuditPage");
 const OrgSettingsPage = lazyNamed(() => import("./org/OrgSettingsPage"), "OrgSettingsPage");
 const InvitationsPage = lazyNamed(
   () => import("./account/InvitationsPage"),
@@ -251,9 +254,12 @@ export function V3App() {
             <Route path="/v3/invites" element={<InvitesPage />} />
             <Route path="/v3/media" element={<MediaPage />} />
             {/* Organisation (group 10, #1111): the #1133 org API. Agents, Licence and
-                Audit log come with their backend. */}
+                Audit are honest empty-state pages until their backend (#36). */}
             <Route path="/v3/org" element={<OrgPage />} />
             <Route path="/v3/org-members" element={<OrgMembersPage />} />
+            <Route path="/v3/org-agents" element={<OrgAgentsPage />} />
+            <Route path="/v3/org-licence" element={<OrgLicencePage />} />
+            <Route path="/v3/org-audit" element={<OrgAuditPage />} />
             <Route path="/v3/org-settings" element={<OrgSettingsPage />} />
             <Route path="/v3/toolbox" element={<ToolboxPage />} />
             <Route path="/v3/api-keys" element={<ApiKeysPage />} />
