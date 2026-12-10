@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import type { UsageBucket } from "./usage-api"
+import { bucketCostLabel, type UsageBucket } from "./usage-api"
 import { cacheHitRate, change, dailySeries, toCsv, toMicros, windows } from "./usage-logic"
 
 const b = (over: Partial<UsageBucket> = {}): UsageBucket => ({ input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_micros: 0, unpriced_reports: 0, reports: 0, ...over })
@@ -17,6 +17,16 @@ describe("windows", () => {
     const w = windows("month", new Date(2026, 10, 8, 12))
     expect(w.from.getDate()).toBe(1)
     expect(w.from.getMonth()).toBe(10)
+  })
+})
+
+describe("bucketCostLabel", () => {
+  it("says 'no price' when every report is unpriced, never $0.00 (#1130)", () => {
+    expect(bucketCostLabel(b({ reports: 3, unpriced_reports: 3 }))).toBe("no price")
+  })
+  it("shows money when anything is priced, and for an empty bucket", () => {
+    expect(bucketCostLabel(b({ reports: 3, unpriced_reports: 1, cost_micros: 1_840_000 }))).toBe("$1.84")
+    expect(bucketCostLabel(b())).toBe("$0.00")
   })
 })
 

@@ -56,13 +56,34 @@ async function get<T>(url: string, signal: AbortSignal | undefined, fallback: st
   return (await res.json()) as T
 }
 
-export function fetchUsage(project: number, q: { from?: Date; to?: Date; group?: UsageGroup; agent?: number }, signal?: AbortSignal): Promise<UsageResponse> {
+export function fetchUsage(project: number, q: { from?: Date; to?: Date; group?: UsageGroup; agent?: number; task?: number }, signal?: AbortSignal): Promise<UsageResponse> {
   const p = new URLSearchParams()
   if (q.from) p.set("from", q.from.toISOString())
   if (q.to) p.set("to", q.to.toISOString())
   if (q.group) p.set("group", q.group)
   if (q.agent != null) p.set("agent", String(q.agent))
+  if (q.task != null) p.set("task", String(q.task))
   return get<UsageResponse>(`${base(project)}?${p}`, signal, "Couldn't load usage")
+}
+
+/// #1130: one task's rollup — total, split by agent, and the per-day series,
+/// in the same bucket shapes as the grouped read.
+export type TaskUsageResponse = {
+  task: number
+  project: number
+  from: string
+  to: string
+  total: UsageBucket
+  by_agent: { key: string; usage: UsageBucket }[]
+  series: { key: string; usage: UsageBucket }[]
+}
+
+export function fetchTaskUsage(taskId: number, q: { from?: Date; to?: Date } = {}, signal?: AbortSignal): Promise<TaskUsageResponse> {
+  const p = new URLSearchParams()
+  if (q.from) p.set("from", q.from.toISOString())
+  if (q.to) p.set("to", q.to.toISOString())
+  const qs = p.toString()
+  return get<TaskUsageResponse>(`${API_BASE_URL}/api/taskflow/tasks/${taskId}/usage${qs ? `?${qs}` : ""}`, signal, "Couldn't load this task's usage")
 }
 
 export const fetchUsageSettings = (project: number, signal?: AbortSignal) => get<{ settings: UsageSettings; can_edit: boolean }>(`${base(project)}/settings`, signal, "Couldn't load the budget")
@@ -88,6 +109,12 @@ export function money(micros: number | null | undefined): string {
   const m = micros ?? 0
   if (m > 0 && m < 10_000) return "<$0.01"
   return `$${(m / 1_000_000).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+/// A bucket's cost as a label: "no price" when every report in it was
+/// unpriced, instead of a misleading $0.00 (#1130).
+export function bucketCostLabel(b: UsageBucket): string {
+  return b.reports > 0 && b.unpriced_reports === b.reports ? "no price" : money(b.cost_micros)
 }
 
 /// 1.84M / 920K / 512 tokens.

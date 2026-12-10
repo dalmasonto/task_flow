@@ -189,19 +189,26 @@ pub fn parse_report(body: Value) -> Result<ReportInput, ApiError> {
 }
 
 /// The agent's current in-progress task, decided here, not by the client.
+/// #1130 attribution honesty: only an EXACTLY-ONE in-progress task is
+/// attributable. None — or several (the agent is working on more than one;
+/// guessing the most recent would quietly mischarge the others) — is
+/// unattributed (`None`, the "none" bucket), never a guess.
 async fn current_task(agent: i64, project: i64) -> Option<i64> {
-    TaskflowTask::objects()
+    let mut tasks = TaskflowTask::objects()
         .filter(
             taskflow_task::PROJECT.eq(project)
                 & taskflow_task::ASSIGNED_AGENT_ID.eq(agent)
                 & taskflow_task::STATUS.eq("in_progress"),
         )
-        .order_by(taskflow_task::UPDATED_AT.desc())
-        .first()
+        .limit(2)
+        .fetch()
         .await
-        .ok()
-        .flatten()
-        .map(|t| t.id)
+        .ok()?;
+    if tasks.len() == 1 {
+        tasks.pop().map(|t| t.id)
+    } else {
+        None
+    }
 }
 
 pub fn report_json(r: &TaskflowUsageReport) -> Value {
@@ -265,6 +272,9 @@ pub struct UsageQuery {
     pub group: Option<String>,
     #[serde(default)]
     pub agent: Option<i64>,
+    /// #1130: restrict to one task's reports (its plain-id column).
+    #[serde(default)]
+    pub task: Option<i64>,
 }
 
 #[derive(Debug, Default, Serialize, Clone)]
@@ -302,29 +312,47 @@ fn next_month_start(now: DateTime<Utc>) -> DateTime<Utc> {
 }
 
 async fn reports_between(project: i64, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<TaskflowUsageReport>, ApiError> {
-    TaskflowUsageReport::objects()
-        .filter(
-            taskflow_usage_report::PROJECT.eq(project)
-                & taskflow_usage_report::REPORTED_AT.gte(from)
-                & taskflow_usage_report::REPORTED_AT.lt(to),
-        )
-        .fetch()
-        .await
-        .map_err(internal)
+    reports_between_for(project, from, to, None).await
 }
 
-pub async fn usage(project: i64, q: &UsageQuery) -> Result<Value, ApiError> {
-    let now = Utc::now();
-    let to = q.to.unwrap_or(now);
+/// One range fetch, optionally narrowed to a single task (the
+/// `(project, task, reported_at)` index serves the per-task read).
+async fn reports_between_for(
+    project: i64,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+    task: Option<i64>,
+) -> Result<Vec<TaskflowUsageReport>, ApiError> {
+    let mut query = TaskflowUsageReport::objects().filter(
+        taskflow_usage_report::PROJECT.eq(project)
+            & taskflow_usage_report::REPORTED_AT.gte(from)
+            & taskflow_usage_report::REPORTED_AT.lt(to),
+    );
+    if let Some(task) = task {
+        query = query.filter(taskflow_usage_report::TASK.eq(task));
+    }
+    query.fetch().await.map_err(internal)
+}
+
+/// The shared range rule: `to` defaults to now, `from` to 14 days before it,
+/// and the span is capped so a rollup can never scan unbounded history.
+fn resolve_range(q: &UsageQuery) -> Result<(DateTime<Utc>, DateTime<Utc>), ApiError> {
+    let to = q.to.unwrap_or_else(Utc::now);
     let from = q.from.unwrap_or(to - Duration::days(14));
     if from >= to || to - from > Duration::days(400) {
         return Err(bad("from", "a range of at most 400 days, from before to"));
     }
+    Ok((from, to))
+}
+
+pub async fn usage(project: i64, q: &UsageQuery) -> Result<Value, ApiError> {
+    let now = Utc::now();
+    let (from, to) = resolve_range(q)?;
     let group = q.group.as_deref().unwrap_or("day");
     if !["day", "model", "agent", "task"].contains(&group) {
         return Err(bad("group", "day, model, agent or task"));
     }
-    let mut rows = reports_between(project, from, to).await?;
+    let mut rows = reports_between_for(project, from, to, q.task).await?;
     if let Some(agent) = q.agent {
         rows.retain(|r| r.agent.id() == agent);
     }
@@ -363,6 +391,35 @@ pub async fn usage(project: i64, q: &UsageQuery) -> Result<Value, ApiError> {
             "start": ms, "spend_micros": month, "projected_micros": projected,
             "budget_micros": settings.budget_micros,
         },
+    }))
+}
+
+/// #1130: ONE task's rollup — total, split by agent (spend descending), and
+/// the per-day series, from a single indexed fetch. Same bucket shape as
+/// [`usage`], so the frontend's helpers work unchanged. Unpriced reports are
+/// counted in `reports`/`unpriced_reports` and contribute no cost (never $0
+/// by assumption).
+pub async fn task_usage(project: i64, task: i64, q: &UsageQuery) -> Result<Value, ApiError> {
+    let (from, to) = resolve_range(q)?;
+    let rows = reports_between_for(project, from, to, Some(task)).await?;
+    let mut total = Bucket::default();
+    let mut by_agent: BTreeMap<String, Bucket> = BTreeMap::new();
+    let mut series: BTreeMap<String, Bucket> = BTreeMap::new();
+    for r in &rows {
+        total.add(r);
+        by_agent.entry(r.agent.id().to_string()).or_default().add(r);
+        series.entry(r.reported_at.format("%Y-%m-%d").to_string()).or_default().add(r);
+    }
+    let mut by_agent: Vec<(String, Bucket)> = by_agent.into_iter().collect();
+    by_agent.sort_by(|a, b| b.1.cost_micros.cmp(&a.1.cost_micros).then_with(|| a.0.cmp(&b.0)));
+    Ok(json!({
+        "task": task,
+        "project": project,
+        "from": from,
+        "to": to,
+        "total": total,
+        "by_agent": by_agent.into_iter().map(|(k, usage)| json!({ "key": k, "usage": usage })).collect::<Vec<_>>(),
+        "series": series.into_iter().map(|(k, usage)| json!({ "key": k, "usage": usage })).collect::<Vec<_>>(),
     }))
 }
 

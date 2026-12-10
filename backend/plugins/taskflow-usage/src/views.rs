@@ -69,6 +69,38 @@ pub async fn usage(RequireAuth(user): RequireAuth<i64>, Path(project): Path<i64>
     Ok(Json(service::usage(project, &q).await?).into_response())
 }
 
+/// #1130: the grouped read under its by-task name (same payload as
+/// `GET /usage/{project}?group=task`).
+pub async fn usage_by_task(RequireAuth(user): RequireAuth<i64>, Path(project): Path<i64>, Query(mut q): Query<UsageQuery>) -> Reply {
+    member(user, project).await?;
+    q.group = Some("task".to_string());
+    Ok(Json(service::usage(project, &q).await?).into_response())
+}
+
+/// #1130: the grouped read under its by-agent name (same payload as
+/// `GET /usage/{project}?group=agent`).
+pub async fn usage_by_agent(RequireAuth(user): RequireAuth<i64>, Path(project): Path<i64>, Query(mut q): Query<UsageQuery>) -> Reply {
+    member(user, project).await?;
+    q.group = Some("agent".to_string());
+    Ok(Json(service::usage(project, &q).await?).into_response())
+}
+
+/// #1130: ONE task's rollup (total + by-agent + per-day series). The task is
+/// resolved first: a missing task is the same 404 as a non-member's project,
+/// so existence never leaks across the membership boundary.
+pub async fn task_usage(RequireAuth(user): RequireAuth<i64>, Path(task): Path<i64>, Query(q): Query<UsageQuery>) -> Reply {
+    use taskflow_tasks::models::{taskflow_task, TaskflowTask};
+    let project = TaskflowTask::objects()
+        .filter(taskflow_task::ID.eq(task))
+        .first()
+        .await
+        .map_err(|_| service::err(StatusCode::INTERNAL_SERVER_ERROR, "internal"))?
+        .map(|t| t.project.id())
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "task"))?;
+    member(user, project).await?;
+    Ok(Json(service::task_usage(project, task, &q).await?).into_response())
+}
+
 pub async fn get_settings(RequireAuth(user): RequireAuth<i64>, Path(project): Path<i64>) -> Reply {
     member(user, project).await?;
     let s = service::settings_for(project).await?;

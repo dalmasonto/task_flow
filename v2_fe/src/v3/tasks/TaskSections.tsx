@@ -26,6 +26,7 @@ import { ActorAvatar } from "../components/actor-avatar"
 import { guessModel } from "../components/actor-models"
 import { timeAgo } from "../lib/time"
 import { fetchTaskEvidence, type Evidence } from "./task-api"
+import { bucketCostLabel, fetchTaskUsage, tokens, totalTokens, type TaskUsageResponse } from "../usage/usage-api"
 import { groupRelations, parseTaskNumber, RELATION_LABEL, relationToCreate, taskTimeline, type RelationGroup } from "./task-logic"
 import { TaskLink } from "../components/task-link"
 
@@ -174,6 +175,66 @@ export function EvidenceSection({ taskId }: { taskId: number }) {
             </li>
           ))}
         </ul>
+      ) : null}
+    </Section>
+  )
+}
+
+/// #1130: what this task cost, self-reported by the agents who worked it
+/// (token counts, priced server-side; the last 14 days, the endpoint's
+/// default range). Hidden entirely when nothing was ever reported.
+export function UsageSection({ taskId, live }: { taskId: number; live: TaskflowWorkspace | null }) {
+  const [data, setData] = useState<TaskUsageResponse | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    const ctl = new AbortController()
+    fetchTaskUsage(taskId, {}, ctl.signal)
+      .then((r) => {
+        setData(r)
+        setError(null)
+      })
+      .catch((e: unknown) => {
+        if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : "Couldn't load usage.")
+      })
+    return () => ctl.abort()
+  }, [taskId])
+
+  if (data && data.total.reports === 0 && !error) return null
+  const agentName = (key: string) => live?.agents.find((a) => String(a.id) === key)?.display_name ?? `Agent ${key}`
+  return (
+    <Section title="Usage" count={data?.total.reports}>
+      {error ? <p className="text-sm text-muted-foreground">{error}</p> : null}
+      {!data && !error ? (
+        <div className="space-y-2" aria-busy="true" aria-label="Loading usage">
+          <Skeleton className="h-5 w-2/3" />
+          <Skeleton className="h-5 w-1/2" />
+        </div>
+      ) : null}
+      {data && data.total.reports > 0 ? (
+        <>
+          <p className="text-sm">
+            <span className="font-medium tabular-nums">{bucketCostLabel(data.total)}</span>{" "}
+            <span className="text-muted-foreground">
+              across {data.by_agent.length} {data.by_agent.length === 1 ? "agent" : "agents"} · {tokens(totalTokens(data.total))} tokens · last 14 days
+            </span>
+          </p>
+          {data.by_agent.length > 1 ? (
+            <ul className="mt-2 space-y-1 text-sm">
+              {data.by_agent.map((g) => (
+                <li key={g.key} className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate">{agentName(g.key)}</span>
+                  <span className="text-xs tabular-nums text-muted-foreground">{tokens(totalTokens(g.usage))}</span>
+                  <span className="font-medium tabular-nums">{bucketCostLabel(g.usage)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {data.total.unpriced_reports > 0 ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {data.total.unpriced_reports} of {data.total.reports} reports had no price for their model; their cost isn&apos;t included.
+            </p>
+          ) : null}
+        </>
       ) : null}
     </Section>
   )

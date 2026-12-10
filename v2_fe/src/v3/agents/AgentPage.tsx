@@ -39,6 +39,8 @@ import { RotateKeyDialog } from "../api-keys/RotateKeyDialog"
 import { EditAgentDialog } from "./EditAgentDialog"
 import { myMembership } from "../invites/invites-logic"
 import { useWorkspace } from "../workspace"
+import { useLoad } from "../lib/use-load"
+import { bucketCostLabel, fetchUsage, tokens, totalTokens } from "../usage/usage-api"
 import { useDetail } from "../lib/use-detail"
 import { AgentTerminal } from "./AgentTerminal"
 import { agentRows } from "./agents-logic"
@@ -72,6 +74,12 @@ export function AgentPage() {
   const agentId = Number(id)
   const agent = live?.agents.find((a) => a.id === agentId)
   const row = live ? agentRows(live.agents, live.agentSessions, live.tasks, now).find((r) => r.id === agentId) : undefined
+  // #1130: this agent's reported usage over the last 30 days (totals only;
+  // the grouped breakdowns live on the Usage page).
+  const usage = useLoad(
+    agentId && live?.project.id ? `agent-usage|${live.project.id}|${agentId}` : null,
+    (s) => fetchUsage(live!.project.id, { agent: agentId, from: new Date(Date.now() - 30 * 86_400_000) }, s),
+  )
 
   if (!agent || !row) {
     return (
@@ -249,6 +257,28 @@ export function AgentPage() {
               </ul>
             ) : (
               <p className="text-sm text-muted-foreground">Never connected.</p>
+            )}
+          </Section>
+          <Section title="Usage" count={usage.data?.total.reports}>
+            {usage.data && usage.data.total.reports > 0 ? (
+              <>
+                <p className="text-sm">
+                  <span className="font-medium tabular-nums">{bucketCostLabel(usage.data.total)}</span>{" "}
+                  <span className="text-muted-foreground">
+                    · {tokens(totalTokens(usage.data.total))} tokens · {usage.data.total.reports} reports · last 30 days
+                  </span>
+                </p>
+                {usage.data.total.unpriced_reports > 0 ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {usage.data.total.unpriced_reports} of {usage.data.total.reports} reports had no price; their cost isn&apos;t included.
+                  </p>
+                ) : null}
+                <Link to="/v3/dashboard/usage" className="mt-2 inline-block text-xs underline-offset-2 hover:underline">
+                  All usage
+                </Link>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">{usage.loading ? "Loading…" : "No usage reported in the last 30 days."}</p>
             )}
           </Section>
           <Section title="Keys" count={keys.length}>

@@ -243,3 +243,88 @@ async fn a_long_prompt_haiku_turn_is_priced_at_the_upper_tier() {
     let cached = app.post_json_as_agent(&key, R, report("h3", "claude-haiku-5-5", 50_000, 10, 60_000, 0)).await.json().await;
     assert_eq!(cached["cost_micros"], Value::Null);
 }
+
+/// Seed one report row directly (the per-task rollup reads rows, whatever
+/// path wrote them).
+async fn seed_report(project: i64, agent: i64, task: Option<i64>, turn: &str, input: i64, cost: Option<i64>) {
+    TaskflowUsageReport::objects()
+        .create(TaskflowUsageReport {
+            id: 0,
+            project: ForeignKey::new(project),
+            agent: ForeignKey::new(agent),
+            task,
+            model: "seeded".into(),
+            turn_id: turn.into(),
+            input_tokens: input,
+            output_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            cost_micros: cost,
+            price_id: None,
+            reported_at: chrono::Utc::now(),
+        })
+        .await
+        .expect("seed report");
+}
+
+// #1130: several in-progress tasks is unattributed, never a guess at the
+// most recent one.
+#[tokio::test(flavor = "multi_thread")]
+async fn several_in_progress_tasks_are_unattributed() {
+    let (app, _, project, key, agent) = boot().await;
+    task_for(project, agent, TaskflowTaskStatus::InProgress).await;
+    task_for(project, agent, TaskflowTaskStatus::InProgress).await;
+    let r = app.post_json_as_agent(&key, R, report("amb1", "claude-sonnet-5-5", 100, 100, 0, 0)).await;
+    assert_eq!(r.status(), 201, "{}", r.text());
+    assert_eq!(r.json().await["task"], Value::Null, "two candidates → unattributed, not the newest");
+}
+
+// #1130: one task's rollup — total, by-agent split, daily series; unpriced
+// counted but costless; other tasks excluded; aliases match the grouped read.
+#[tokio::test(flavor = "multi_thread")]
+async fn per_task_usage_rollup_and_aliases() {
+    let (app, owner, project, _key, agent1) = boot().await;
+    let (_key2, agent2) = seed_agent_key(project, &[]).await;
+    let task_a = task_for(project, agent1, TaskflowTaskStatus::NotStarted).await;
+    let task_b = task_for(project, agent1, TaskflowTaskStatus::NotStarted).await;
+    seed_report(project, agent1, Some(task_a), "a1", 1_000_000, Some(4_000_000)).await;
+    seed_report(project, agent2, Some(task_a), "a2", 500, None).await;
+    seed_report(project, agent1, Some(task_b), "b1", 777, Some(9_000_000)).await;
+    seed_report(project, agent1, None, "free1", 5, Some(1_000)).await;
+
+    let usage = app.get_as(owner, &format!("/api/taskflow/tasks/{task_a}/usage")).await;
+    assert_eq!(usage.status(), 200, "{}", usage.text());
+    let usage = usage.json().await;
+    assert_eq!(usage["task"], json!(task_a));
+    assert_eq!(usage["project"], json!(project));
+    assert_eq!(usage["total"]["reports"], 2, "only task A's rows");
+    assert_eq!(usage["total"]["cost_micros"], 4_000_000);
+    assert_eq!(usage["total"]["unpriced_reports"], 1, "the unpriced report is counted, not $0");
+    assert_eq!(usage["total"]["input_tokens"], 1_000_500);
+    let by_agent = usage["by_agent"].as_array().unwrap();
+    assert_eq!(by_agent.len(), 2, "split across both agents");
+    assert_eq!(by_agent[0]["key"], agent1.to_string(), "spend descending");
+    assert_eq!(by_agent[0]["usage"]["cost_micros"], 4_000_000);
+    assert_eq!(by_agent[1]["key"], agent2.to_string());
+    assert_eq!(by_agent[1]["usage"]["unpriced_reports"], 1);
+    let series = usage["series"].as_array().unwrap();
+    assert_eq!(series.len(), 1);
+    assert_eq!(series[0]["key"], json!(chrono::Utc::now().format("%Y-%m-%d").to_string()));
+    assert_eq!(series[0]["usage"]["reports"], 2);
+
+    // The aliases return the same grouped payloads as ?group=.
+    let by_task = app.get_as(owner, &format!("/api/taskflow/usage/{project}/by-task")).await;
+    assert_eq!(by_task.status(), 200, "{}", by_task.text());
+    let by_task = by_task.json().await;
+    let a_group = by_task["groups"].as_array().unwrap().iter().find(|g| g["key"] == task_a.to_string()).expect("task A group");
+    assert_eq!(a_group["usage"]["cost_micros"], 4_000_000);
+    let by_agent_resp = app.get_as(owner, &format!("/api/taskflow/usage/{project}/by-agent")).await;
+    assert_eq!(by_agent_resp.status(), 200);
+    let by_agent_resp = by_agent_resp.json().await;
+    assert_eq!(by_agent_resp["group"], json!("agent"));
+
+    // Members only; a missing task is the same 404 shape.
+    let stranger = app.create_user().await;
+    assert_eq!(app.get_as(stranger, &format!("/api/taskflow/tasks/{task_a}/usage")).await.status(), 404);
+    assert_eq!(app.get_as(owner, "/api/taskflow/tasks/999999999/usage").await.status(), 404);
+}

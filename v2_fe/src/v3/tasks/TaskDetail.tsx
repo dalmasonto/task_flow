@@ -44,7 +44,7 @@ import { leaseLabel, leaseLeft } from "../board/board-logic"
 import { useLoad } from "../lib/use-load"
 import { TaskNewForm } from "./TaskNewForm"
 import { useWorkspace } from "../workspace"
-import { DescriptionSection, EvidenceSection, FilesSection, NotesSection, RelationsSection, TimelineSection } from "./TaskSections"
+import { DescriptionSection, EvidenceSection, FilesSection, NotesSection, RelationsSection, TimelineSection, UsageSection } from "./TaskSections"
 
 const PRIORITIES: Record<Priority, string> = { critical: "Critical", high: "High", normal: "Normal", low: "Low" }
 
@@ -243,6 +243,7 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
           <EvidenceSection taskId={Number(task.id)} />
           <FilesSection task={task} live={live} offBoard={tv.offBoard} onUpload={(files) => tv.upload(task.id, files)} />
           {live ? <RelationsSection task={task} live={live} projectId={live.project.id} titleOf={titleOf} /> : null}
+          <UsageSection taskId={Number(task.id)} live={live} />
           <TimelineSection taskId={Number(task.id)} live={live} offBoard={tv.offBoard} onComment={(body) => tv.comment(task.id, body)} />
         </div>
 

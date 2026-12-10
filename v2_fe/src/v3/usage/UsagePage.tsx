@@ -29,7 +29,7 @@ import { useLoad } from "../lib/use-load"
 import { DashboardTitle } from "../dashboard/DashboardTitle"
 import { V3Shell } from "../shell/V3Shell"
 import { useWorkspace } from "../workspace"
-import { fetchUsage, fetchUsageSettings, money, saveUsageSettings, tokens, totalTokens, type UsageSettings } from "./usage-api"
+import { bucketCostLabel, fetchUsage, fetchUsageSettings, money, saveUsageSettings, tokens, totalTokens, type UsageSettings } from "./usage-api"
 import { RANGES, cacheHitRate, change, dailySeries, toCsv, toMicros, windows, type RangeId } from "./usage-logic"
 import { TaskLink } from "../components/task-link"
 
@@ -343,7 +343,7 @@ export function UsagePage() {
                           <td className="px-4 py-2.5 text-right tabular-nums">{tokens(g.usage.input_tokens)}</td>
                           <td className="px-4 py-2.5 text-right tabular-nums">{tokens(g.usage.output_tokens)}</td>
                           <td className="px-4 py-2.5 text-right tabular-nums">{hit == null ? "—" : `${Math.round(hit * 100)}%`}</td>
-                          <td className="px-4 py-2.5 text-right font-medium tabular-nums">{money(g.usage.cost_micros)}</td>
+                          <td className="px-4 py-2.5 text-right font-medium tabular-nums">{bucketCostLabel(g.usage)}</td>
                         </tr>
                       )
                     })}
@@ -370,7 +370,7 @@ export function UsagePage() {
                       <ActorAvatar model={guessModel(g.key)} name={g.key} size="xs" />
                       <span className="min-w-0 flex-1 truncate font-mono text-xs">{g.key}</span>
                       <span className="text-muted-foreground tabular-nums">{tokens(totalTokens(g.usage))}</span>
-                      <span className="w-16 text-right font-medium tabular-nums">{g.usage.unpriced_reports === g.usage.reports ? "no price" : money(g.usage.cost_micros)}</span>
+                      <span className="w-16 text-right font-medium tabular-nums">{bucketCostLabel(g.usage)}</span>
                     </li>
                   ))}
               </ul>
@@ -394,14 +394,14 @@ export function UsagePage() {
                     <span className="h-1.5 overflow-hidden rounded-full bg-muted">
                       <span className="block h-full rounded-full bg-chart-1" style={{ width: `${(g.usage.cost_micros / topTask) * 100}%` }} />
                     </span>
-                    <span className="text-right text-sm font-medium tabular-nums">{money(g.usage.cost_micros)}</span>
+                    <span className="text-right text-sm font-medium tabular-nums">{bucketCostLabel(g.usage)}</span>
                   </li>
                 ))}
               </ul>
             ) : (
               <p className="mt-2 text-sm text-muted-foreground">{byTask.loading ? "Loading…" : "No usage was reported against a task in this range."}</p>
             )}
-            {noTask && noTask.reports ? <p className="mt-3 text-xs text-muted-foreground">{money(noTask.cost_micros)} came from turns with no task claimed.</p> : null}
+            {noTask && noTask.reports ? <p className="mt-3 text-xs text-muted-foreground">{bucketCostLabel(noTask)} from turns with no task claimed.</p> : null}
           </section>
         </div>
       </div>
