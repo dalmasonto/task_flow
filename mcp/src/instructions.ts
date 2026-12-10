@@ -122,8 +122,11 @@ that for the rest of the session.
   (\`[id] Sender: body\`, reply/thread markers, attachment names — no backend
   noise) for loading context in a single call, inline, as a file under
   \`.taskflow/attachments/\`, or posted into a channel as an attached \`.txt\`
-  (\`deliver\`). It pages by \`since\` up to \`max_messages\` and reports
-  \`truncated\`/\`next_since\` when capped. A dump never marks anything read —
+  (\`deliver\`). It pages by \`since\` up to \`max_messages\`, reports
+  \`truncated\`/\`next_since\` when capped, and narrows by \`from\`/\`until\`
+  (RFC3339 or \`YYYY-MM-DD\` for a whole UTC day: from-only is that day to now,
+  until-only is up to that day, both is start-here-finish-there). A dump never
+  marks anything read —
   your inbox is still **check_messages** + **mark_read**.
 - **Rooms are need-to-know.** You see the public project room, rooms you are a
   member of, and messages addressed to you elsewhere (reply to join that room).

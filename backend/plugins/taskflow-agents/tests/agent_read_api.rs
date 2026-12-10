@@ -11,7 +11,9 @@ mod support;
 use support::{
     TestApp, make_active_project_member, seed_channel_of_kind, seed_message, seed_project,
 };
-use taskflow_agents::models::TaskflowChannelKind;
+use taskflow_agents::models::{
+    TaskflowAgentMessage, TaskflowChannelKind, TaskflowChannelMemberKind, TaskflowMessagePriority,
+};
 use taskflow_tasks::models::{
     TaskflowActorKind, TaskflowTask, TaskflowTaskActivity, TaskflowTaskPriority, TaskflowTaskStatus,
 };
@@ -259,6 +261,120 @@ async fn list_messages_by_channel_since() {
         .get_as_agent(&key, "/api/taskflow/agents/messages?channel=999999")
         .await;
     assert_eq!(missing.status(), 404, "unknown channel is not found");
+}
+
+/// Seed one message at an explicit `created_at`. The ORM's `auto_now_add`
+/// stamps "now" over any value passed to `create`, so the row is created
+/// normally and then backdated with a raw UPDATE (the precedent in
+/// `tools_per_message.rs`).
+async fn seed_message_at(project: i64, channel: i64, created_at: &str) -> i64 {
+    let at = chrono::DateTime::parse_from_rfc3339(created_at).unwrap().with_timezone(&chrono::Utc);
+    let id = TaskflowAgentMessage::objects()
+        .create(TaskflowAgentMessage {
+            thread_root: None,
+            in_channel: true,
+            id: 0,
+            project: ForeignKey::new(project),
+            channel: ForeignKey::new(channel),
+            task: None,
+            sender_kind: TaskflowChannelMemberKind::User,
+            sender_user: None,
+            sender_agent: None,
+            target_agent: None,
+            targets: None,
+            sender_label: "Seeder".to_string(),
+            body_markdown: format!("seeded at {created_at}"),
+            priority: TaskflowMessagePriority::Normal,
+            is_design: false,
+            client_nonce: None,
+            edited_at: None,
+            reply_to: None,
+            questions: None,
+            created_at: None,
+        })
+        .await
+        .expect("create message")
+        .id;
+    let ts = at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, false);
+    let sql = format!("UPDATE taskflow_agent_message SET created_at = '{ts}' WHERE id = {id}");
+    let pool = umbral::db::pool_dispatched();
+    let backdated: Result<(), sqlx::Error> = match &pool {
+        umbral::db::DbPool::Sqlite(p) => sqlx::query(&sql).execute(p).await.map(|_| ()),
+        umbral::db::DbPool::Postgres(p) => sqlx::query(&sql).execute(p).await.map(|_| ()),
+    };
+    backdated.expect("backdate message");
+    id
+}
+
+// #1211: `from`/`until` narrow a channel read by `created_at` — a date-only
+// bound is that whole UTC day, an RFC3339 bound is exact, garbage is a 400.
+#[tokio::test]
+async fn list_messages_date_range() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (key, _agent_id) = mint_agent(&app, user, project, "Builder", "main").await;
+
+    let room = seed_channel_of_kind(project, TaskflowChannelKind::Project).await;
+    let m1 = seed_message_at(project, room, "2026-01-01T10:00:00Z").await;
+    let m2 = seed_message_at(project, room, "2026-01-02T10:00:00Z").await;
+    let m3 = seed_message_at(project, room, "2026-01-03T10:00:00Z").await;
+
+    let get_ids = |url: String| {
+        let key = key.clone();
+        let app = &app;
+        async move {
+            let resp = app.get_as_agent(&key, &url).await;
+            assert_eq!(resp.status(), 200, "url {url}: {:?}", resp.json().await);
+            resp.json().await["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m["id"].as_i64().unwrap())
+                .collect::<Vec<i64>>()
+        }
+    };
+
+    assert_eq!(
+        get_ids(format!("/api/taskflow/agents/messages?channel={room}")).await,
+        vec![m1, m2, m3],
+        "no range → everything"
+    );
+    assert_eq!(
+        get_ids(format!("/api/taskflow/agents/messages?channel={room}&from=2026-01-02")).await,
+        vec![m2, m3],
+        "from a date → that day to now"
+    );
+    assert_eq!(
+        get_ids(format!("/api/taskflow/agents/messages?channel={room}&until=2026-01-02")).await,
+        vec![m1, m2],
+        "until a date → up to and including that whole day"
+    );
+    assert_eq!(
+        get_ids(format!("/api/taskflow/agents/messages?channel={room}&from=2026-01-02&until=2026-01-02")).await,
+        vec![m2],
+        "from=until=one date → exactly that day"
+    );
+    assert_eq!(
+        get_ids(format!("/api/taskflow/agents/messages?channel={room}&from=2026-01-02T11:00:00Z")).await,
+        vec![m3],
+        "RFC3339 from is an exact inclusive bound"
+    );
+    assert_eq!(
+        get_ids(format!("/api/taskflow/agents/messages?channel={room}&until=2026-01-02T09:00:00Z")).await,
+        vec![m1],
+        "RFC3339 until is an exact inclusive bound"
+    );
+
+    let bad = app
+        .get_as_agent(&key, &format!("/api/taskflow/agents/messages?channel={room}&from=not-a-date"))
+        .await;
+    assert_eq!(bad.status(), 400, "a malformed bound is a clean 400, never 'everything'");
+    let bad_until = app
+        .get_as_agent(&key, &format!("/api/taskflow/agents/messages?channel={room}&until=2026-13-40"))
+        .await;
+    assert_eq!(bad_until.status(), 400, "an impossible date is a 400 too");
 }
 
 // Agents and activity are both project-scoped; activity is newest-first.

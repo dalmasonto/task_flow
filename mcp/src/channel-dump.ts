@@ -38,6 +38,8 @@ export interface ChannelMessageLister {
     since?: number;
     limit?: number;
     unread?: boolean;
+    from?: string;
+    until?: string;
   }): Promise<{ messages: unknown[] }>;
 }
 
@@ -89,18 +91,21 @@ export function dumpMessageFromRow(row: unknown): ChannelDumpMessage | null {
  */
 export async function collectChannelDump(
   lister: ChannelMessageLister,
-  opts: { channel: number; since?: number; maxMessages?: number },
+  opts: { channel: number; since?: number; maxMessages?: number; from?: string; until?: string },
 ): Promise<{ messages: ChannelDumpMessage[]; truncated: boolean; nextSince: number | null }> {
   const max = Math.min(DUMP_HARD_MAX, Math.max(1, Math.floor(opts.maxMessages ?? DUMP_DEFAULT_MAX)));
   const messages: ChannelDumpMessage[] = [];
   let since = opts.since;
   let truncated = false;
+  // The date range rides on EVERY page: the backend filters in SQL, so
+  // `since` paging advances within the range ("from Monday, resume at id N").
+  const range = { from: opts.from, until: opts.until };
 
   for (;;) {
     const remaining = max - messages.length;
     if (remaining <= 0) break;
     const pageSize = Math.min(DUMP_PAGE_SIZE, remaining);
-    const page = await lister.listMessages({ channel: opts.channel, since, limit: pageSize, unread: false });
+    const page = await lister.listMessages({ channel: opts.channel, since, limit: pageSize, unread: false, ...range });
     const rows = Array.isArray(page.messages) ? page.messages : [];
     let lastId: number | null = null;
     for (const row of rows) {
@@ -116,7 +121,7 @@ export async function collectChannelDump(
     if (messages.length >= max) {
       // Exactly at the cap: one 1-row probe says whether more exists, so
       // `truncated` never claims a tail that actually ended at the cap.
-      const probe = await lister.listMessages({ channel: opts.channel, since, limit: 1, unread: false });
+      const probe = await lister.listMessages({ channel: opts.channel, since, limit: 1, unread: false, ...range });
       truncated = Array.isArray(probe.messages) && probe.messages.length > 0;
       break;
     }

@@ -572,13 +572,17 @@ export class TaskflowClient {
     return this.request("GET", `${API_PREFIX}/agents/prompts`, { idempotent: true });
   }
 
-  /** `GET /agents/messages?channel=&since=&limit=` → `{ messages, read_cursor }`. */
+  /** `GET /agents/messages?channel=&since=&limit=&from=&until=` → `{ messages, read_cursor }`. */
   listMessages(params: {
     channel: number;
     since?: number;
     limit?: number;
     /** Only messages past this agent's read cursor. */
     unread?: boolean;
+    /** #1211: `created_at` lower bound (RFC3339 datetime or YYYY-MM-DD). */
+    from?: string;
+    /** #1211: `created_at` upper bound (RFC3339, or a whole UTC day for YYYY-MM-DD). */
+    until?: string;
   }): Promise<MessagesPage> {
     return this.request("GET", `${API_PREFIX}/agents/messages`, {
       query: {
@@ -586,6 +590,8 @@ export class TaskflowClient {
         since: params.since,
         limit: params.limit,
         unread: params.unread,
+        from: params.from,
+        until: params.until,
       },
       idempotent: true,
     });

@@ -1660,6 +1660,19 @@ describe("dump_channel (end to end, #1211)", () => {
     expect(atts[0]!.text).toContain("[41] Alice: hello");
   });
 
+  it("forwards a from/until date range to the backend on every page", async () => {
+    seedRows();
+    const client = await connectedClient();
+    const result = await client.callTool({
+      name: "dump_channel",
+      arguments: { channel: 7, from: "2026-01-02", until: "2026-01-05", profile: "main" },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(harness.calls.filter((c) => c.startsWith("listMessages"))).toEqual([
+      "listMessages:7:0:false:from=2026-01-02until=2026-01-05",
+    ]);
+  });
+
   it("refuses deliver_channel/body outside message mode, without fetching", async () => {
     seedRows();
     const client = await connectedClient();

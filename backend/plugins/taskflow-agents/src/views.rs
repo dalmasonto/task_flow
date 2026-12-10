@@ -5219,9 +5219,38 @@ pub struct ListMessagesQuery {
     /// ids client-side.
     #[serde(default)]
     pub unread: Option<bool>,
+    /// #1211: date-range bounds on `created_at`, for history dumps ("from
+    /// Monday to Friday", "from Monday to now", "up to Monday"). An RFC3339
+    /// datetime is an exact inclusive bound; a `YYYY-MM-DD` date is the whole
+    /// UTC day (`from` = its first instant, `until` covers it entirely).
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default)]
+    pub until: Option<String>,
 }
 
-/// `GET /api/taskflow/agents/messages?channel=&since=&limit=` (agent-authed) —
+/// Parse one `from`/`until` bound (#1211). Returns the instant plus whether
+/// it is EXCLUSIVE: a date-only `until` becomes the next midnight exclusive,
+/// so "up to Friday" includes all of Friday. Anything unparseable is a 400 —
+/// a dump range must never silently degrade to "everything".
+fn parse_message_date_bound(value: &str, is_until: bool) -> Result<(chrono::DateTime<chrono::Utc>, bool), StatusCode> {
+    let value = value.trim();
+    if let Ok(date) = chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d") {
+        let start = date
+            .and_hms_opt(0, 0, 0)
+            .ok_or(StatusCode::BAD_REQUEST)?
+            .and_utc();
+        return Ok(if is_until {
+            (start + chrono::Duration::days(1), true)
+        } else {
+            (start, false)
+        });
+    }
+    let parsed = chrono::DateTime::parse_from_rfc3339(value).map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok((parsed.with_timezone(&chrono::Utc), false))
+}
+
+/// `GET /api/taskflow/agents/messages?channel=&since=&limit=&from=&until=` (agent-authed) —
 /// the messages in a channel the agent may see. Verifies channel visibility
 /// (same rule as the send path: roster row, or a shared room in the agent's
 /// project) — 404 if the channel is unknown, 403 if it exists but the agent
@@ -5274,6 +5303,21 @@ pub async fn list_messages_as_agent(
         .filter(taskflow_agent_message::CHANNEL.eq(channel.id));
     if let Some(floor) = floor {
         query = query.filter(taskflow_agent_message::ID.gt(floor));
+    }
+    // #1211: optional date range on `created_at` ("from X to Y" history dumps).
+    // Parsed before the query runs so a malformed bound is a clean 400, and
+    // filtered in SQL so paging/`unread_count` stay exact within the range.
+    if let Some(from) = params.from.as_deref() {
+        let (start, _) = parse_message_date_bound(from, false)?;
+        query = query.filter(taskflow_agent_message::CREATED_AT.gte(start));
+    }
+    if let Some(until) = params.until.as_deref() {
+        let (bound, exclusive) = parse_message_date_bound(until, true)?;
+        query = query.filter(if exclusive {
+            taskflow_agent_message::CREATED_AT.lt(bound)
+        } else {
+            taskflow_agent_message::CREATED_AT.lte(bound)
+        });
     }
     // An agent's OWN messages are never unread to it. Sending does not move its
     // cursor (that would also mark everyone else's earlier messages read), so

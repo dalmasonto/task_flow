@@ -86,12 +86,12 @@ describe("formatChannelDump", () => {
 });
 
 /** A lister over an in-memory row set, paging exactly like the backend. */
-function fakeLister(rows: unknown[]): ChannelMessageLister & { calls: Array<{ since?: number; limit?: number; unread?: boolean }> } {
-  const calls: Array<{ since?: number; limit?: number; unread?: boolean }> = [];
+function fakeLister(rows: unknown[]): ChannelMessageLister & { calls: Array<{ since?: number; limit?: number; unread?: boolean; from?: string; until?: string }> } {
+  const calls: Array<{ since?: number; limit?: number; unread?: boolean; from?: string; until?: string }> = [];
   return {
     calls,
-    async listMessages({ since, limit }) {
-      calls.push({ since, limit, unread: false });
+    async listMessages({ since, limit, from, until }) {
+      calls.push({ since, limit, unread: false, from, until });
       const after = rows.filter((r) => {
         const id = (r as { id?: unknown }).id;
         return typeof id === "number" && (since === undefined || id > since);
@@ -141,6 +141,17 @@ describe("collectChannelDump", () => {
       },
     };
     await expect(collectChannelDump(lister, { channel: 7 })).rejects.toThrow("backend went away");
+  });
+
+  it("forwards from/until on every page, including the truncation probe", async () => {
+    const rows = Array.from({ length: 10 }, (_, i) => row(i + 1));
+    const lister = fakeLister(rows);
+    const out = await collectChannelDump(lister, { channel: 7, from: "2026-01-02", until: "2026-01-05", maxMessages: 4 });
+    expect(out.truncated).toBe(true);
+    expect(lister.calls.length).toBeGreaterThan(0);
+    expect(lister.calls.every((c) => c.from === "2026-01-02" && c.until === "2026-01-05")).toBe(true);
+    // The probe carries the range too.
+    expect(lister.calls[lister.calls.length - 1]).toMatchObject({ limit: 1, from: "2026-01-02" });
   });
 
   it("stops if the backend makes no progress (never loops)", async () => {

@@ -1314,10 +1314,18 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "dump_channel",
-    "Read a channel's messages as ONE plain-text dump: `[id] Sender: body` per message (reply/thread markers and attachment names kept, every other backend field stripped). Use it to load a channel's history for context in a single call instead of paging check_messages and reformatting JSON. A dump NEVER marks anything read — it pages with unread:false, so your inbox is untouched (that is still check_messages + mark_read). `deliver` picks where the text goes: `inline` (default, returned to you — large dumps are better as a file), `file` (written under .taskflow/attachments/, returns the path), or `message` (posted into a channel as a text-file attachment, optionally with your own cover `body`). Paging is by `since` (id > since) up to `max_messages`; when the cap cuts the dump short the result says `truncated` with `next_since` — call again with `since=<next_since>` to continue.",
+    "Read a channel's messages as ONE plain-text dump: `[id] Sender: body` per message (reply/thread markers and attachment names kept, every other backend field stripped). Use it to load a channel's history for context in a single call instead of paging check_messages and reformatting JSON. A dump NEVER marks anything read — it pages with unread:false, so your inbox is untouched (that is still check_messages + mark_read). Narrow by date with `from`/`until`: an RFC3339 datetime is an exact bound, a YYYY-MM-DD date is that whole UTC day — `from` only = that day to now, `until` only = up to that day, both = start-here-finish-there. `deliver` picks where the text goes: `inline` (default, returned to you — large dumps are better as a file), `file` (written under .taskflow/attachments/, returns the path), or `message` (posted into a channel as a text-file attachment, optionally with your own cover `body`). Paging is by `since` (id > since) up to `max_messages`; when the cap cuts the dump short the result says `truncated` with `next_since` — call again with `since=<next_since>` (same from/until) to continue.",
     {
       channel: z.number().int().describe("Channel id to dump (from list_channels)."),
       since: z.number().int().optional().describe("Only include messages with id greater than this (resume point from a truncated dump)."),
+      from: z
+        .string()
+        .optional()
+        .describe("Start of the range, on created_at: an RFC3339 datetime (exact, inclusive) or YYYY-MM-DD (that UTC day from its first instant). Omit for the channel's beginning."),
+      until: z
+        .string()
+        .optional()
+        .describe("End of the range, on created_at: an RFC3339 datetime (exact, inclusive) or YYYY-MM-DD (the whole UTC day). Omit to dump up to now."),
       max_messages: z
         .number()
         .int()
@@ -1340,7 +1348,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         .describe("With deliver='message': cover text for the post (default names the dump and its message count)."),
       ...profileArg,
     },
-    async ({ channel, since, max_messages, deliver, deliver_channel, body, profile }) => {
+    async ({ channel, since, from, until, max_messages, deliver, deliver_channel, body, profile }) => {
       try {
         if (deliver !== "message" && (deliver_channel !== undefined || body !== undefined)) {
           return fail(new Error("`deliver_channel` and `body` only apply with deliver='message'."));
@@ -1355,6 +1363,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         const { messages, truncated, nextSince } = await collectChannelDump(client, {
           channel,
           since,
+          from,
+          until,
           maxMessages: max_messages,
         });
         const text = formatChannelDump(channel, messages, { truncated, nextSince });
