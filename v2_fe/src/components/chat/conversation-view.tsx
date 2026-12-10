@@ -5,6 +5,7 @@ import { ChatFilesTab } from "@/components/chat/files-tab"
 import { QuestionActionButton, QuestionDialog } from "@/components/chat/structured-question"
 import { ArrowDownIcon, ArrowLeftIcon, AtSignIcon, CheckIcon, ChevronDownIcon, InboxIcon, MicIcon, MicOffIcon, MoreHorizontalIcon, PaperclipIcon, ReplyIcon, SendIcon, SmileIcon, TerminalIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Kbd } from "@/components/ui/kbd"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { MESSAGE_PAGE_SIZE, buildThreadItems } from "@/lib/live-mappers"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -1195,7 +1196,17 @@ export function AgentsConversationView({
         ) : null}
 
         {readOnly ? null : aboveComposer}
-        <form className={cn("shrink-0 border-t bg-background p-3", v3Composer && "@container", readOnly && "hidden")} onSubmit={handleSendMessage}>
+        <form
+          className={cn(
+            // A floating card, not a ruled-off form: a short fade above lets the
+            // thread scroll under it instead of stopping at a hard line.
+            "relative shrink-0 bg-background px-3 pt-1 pb-3 sm:px-4 sm:pb-4",
+            "before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-gradient-to-t before:from-background before:to-transparent",
+            v3Composer && "@container",
+            readOnly && "hidden",
+          )}
+          onSubmit={handleSendMessage}
+        >
           {emojiPickerOpen ? (
             <button
               type="button"
@@ -1205,20 +1216,25 @@ export function AgentsConversationView({
             />
           ) : null}
 
-          <div className="flex min-w-0 flex-col gap-2 rounded-2xl border border-border/75 bg-background/90 px-2 py-2 shadow-inner transition-colors focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/25">
+          <div className="flex min-w-0 flex-col gap-1.5 rounded-2xl border border-border bg-card p-2 shadow-xs transition-[border-color,box-shadow] duration-150 focus-within:border-primary/45 focus-within:shadow-md focus-within:ring-4 focus-within:ring-primary/10">
             {replyingTo ? (
-              <div className="mx-1 flex items-center gap-2 rounded-lg border-l-2 border-primary bg-muted/50 px-2 py-1 text-xs">
-                <ReplyIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
-                <span className="min-w-0 flex-1 truncate">
-                  <span className="font-medium">
-                    Replying to {replyingTo.from === "user" ? "yourself" : replyingTo.from}
-                  </span>
-                  <span className="text-muted-foreground"> — {plainExcerpt(replyingTo.body).slice(0, 120)}</span>
-                </span>
+              // #317: the message this send answers, quoted the way the thread
+              // shows a reply, so it is obvious what the answer attaches to.
+              <div className="relative flex items-start gap-2.5 overflow-hidden rounded-xl bg-muted/60 py-2 pr-2 pl-3.5 animate-in fade-in-0 slide-in-from-bottom-1 duration-150">
+                <span className="absolute inset-y-2 left-1.5 w-0.5 rounded-full bg-primary" aria-hidden />
+                <ReplyIcon className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-muted-foreground">
+                    Replying to{" "}
+                    <span className="font-medium text-foreground">{replyingTo.from === "user" ? "yourself" : replyingTo.from}</span>
+                  </p>
+                  <p className="truncate text-sm text-foreground/80">{plainExcerpt(replyingTo.body).slice(0, 200) || "Attachment"}</p>
+                </div>
                 <button
                   type="button"
-                  className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                  className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
                   aria-label="Cancel reply"
+                  title="Cancel reply (Esc)"
                   onClick={() => setReplyingTo(null)}
                 >
                   <XIcon className="size-3.5" />
@@ -1305,7 +1321,7 @@ export function AgentsConversationView({
             <textarea
               ref={composerRef}
               rows={1}
-              className="max-h-[8.5rem] min-h-9 w-full resize-none bg-transparent px-1 py-1.5 text-sm leading-5 outline-none placeholder:text-muted-foreground"
+              className="max-h-[10rem] min-h-10 w-full resize-none bg-transparent px-2 py-2 text-sm leading-6 outline-none placeholder:text-muted-foreground/80"
               placeholder={v3Composer ? `Message ${selectedChat.mode === "channel" ? "#" : ""}${selectedChat.title}, type @ to mention` : `Message ${selectedChat.title}…`}
               value={draftMessage}
               onChange={(event) => {
@@ -1340,6 +1356,11 @@ export function AgentsConversationView({
                   else if (openMention) setMentionDismissedAt(openMention.start)
                   return
                 }
+                if (event.key === "Escape" && replyingTo) {
+                  event.preventDefault()
+                  setReplyingTo(null)
+                  return
+                }
                 if (event.key !== "Enter") return
                 // An IME uses Enter to accept a candidate. Submitting there
                 // would send half-composed text and swallow the keystroke that
@@ -1367,7 +1388,7 @@ export function AgentsConversationView({
 
             {dictStatus && !dictError ? <p className="px-1 pb-1 text-xs text-muted-foreground">{dictStatus}</p> : null}
             {dictError ? <p className="px-1 pb-1 text-xs text-destructive">{dictError}</p> : null}
-            <div className={cn("flex min-w-0 items-center justify-between gap-2", v3Composer && "flex-wrap")}>
+            <div className="flex min-w-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-0.5">
                 {v3Composer ? (
                   <>
@@ -1375,7 +1396,7 @@ export function AgentsConversationView({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      className="rounded-xl"
+                      className="rounded-full text-muted-foreground hover:text-foreground"
                       aria-label="Attach file"
                       onClick={() => fileInputRef.current?.click()}
                     >
@@ -1385,7 +1406,7 @@ export function AgentsConversationView({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      className="rounded-xl"
+                      className="rounded-full text-muted-foreground hover:text-foreground"
                       aria-label="Mention someone"
                       title="Mention someone"
                       onClick={() => {
@@ -1407,7 +1428,7 @@ export function AgentsConversationView({
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        className={cn("rounded-xl", dictating && "text-destructive")}
+                        className={cn("rounded-full text-muted-foreground hover:text-foreground", dictating && "bg-destructive/10 text-destructive hover:text-destructive")}
                         aria-label={dictating ? "Stop dictation" : "Dictate"}
                         aria-pressed={dictating}
                         title={dictating ? "Stop dictation" : dictWhisper ? "Dictate — offline Whisper, audio never leaves this device" : "Dictate"}
@@ -1423,7 +1444,7 @@ export function AgentsConversationView({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    className="rounded-xl"
+                    className="rounded-full text-muted-foreground hover:text-foreground"
                     aria-label="Emoji"
                     onClick={() => setEmojiPickerOpen((open) => !open)}
                   >
@@ -1483,10 +1504,10 @@ export function AgentsConversationView({
                       onClick={() => setTargetPickerOpen((open) => !open)}
                       aria-label="Choose who this message is for"
                       className={cn(
-                        "ml-0.5 flex max-w-[12rem] items-center gap-1 rounded-lg border px-2 py-1 text-xs",
+                        "ml-1 flex h-7 max-w-[7.5rem] items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors @sm:max-w-[12rem]",
                         targetMembers.length
-                          ? "border-primary/40 bg-primary/10 text-primary"
-                          : "border-border text-muted-foreground"
+                          ? "bg-primary/10 text-primary hover:bg-primary/15"
+                          : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
                       )}
                     >
                       <span className="truncate">
@@ -1543,7 +1564,7 @@ export function AgentsConversationView({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    className="rounded-xl"
+                    className="rounded-full text-muted-foreground hover:text-foreground"
                     aria-label="Attach file"
                     onClick={() => fileInputRef.current?.click()}
                   >
@@ -1558,7 +1579,7 @@ export function AgentsConversationView({
                   items={messagePriorityOptions}
                 >
                   <SelectTrigger
-                    className="w-auto gap-1 border-0 bg-transparent text-xs shadow-none"
+                    className="ml-1 h-7! w-auto gap-1 rounded-full border-0 bg-muted/70 px-2.5 text-xs font-medium text-muted-foreground shadow-none hover:bg-muted hover:text-foreground"
                     aria-label="Message priority"
                   >
                     <SelectValue placeholder="Priority" />
@@ -1575,10 +1596,16 @@ export function AgentsConversationView({
 
               {v3Composer ? (
                 <div className="ml-auto flex shrink-0 items-center gap-3">
-                  <span className="hidden text-xs text-muted-foreground @2xl:inline">Enter to send, Shift Enter for a new line</span>
-                  <Button type="submit" disabled={!canSendMessage}>
+                  <span className="hidden items-center gap-1 text-xs text-muted-foreground @2xl:inline-flex">
+                    <Kbd>Enter</Kbd> to send
+                    <span className="mx-1 text-border" aria-hidden>·</span>
+                    <Kbd>Shift</Kbd>+<Kbd>Enter</Kbd> new line
+                  </span>
+                  {/* Icon-only in a narrow column (the design rail) so it stays on
+                      the toolbar row instead of wrapping under it. */}
+                  <Button type="submit" className="size-8 rounded-full p-0 @sm:size-auto @sm:px-4" disabled={!canSendMessage} aria-label="Send">
+                    <span className="hidden @sm:inline">Send</span>
                     <SendIcon />
-                    Send
                   </Button>
                 </div>
               ) : (
