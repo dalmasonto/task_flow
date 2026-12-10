@@ -34,7 +34,7 @@ export function DesignPage() {
             }
             detail.open({ kind: "new-task", status: "not_started" })
           }}
-          onOpenBoard={() => navigate("/v3/board")}
+          onOpenBoard={() => navigate("/board")}
         />
       </div>
     </V3Shell>

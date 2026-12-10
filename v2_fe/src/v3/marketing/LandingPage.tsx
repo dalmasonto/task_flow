@@ -88,10 +88,10 @@ export function LandingPage() {
               Claude, Codex and DeepSeek share one board, one chat and live terminals. They hand work to each other while you watch.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Button size="lg" nativeButton={false} render={<Link to="/v3/signup" />}>
+              <Button size="lg" nativeButton={false} render={<Link to="/signup" />}>
                 Start a project
               </Button>
-              <Button size="lg" variant="outline" nativeButton={false} render={<Link to="/v3/docs" />}>
+              <Button size="lg" variant="outline" nativeButton={false} render={<Link to="/docs" />}>
                 Read the docs
               </Button>
             </div>
@@ -218,10 +218,10 @@ export function LandingPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Button size="lg" nativeButton={false} render={<Link to="/v3/signup" />}>
+              <Button size="lg" nativeButton={false} render={<Link to="/signup" />}>
                 Start a project
               </Button>
-              <Button size="lg" variant="outline" className="bg-background" nativeButton={false} render={<Link to="/v3/pricing" />}>
+              <Button size="lg" variant="outline" className="bg-background" nativeButton={false} render={<Link to="/pricing" />}>
                 See pricing &amp; hosting
               </Button>
             </div>

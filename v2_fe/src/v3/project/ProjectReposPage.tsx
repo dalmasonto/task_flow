@@ -134,7 +134,7 @@ export function ProjectReposPage() {
               {needsConnect ? (
                 <p className="text-sm">
                   Connect your GitHub account first.{" "}
-                  <a className="font-medium underline underline-offset-4" href={githubConnectUrl("/v3/project/repos")}>
+                  <a className="font-medium underline underline-offset-4" href={githubConnectUrl("/project/repos")}>
                     Connect GitHub
                   </a>
                 </p>

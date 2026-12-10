@@ -136,7 +136,7 @@ function LiveNow({ agents }: { agents: LiveAgent[] }) {
       <SidebarMenu>
         {shown.map((a) => (
           <SidebarMenuItem key={a.id}>
-            <SidebarMenuButton size="lg" className="h-auto py-1.5" render={<Link to={`/v3/agents/${a.id}`} />} title={`${a.name}, ${a.doing}`}>
+            <SidebarMenuButton size="lg" className="h-auto py-1.5" render={<Link to={`/agents/${a.id}`} />} title={`${a.name}, ${a.doing}`}>
               <ActorAvatar model={a.model} name={a.name} status={a.doing === "Online" ? "idle" : "running"} size="sm" />
               <span className="grid min-w-0 flex-1 leading-tight">
                 <span className="truncate text-sm font-medium">{a.name}</span>
@@ -147,7 +147,7 @@ function LiveNow({ agents }: { agents: LiveAgent[] }) {
         ))}
         {rest.length ? (
           <SidebarMenuItem>
-            <SidebarMenuButton size="sm" className="text-xs text-muted-foreground" render={<Link to="/v3/api-keys" />}>
+            <SidebarMenuButton size="sm" className="text-xs text-muted-foreground" render={<Link to="/api-keys" />}>
               <span className="flex -space-x-1">
                 {rest.slice(0, 4).map((a) => (
                   <ActorAvatar key={a.id} model={a.model} name={a.name} size="xs" />
@@ -178,7 +178,7 @@ function ChatBadge({ row }: { row: SidebarChat }) {
 
 function ChatSection({ title, rows, pathname, action }: { title: string; rows: SidebarChat[]; pathname: string; action?: { label: string; to: string } }) {
   // Already in a conversation: open the panel there instead of jumping rooms.
-  if (action && pathname.startsWith("/v3/chat/")) action = { ...action, to: `${pathname}${action.to.slice(action.to.indexOf("?"))}` }
+  if (action && pathname.startsWith("/chat/")) action = { ...action, to: `${pathname}${action.to.slice(action.to.indexOf("?"))}` }
   if (!rows.length) return null
   const unread = rows.filter((r) => r.unread > 0).length
   // Unread first so nothing waiting falls below the fold, then the list's order.
@@ -198,7 +198,7 @@ function ChatSection({ title, rows, pathname, action }: { title: string; rows: S
         ))}
         {ordered.length > CHATS_SHOWN ? (
           <SidebarMenuItem>
-            <SidebarMenuButton size="sm" className="text-xs text-muted-foreground" render={<Link to="/v3/chat" />}>
+            <SidebarMenuButton size="sm" className="text-xs text-muted-foreground" render={<Link to="/chat" />}>
               All {ordered.length} in Chat
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -219,7 +219,7 @@ function HeaderActions() {
         <PlusIcon />
         <span className="hidden sm:inline">New task</span>
       </Button>
-      <Button size="sm" variant="outline" className="hidden md:inline-flex" onClick={() => navigate("/v3/api-keys/new")}>
+      <Button size="sm" variant="outline" className="hidden md:inline-flex" onClick={() => navigate("/api-keys/new")}>
         <BotIcon />
         Add agent
       </Button>
@@ -228,16 +228,16 @@ function HeaderActions() {
           <ChevronDownIcon />
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-52" align="end">
-          <DropdownMenuItem onClick={() => navigate("/v3/chat?new=dm")}>
+          <DropdownMenuItem onClick={() => navigate("/chat?new=dm")}>
             <MessageSquareIcon />
             New message
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => navigate("/v3/chat?new=room")}>
+          <DropdownMenuItem onClick={() => navigate("/chat?new=room")}>
             <HashIcon />
             New room
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => navigate("/v3/agents/launch")}>
+          <DropdownMenuItem onClick={() => navigate("/agents/launch")}>
             <TerminalIcon />
             Launch an agent
           </DropdownMenuItem>
@@ -322,7 +322,7 @@ function RailAgents({ agents }: { agents: LiveAgent[] }) {
       <div className="mx-auto mb-2 h-px w-6 bg-sidebar-border" />
       <div className="flex flex-col items-center gap-2">
         {agents.map((a) => (
-          <Link key={a.id} to={`/v3/agents/${a.id}`} title={`${a.name}, ${a.doing}`} aria-label={`${a.name}, ${a.doing}`}>
+          <Link key={a.id} to={`/agents/${a.id}`} title={`${a.name}, ${a.doing}`} aria-label={`${a.name}, ${a.doing}`}>
             <ActorAvatar model={a.model} name={a.name} status={a.doing === "Online" ? "idle" : "running"} size="sm" />
           </Link>
         ))}
@@ -411,15 +411,15 @@ function UserMenu() {
         <ChevronsUpDownIcon className="ml-auto size-4 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-60" side="right" align="end" sideOffset={10}>
-        <DropdownMenuItem onClick={() => navigate("/v3/account/profile")}>
+        <DropdownMenuItem onClick={() => navigate("/account/profile")}>
           <UserIcon />
           Profile
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => navigate("/v3/account/settings")}>
+        <DropdownMenuItem onClick={() => navigate("/account/settings")}>
           <SettingsIcon />
           Settings
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => navigate("/v3/account/servers")}>
+        <DropdownMenuItem onClick={() => navigate("/account/servers")}>
           <ServerIcon />
           Servers and accounts
         </DropdownMenuItem>
@@ -456,7 +456,7 @@ function LiveStatus() {
 function LiveChip({ agents }: { agents: LiveAgent[] }) {
   if (!agents.length) return null
   return (
-    <Link to="/v3/api-keys" className="hidden items-center gap-1.5 rounded-full border border-border py-0.5 pr-2 pl-0.5 hover:bg-accent sm:flex" aria-label={`${agents.length} agents live`} title={agents.map((a) => a.name).join(", ")}>
+    <Link to="/api-keys" className="hidden items-center gap-1.5 rounded-full border border-border py-0.5 pr-2 pl-0.5 hover:bg-accent sm:flex" aria-label={`${agents.length} agents live`} title={agents.map((a) => a.name).join(", ")}>
       <span className="flex -space-x-1">
         {agents.slice(0, 3).map((a) => (
           <ActorAvatar key={a.id} model={a.model} name={a.name} size="xs" className="ring-1 ring-background" />
@@ -543,8 +543,8 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
           })}
           <RailAgents agents={side.agents} />
           <ChatSection title="Favorites" rows={side.favorites} pathname={pathname} />
-          <ChatSection title="Rooms" rows={side.rooms} pathname={pathname} action={{ label: "New room", to: "/v3/chat?new=room" }} />
-          <ChatSection title="Direct messages" rows={side.dms} pathname={pathname} action={{ label: "New message", to: "/v3/chat?new=dm" }} />
+          <ChatSection title="Rooms" rows={side.rooms} pathname={pathname} action={{ label: "New room", to: "/chat?new=room" }} />
+          <ChatSection title="Direct messages" rows={side.dms} pathname={pathname} action={{ label: "New message", to: "/chat?new=dm" }} />
         </SidebarContent>
         <SidebarFooter className="gap-0 p-0">
           {V3_NAV.filter((g) => g.pinned).map((group) => (
@@ -595,7 +595,7 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
         ) : null}
         <main ref={mainRef} className={cn("min-h-0 flex-1", flush ? "overflow-hidden" : "overflow-y-auto p-4 lg:p-6")}>
  {/* #1093: a short fade when you move between SECTIONS (keyed on
-              /v3/<section>, so switching a chat or a task inside one section
+              /<section>, so switching a chat or a task inside one section
               keeps its state), skipped under prefers-reduced-motion. Opacity
               only: no layout shift. */}
           <div key={pathname.split("/").slice(0, 3).join("/")} className={cn("motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150", flush && "h-full")}>

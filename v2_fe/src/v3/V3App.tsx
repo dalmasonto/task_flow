@@ -1,69 +1,16 @@
-/// The v3 app (authenticated). Rendered by App's v3 branch inside
-/// V3WorkspaceContext, after App has opened the one realtime stream.
-///
-/// Pages are ported one by one (stage 2). Until a page lands, its route shows an
-/// honest "not ported yet" state with a link to the v2 page that still works.
+/// The app (authenticated). Rendered by App inside V3WorkspaceContext, after
+/// App has opened the one realtime stream. An unknown address is a 404.
 import { lazy, Suspense, type ComponentType } from "react";
-import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { ArrowUpRightIcon, HammerIcon } from "lucide-react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
-import { Button } from "@/components/ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { Toaster } from "@/components/ui/sonner";
 
 import { SettingsLayout } from "./settings/SettingsLayout";
-import { activeNavId, V2_FALLBACK, V3_NAV } from "./shell/nav";
 import { useIsDark } from "./shell/theme-action";
-import { V3Shell } from "./shell/V3Shell";
 import { useV3Document } from "./use-v3-document";
 import { PageLoading } from "./components/page-loading";
 import { NotFoundPage } from "./system/NotFoundPage";
 import { PageErrorBoundary } from "./system/PageErrorBoundary";
-
-function NotPortedYet() {
-  const { pathname } = useLocation();
-  const id = activeNavId(pathname);
-  const item = V3_NAV.flatMap((g) => g.items).find((i) => i.id === id);
-  const v2 = id ? V2_FALLBACK[id] : undefined;
-  // An address that is no page and no not-yet-ported nav item is a 404.
-  if (!item) return <NotFoundPage />;
-  return (
-    <V3Shell title={item?.label ?? "Not found"}>
-      <Empty className="mx-auto mt-16 max-w-md rounded-2xl border border-dashed">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <HammerIcon />
-          </EmptyMedia>
-          <EmptyTitle>
-            {item
-              ? `${item.label} is being rebuilt for v3`
-              : "There's no page here"}
-          </EmptyTitle>
-          <EmptyDescription>
-            {item
-              ? "Everything still works in the current app while this page is ported."
-              : "Check the address, or pick a page from the sidebar."}
-          </EmptyDescription>
-        </EmptyHeader>
-        {v2 ? (
-          <EmptyContent>
-            <Button nativeButton={false} render={<Link to={v2} />}>
-              Open in the current app
-              <ArrowUpRightIcon />
-            </Button>
-          </EmptyContent>
-        ) : null}
-      </Empty>
-    </V3Shell>
-  );
-}
 
 /// `lazy` for a named export. Every v3 page is its own chunk (reviewer, #MSG5695).
 function lazyNamed<M, K extends keyof M>(load: () => Promise<M>, name: K) {
@@ -194,97 +141,97 @@ export function V3App() {
     <>
       {/* One toaster for all of v3; its theme follows the app's own dark class. */}
       <Toaster theme={dark ? "dark" : "light"} position="bottom-right" />
-      {/* Keyed by the SECTION (/v3/chat), so moving to another page clears an
+      {/* Keyed by the SECTION (/chat), so moving to another page clears an
           error, but moving between rooms or tasks inside one section doesn't
           remount the whole page (that refetched the sidebar, avatars, pins…
           on every room switch). */}
       <PageErrorBoundary key={pathname.split("/").slice(0, 3).join("/")}>
         <Suspense fallback={<PageLoading />}>
           <Routes>
-            <Route path="/v3/home" element={<HomePage />} />
+            <Route path="/home" element={<HomePage />} />
             {/* Onboarding (group 2): full-screen, no app shell, as in the design. */}
-            <Route path="/v3/onboarding" element={<OnboardingTeamPage />} />
+            <Route path="/onboarding" element={<OnboardingTeamPage />} />
             <Route
-              path="/v3/onboarding/project"
+              path="/onboarding/project"
               element={<OnboardingProjectPage />}
             />
             <Route
-              path="/v3/onboarding/agents"
+              path="/onboarding/agents"
               element={<OnboardingAgentsPage />}
             />
             <Route
-              path="/v3/onboarding/connect"
+              path="/onboarding/connect"
               element={<OnboardingConnectPage />}
             />
             <Route
-              path="/v3/onboarding/hello"
+              path="/onboarding/hello"
               element={<OnboardingHelloPage />}
             />
             {/* App shell (group 3). */}
-            <Route path="/v3/projects/new" element={<ProjectNewPage />} />
-            <Route path="/v3/design" element={<DesignPage />} />
+            <Route path="/projects/new" element={<ProjectNewPage />} />
+            <Route path="/design" element={<DesignPage />} />
             {/* Board (group 4). */}
-            <Route path="/v3/board" element={<BoardPage />} />
-            <Route path="/v3/board/list" element={<BoardListPage />} />
+            <Route path="/board" element={<BoardPage />} />
+            <Route path="/board/list" element={<BoardListPage />} />
             {/* Static beats dynamic in the router: "new" is never a task id. */}
-            <Route path="/v3/tasks/new" element={<TaskNewPage />} />
-            <Route path="/v3/tasks/:id" element={<TaskPage />} />
-            <Route path="/v3/sessions" element={<SessionsPage />} />
+            <Route path="/tasks/new" element={<TaskNewPage />} />
+            <Route path="/tasks/:id" element={<TaskPage />} />
+            <Route path="/sessions" element={<SessionsPage />} />
             {/* Agents & chat (group 5). */}
-            <Route path="/v3/chat" element={<ChatPage />} />
-            <Route path="/v3/chat/:slug" element={<ChatPage />} />
+            <Route path="/chat" element={<ChatPage />} />
+            <Route path="/chat/:slug" element={<ChatPage />} />
             {/* Inbox is gone: mentions and questions live in Chat. */}
-            <Route path="/v3/inbox" element={<Navigate to="/v3/chat" replace />} />
+            <Route path="/inbox" element={<Navigate to="/chat" replace />} />
             {/* The Agents list is gone: agents are added and keyed on API keys. */}
-            <Route path="/v3/agents" element={<Navigate to="/v3/api-keys" replace />} />
-            <Route path="/v3/agents/new" element={<Navigate to="/v3/api-keys/new" replace />} />
-            <Route path="/v3/api-keys/new" element={<AgentNewPage />} />
-            <Route path="/v3/agents/wakeups" element={<WakeupsPage />} />
+            <Route path="/agents" element={<Navigate to="/api-keys" replace />} />
+            <Route path="/agents/new" element={<Navigate to="/api-keys/new" replace />} />
+            <Route path="/api-keys/new" element={<AgentNewPage />} />
+            <Route path="/agents/wakeups" element={<WakeupsPage />} />
             {/* The design names the wake-up rules page /subscriptions. */}
-            <Route path="/v3/subscriptions" element={<Navigate to="/v3/agents/wakeups" replace />} />
-            <Route path="/v3/agents/launch" element={<AgentLaunchPage />} />
-            <Route path="/v3/agents/:id" element={<AgentPage />} />
-            <Route path="/v3/activity" element={<ActivityPage />} />
-            <Route path="/v3/reviews" element={<ReviewsPage />} />
-            <Route path="/v3/decisions" element={<DecisionsPage />} />
-            <Route path="/v3/database" element={<DatabasePage />} />
-            <Route path="/v3/dashboard" element={<DashboardPage />} />
-            <Route path="/v3/dashboard/usage" element={<UsagePage />} />
-            <Route path="/v3/overview" element={<Navigate to="/v3/dashboard" replace />} />
-            <Route path="/v3/usage" element={<Navigate to="/v3/dashboard/usage" replace />} />
-            <Route path="/v3/invites" element={<InvitesPage />} />
-            <Route path="/v3/media" element={<MediaPage />} />
+            <Route path="/subscriptions" element={<Navigate to="/agents/wakeups" replace />} />
+            <Route path="/agents/launch" element={<AgentLaunchPage />} />
+            <Route path="/agents/:id" element={<AgentPage />} />
+            <Route path="/activity" element={<ActivityPage />} />
+            <Route path="/reviews" element={<ReviewsPage />} />
+            <Route path="/decisions" element={<DecisionsPage />} />
+            <Route path="/database" element={<DatabasePage />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/dashboard/usage" element={<UsagePage />} />
+            <Route path="/overview" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/usage" element={<Navigate to="/dashboard/usage" replace />} />
+            <Route path="/invites" element={<InvitesPage />} />
+            <Route path="/media" element={<MediaPage />} />
             {/* Organisation (group 10, #1111): the #1133 org API. Agents, Licence and
                 Audit are honest empty-state pages until their backend (#36). */}
-            <Route path="/v3/org" element={<OrgPage />} />
-            <Route path="/v3/org-members" element={<OrgMembersPage />} />
-            <Route path="/v3/org-agents" element={<OrgAgentsPage />} />
-            <Route path="/v3/org-licence" element={<OrgLicencePage />} />
-            <Route path="/v3/org-audit" element={<OrgAuditPage />} />
-            <Route path="/v3/org-settings" element={<OrgSettingsPage />} />
-            <Route path="/v3/toolbox" element={<ToolboxPage />} />
-            <Route path="/v3/remote" element={<RemoteMachinesPage />} />
-            <Route path="/v3/api-keys" element={<ApiKeysPage />} />
-            <Route path="/v3/project" element={<Navigate to="/v3/project/settings" replace />} />
-            <Route path="/v3/account" element={<Navigate to="/v3/account/profile" replace />} />
-            <Route path="/v3/account/servers" element={<ServerAccountsPage />} />
+            <Route path="/org" element={<OrgPage />} />
+            <Route path="/org-members" element={<OrgMembersPage />} />
+            <Route path="/org-agents" element={<OrgAgentsPage />} />
+            <Route path="/org-licence" element={<OrgLicencePage />} />
+            <Route path="/org-audit" element={<OrgAuditPage />} />
+            <Route path="/org-settings" element={<OrgSettingsPage />} />
+            <Route path="/toolbox" element={<ToolboxPage />} />
+            <Route path="/remote" element={<RemoteMachinesPage />} />
+            <Route path="/api-keys" element={<ApiKeysPage />} />
+            <Route path="/project" element={<Navigate to="/project/settings" replace />} />
+            <Route path="/account" element={<Navigate to="/account/profile" replace />} />
+            <Route path="/account/servers" element={<ServerAccountsPage />} />
             {/* Project and account settings share one layout: grouped nav + <Outlet/>. */}
             <Route element={<SettingsLayout />}>
-              <Route path="/v3/project/settings" element={<ProjectSettingsPage />} />
-              <Route path="/v3/project/instructions" element={<ProjectInstructionsPage />} />
-              <Route path="/v3/project/workflow" element={<ProjectWorkflowPage />} />
-              <Route path="/v3/project/repos" element={<ProjectReposPage />} />
-              <Route path="/v3/project/github" element={<ProjectGithubPage />} />
-              <Route path="/v3/project/endpoints" element={<ProjectEndpointsPage />} />
-              <Route path="/v3/account/invitations" element={<InvitationsPage />} />
-              <Route path="/v3/account/security" element={<SecurityPage />} />
-              <Route path="/v3/account/connections" element={<ConnectionsPage />} />
-              <Route path="/v3/account/settings" element={<AccountSettingsPage />} />
-              <Route path="/v3/account/profile" element={<ProfilePage />} />
+              <Route path="/project/settings" element={<ProjectSettingsPage />} />
+              <Route path="/project/instructions" element={<ProjectInstructionsPage />} />
+              <Route path="/project/workflow" element={<ProjectWorkflowPage />} />
+              <Route path="/project/repos" element={<ProjectReposPage />} />
+              <Route path="/project/github" element={<ProjectGithubPage />} />
+              <Route path="/project/endpoints" element={<ProjectEndpointsPage />} />
+              <Route path="/account/invitations" element={<InvitationsPage />} />
+              <Route path="/account/security" element={<SecurityPage />} />
+              <Route path="/account/connections" element={<ConnectionsPage />} />
+              <Route path="/account/settings" element={<AccountSettingsPage />} />
+              <Route path="/account/profile" element={<ProfilePage />} />
             </Route>
             {/* Daily update is retired. */}
-            <Route path="/v3/daily-update/*" element={<Navigate to="/v3/dashboard" replace />} />
-            <Route path="*" element={<NotPortedYet />} />
+            <Route path="/daily-update/*" element={<Navigate to="/dashboard" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>
       </PageErrorBoundary>

@@ -74,7 +74,7 @@ export type SliceGateInput = {
   chatSurfaceMounted: boolean
   /// Whether the chat dock is open in this session. Deliberately NOT read from
   /// localStorage — see rule 2 above.
-  dockOpen: boolean
+  dockOpen?: boolean
   /// The id of the task the sheet has open, from the route or a chip.
   openTaskId: string | null
   /// #662: the board rendered as a DIALOG over another page. It shows the
@@ -144,7 +144,7 @@ export function sliceGatesFor(input: SliceGateInput): LiveSliceGates {
   // The chat slice, for the two surfaces that render a full chat: the agents
   // page (route or mount) and the dock. The design page is NOT here — its rail
   // takes `chatChannels` instead, which is 2 queries where this is 6.
-  const chat = dockOpen || chatSurfaceMounted || onAgents
+  const chat = dockOpen === true || chatSurfaceMounted || onAgents
   const numericOpenTaskId =
     openTaskId !== null && Number.isFinite(Number(openTaskId)) ? Number(openTaskId) : null
   return {

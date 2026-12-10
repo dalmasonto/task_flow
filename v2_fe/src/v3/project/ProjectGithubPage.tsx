@@ -70,7 +70,7 @@ export function ProjectGithubPage() {
                 <p className="text-sm font-medium">Connected through {linker ? `${linker.display_name}'s` : "a member's"} GitHub account</p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Tasks publish into {repos.length === 1 ? "1 repo" : `${repos.length} repos`} on{" "}
-                  <Link to="/v3/project/repos" className="underline underline-offset-4">
+                  <Link to="/project/repos" className="underline underline-offset-4">
                     Repositories
                   </Link>
                   .
@@ -83,7 +83,7 @@ export function ProjectGithubPage() {
                   {powers.edit ? (
                     <>
                       Link a repo on{" "}
-                      <Link to="/v3/project/repos" className="underline underline-offset-4">
+                      <Link to="/project/repos" className="underline underline-offset-4">
                         Repositories
                       </Link>{" "}
                       to publish tasks as issues.
@@ -97,7 +97,7 @@ export function ProjectGithubPage() {
             {!s.user_connected ? (
               <p className="mt-3 text-sm">
                 Your own GitHub account isn&apos;t connected.{" "}
-                <Button size="sm" variant="outline" className="ml-1" nativeButton={false} render={<a href={githubConnectUrl("/v3/project/github")} />}>
+                <Button size="sm" variant="outline" className="ml-1" nativeButton={false} render={<a href={githubConnectUrl("/project/github")} />}>
                   Connect GitHub
                 </Button>
               </p>

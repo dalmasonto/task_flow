@@ -156,7 +156,7 @@ export function ProjectSettingsPage() {
       toast.success(`${project!.name} deleted`)
       setDeleteOpen(false)
       refresh()
-      navigate("/v3/home", { replace: true })
+      navigate("/home", { replace: true })
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't delete the project.")
       setBusy(null)
@@ -176,23 +176,23 @@ export function ProjectSettingsPage() {
         <Section title="Set up" description="Where the rest of this project is configured.">
           <ul className="divide-y rounded-xl border bg-card">
             <SetupRow
-              to="/v3/project/instructions"
+              to="/project/instructions"
               title="Agent instructions"
               line={project.agent_instructions_markdown ? `Rules every agent here follows. Updated ${timeAgo(project.agent_instructions_updated_at, now)?.toLowerCase() ?? "earlier"}.` : "None yet. Agents follow TaskFlow's defaults."}
             />
-            <SetupRow to="/v3/project/workflow" title="Workflow" line="The board's five columns and the statuses in each." />
+            <SetupRow to="/project/workflow" title="Workflow" line="The board's five columns and the statuses in each." />
             <SetupRow
-              to="/v3/project/repos"
+              to="/project/repos"
               title="Repositories"
               line={github.error ? "Couldn't check GitHub." : !github.data ? "Checking…" : repos.length ? `${repos.length} linked${defRepo ? `. Default ${defRepo}` : ""}.` : "None linked."}
             />
             <SetupRow
-              to="/v3/project/github"
+              to="/project/github"
               title="GitHub"
               line={!github.data ? "…" : github.data.project_linked ? (github.data.auto_mirror ? "Comments mirror to issues automatically." : "Linked. Comments mirror only when someone chooses.") : "Not linked."}
             />
-            <SetupRow to="/v3/project/endpoints" title="Environments" line={endpointsSummary(live?.apiEndpoints ?? [])} />
-            <SetupRow to="/v3/invites" title="Members" line={`${members} ${members === 1 ? "member" : "members"}${waiting ? `, ${waiting} ${waiting === 1 ? "invite" : "invites"} waiting` : ""}.`} />
+            <SetupRow to="/project/endpoints" title="Environments" line={endpointsSummary(live?.apiEndpoints ?? [])} />
+            <SetupRow to="/invites" title="Members" line={`${members} ${members === 1 ? "member" : "members"}${waiting ? `, ${waiting} ${waiting === 1 ? "invite" : "invites"} waiting` : ""}.`} />
           </ul>
         </Section>
 

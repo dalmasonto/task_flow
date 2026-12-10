@@ -10,76 +10,36 @@
 /// room, split it; do not raise the threshold without reading the plugin's own
 /// comment about dev-tab memory.
 import { fetchTaskRef } from "@/lib/task-ref-fetch"
-import { Button } from "@/components/ui/button"
-import { SecurityPage } from "@/pages/account/SecurityPage"
-import { InvitationsPage } from "@/pages/account/InvitationsPage"
-import { SettingsPage } from "@/pages/account/SettingsPage"
-import { AgentNewPage } from "@/pages/agent-new"
-import { ProfilePage } from "@/pages/account/ProfilePage"
-import { AccountLayout } from "@/pages/account/AccountLayout"
-import { MediaPage } from "@/pages/dashboard/MediaPage"
-import { OverviewPage } from "@/pages/dashboard/OverviewPage"
-import { taskRefState } from "@/lib/task-ref-state"
-import { type TaskRefState } from "@/lib/task-ref-state"
 import { type TaskRefAnswer } from "@/lib/task-ref-state"
-import { messageToTask } from "@/lib/message-to-task"
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom"
-import { ActivityIcon, BellIcon, FileTextIcon, GitBranchIcon, KanbanSquareIcon, MessageSquareIcon, PlayIcon, PlusIcon, SearchIcon, UserRoundPlusIcon } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Navigate, useLocation, useNavigate } from "react-router-dom"
 
-import { AppSidebar } from "@/components/app-sidebar"
-import { TaskChipContext, GithubRepoContext, ChatDockContext } from "@/lib/markdown-contexts"
 import { invalidateSlices, sliceGatesForPaths, type LoadedSlices } from "@/lib/live-slices"
-import { loadDockChatId, saveDockState } from "@/lib/chat-dock-state"
 import { resolveActiveProject } from "@/lib/active-project"
 import { createLoadSequence } from "@/lib/load-sequence"
 import { readDefaultProjectId, writeDefaultProjectId } from "@/lib/site-config"
 import { type BoardColumnId } from "@/lib/board-columns"
-import { Input } from "@/components/ui/input"
-import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { clearLocalCache, loadProjects, loadWorkspace, mergeChatSlice, saveProjects, saveWorkspace, withCached } from "@/lib/local-cache"
 import { fetchCurrentUser, hasStoredAuthSession, getStoredUser, logoutUser, type AuthUser } from "@/lib/auth-api"
-import type { TaskflowAgentMessage, TaskflowMessageAttachment, TaskflowProjectUpdate, TaskflowTaskCreate, TaskflowTaskStatus, TaskflowTaskUpdate } from "@/api/client"
+import type { TaskflowAgentMessage, TaskflowMessageAttachment, TaskflowTaskCreate, TaskflowTaskStatus, TaskflowTaskUpdate } from "@/api/client"
 import { emitDesignRealtimeEvent } from "@/lib/design-realtime"
 import { publishThreadEvent } from "@/lib/thread-bus"
 import { publishTyping } from "@/lib/typing"
 import { BATCH_LIVE, batchGroups, batchKindOf, publishBatchEvent } from "@/lib/batch-live"
-import { emptyWorkspaceFor, archiveTaskflowProject, deleteProject, createTaskflowChannel, createTaskflowProjectInvite, createTaskflowTaskActivity, createTaskflowTask, createTaskflowProject, fetchMyInvites, fetchTaskflowProjectSummary, fetchTaskflowWorkspace, fetchBoardColumn, fetchTaskPage, fetchWorkspaceBoard, fetchWorkspacePresence, fetchWorkspaceChat, fetchWorkspaceChannels, fetchTaskTitles, fetchWorkspaceTerminalFrames, fetchWorkspaceSettings, fetchWorkspaceReviews, fetchWorkspaceTaskDetail, fetchWorkspaceActivity, fetchActivityActions, openTaskflowRealtimeStream, taskflowRealtimeGroups, isScopeDenial, realtimeEventHasInlineRow, reviewTask as submitTaskReview, revokeTaskflowProjectInvite, taskflowApi, taskflowTables, updateTaskflowProject, updateTaskflowTask, uploadTaskAttachment, umbralErrorMessage, type RealtimeStatus, type TaskflowRealtimeEvent, type TaskflowTaskTitle, type TaskflowWorkspace, type WorkspaceTaskDetailSlice, type PersonActivityAction } from "@/lib/taskflow-api"
+import { emptyWorkspaceFor, createTaskflowTaskActivity, createTaskflowTask, createTaskflowProject, fetchTaskflowProjectSummary, fetchTaskflowWorkspace, fetchBoardColumn, fetchTaskPage, fetchWorkspaceBoard, fetchWorkspacePresence, fetchWorkspaceChat, fetchWorkspaceChannels, fetchWorkspaceTerminalFrames, fetchWorkspaceSettings, fetchWorkspaceReviews, fetchWorkspaceTaskDetail, openTaskflowRealtimeStream, taskflowRealtimeGroups, isScopeDenial, realtimeEventHasInlineRow, taskflowApi, taskflowTables, updateTaskflowTask, uploadTaskAttachment, umbralErrorMessage, type RealtimeStatus, type TaskflowRealtimeEvent, type TaskflowWorkspace, type WorkspaceTaskDetailSlice, type PersonActivityAction } from "@/lib/taskflow-api"
 import { reconcile, removeMessage } from "@/lib/message-store"
-import { cn } from "@/lib/utils"
-import { formatEstimateMinutes, parseEstimateMinutes } from "@/lib/tasks"
-import { isoToDatetimeLocalInput, datetimeLocalInputToIso } from "@/lib/datetime"
-import { ALL_TOOLS } from "@/lib/activity-filter"
 
 /// The shared room every project gets. Named in one place so the auto-open
 /// preference and the create path cannot drift apart.
-import { ActivityLogPage } from "@/pages/activity"
-import { DesignSurfacePage } from "@/pages/design/DesignSurfacePage"
-import { ToolboxPage } from "@/pages/toolbox"
-import { AgentsConversationEmpty, AgentsConversationRoute, AgentsPage } from "@/pages/agents"
-import { ApiBasePage } from "@/pages/api-base"
-import { AuthGateScreen, AuthPage } from "@/pages/auth"
-import { TaskRefNotice } from "@/components/board"
-import { TaskBoard } from "@/components/task-board"
-import { BoardDialog } from "@/components/board-dialog"
-import { isBoardChord, isBoardShortcut } from "@/lib/board-shortcut"
-import { ChatDock } from "@/components/chat/chat-dock"
-import { GithubHeaderButton, NoProjectEmptyState } from "@/components/layout"
-import { TaskDetailSheet } from "@/components/task-sheet"
+import { AuthGateScreen } from "@/pages/auth"
 import { overlayTaskDetail, pruneTaskDetail } from "@/lib/task-detail-overlay"
-import { InvitesPage } from "@/pages/invites"
-import { LandingPage } from "@/pages/landing"
-import { MAX_LIVE_ACTIVITY, MAX_LIVE_TERMINAL_FRAMES, PROJECT_ROOM_PLACEHOLDER_ID, countOnlineAgents, designRoomUnreadCount, formatLiveDate, getRunningLiveTaskSession, liveId, mapLiveActivityEvents, mapLiveDirectChats, mapLiveInvites, mapLivePriority, mapLiveProjectRow, mapLiveProjects, mapLiveReviews, mapLiveStatus, mapLiveTasks, mergeProjectTasks, realtimeEventRowId, removeById, reorderTasks, slugifyProjectName, toLiveInviteRole, toLivePriority, toLiveStatus, upsertById, upsertCapped, type ReviewFeedItem } from "@/lib/live-mappers"
-import { ReviewsPage, type ReviewChoice } from "@/pages/reviews"
-import { TaskSessionDock } from "@/components/session-dock"
-import { WorkspaceDialog } from "@/components/workspace-dialog"
-import { type ActivityEvent, type AuthGateStatus, type ColumnId, type DialogMode, type DropTarget, type Priority, type Project, type Task } from "@/lib/workspace-view"
-import { useStableCallback } from "@/hooks/use-stable-callback"
+import { MAX_LIVE_ACTIVITY, MAX_LIVE_TERMINAL_FRAMES, countOnlineAgents, designRoomUnreadCount, getRunningLiveTaskSession, liveId, mapLiveInvites, mapLiveProjectRow, mapLiveProjects, mapLiveTasks, mergeProjectTasks, realtimeEventRowId, removeById, reorderTasks, toLiveStatus, upsertById, upsertCapped } from "@/lib/live-mappers"
+import { type AuthGateStatus, type ColumnId, type DropTarget, type Project, type Task } from "@/lib/workspace-view"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 import { V3App } from "@/v3/V3App"
 import { V3Public } from "@/v3/V3Public"
 import { V3WorkspaceContext, type V3Workspace } from "@/v3/workspace"
-import { V3_DEFAULT, V3_LOGIN, v3GatePaths, v3RouteKind } from "@/v3/routes"
+import { V3_LOGIN, legacyRedirect, v3GatePaths, v3RouteKind } from "@/v3/routes"
 
 // #56 review: which open-task-detail field a deleted row belongs to, by realtime
 // table. Used to prune `openTaskDetail` on delete so the sheet overlay can't
@@ -107,7 +67,6 @@ function App() {
   // Incremented every time a fresh core workspace replaces the current one.
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0)
 
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   // #56: the last page fetched for each board column. A ref, not state — it
   // guards a fetch and must not be stale inside the sentinel's callback, and it
   // has no business triggering a render of its own.
@@ -120,7 +79,6 @@ function App() {
     boardColumnPages.current = {}
   }, [activeProjectId])
 
-
   const [openTaskId, setOpenTaskId] = useState<string | null>(null)
   // #56: the OPEN task's own detail (attachments/relations/reviews/activity/
   // sessions), loaded task-scoped so the sheet's "No X yet" states are truthful.
@@ -128,36 +86,7 @@ function App() {
   // realtime deletes so the overlay can't resurrect a removed row. Declared here
   // (above applyRealtimeDeletion) because that handler prunes it on delete.
   const [openTaskDetail, setOpenTaskDetail] = useState<({ taskId: number } & WorkspaceTaskDetailSlice) | null>(null)
-  const [dialogMode, setDialogMode] = useState<DialogMode>(null)
-  // #662: the board as a dialog over ANY page — the design page first. Same
-  // store and same components as the board route; the gate below loads its rows.
-  const [boardDialogOpen, setBoardDialogOpen] = useState(false)
-  // Read by the keyboard listener, which is registered once: a listener that
-  // closed over the state would either re-register per render or go stale.
-  const boardDialogOpenRef = useRef(boardDialogOpen)
-  boardDialogOpenRef.current = boardDialogOpen
-  const [reviewTaskId, setReviewTaskId] = useState<string | null>(null)
-  // The task.id being edited; the edit dialog reuses the Create Task form.
-  const [editTaskId, setEditTaskId] = useState<string | null>(null)
-  // Controlled state for the Create Task dialog's owner/operator/due fields.
-  // shadcn Select and datetime-local are controlled, and handleCreateTask reads
-  // these from state (not FormData); the rest of the form stays uncontrolled.
-  // #50: a message being turned into a task seeds the NEW TASK dialog rather
-  // than creating anything. The point is to add context — images, a due date,
-  // an owner — before saving, so a silent create was the wrong shape.
-  const [composeSeed, setComposeSeed] = useState<{ title: string; description: string; nonce: number } | null>(null)
-  const composeTaskFromMessage = useCallback((body: string) => {
-    const parsed = messageToTask(body)
-    if (!parsed) return
-    // The nonce keys the dialog: defaultValue only applies on mount, so opening
-    // it a second time with different text would otherwise show the first seed.
-    setComposeSeed({ ...parsed, nonce: Date.now() })
-    setDialogMode("new-task")
-  }, [])
 
-  const [newTaskOwner, setNewTaskOwner] = useState<{ id: number; label: string } | null>(null)
-  const [newTaskOperator, setNewTaskOperator] = useState<string>("") // "" | "user:N" | "agent:N"
-  const [newTaskDue, setNewTaskDue] = useState<string>("") // datetime-local value
   const [usesLiveApi, setUsesLiveApi] = useState(false)
   const [isLiveSyncing, setIsLiveSyncing] = useState(false)
   const [liveSyncError, setLiveSyncError] = useState<string | null>(null)
@@ -215,15 +144,6 @@ function App() {
   }, [currentUserId])
   // The signed-in user's own invite inbox count (GET .../invites/mine), distinct
   // from `pendingInvites` below which counts the ACTIVE PROJECT's outgoing invites.
-  const [myInviteCount, setMyInviteCount] = useState(0)
-  const refreshMyInviteCount = useCallback(async () => {
-    try {
-      const rows = await fetchMyInvites()
-      setMyInviteCount(rows.length)
-    } catch {
-      // Transient failure — keep showing the last known count.
-    }
-  }, [])
 
   // The ONE resolver (lib/active-project) answers "which project is active?" —
   // for this line AND for loadLiveWorkspace, so the two cannot disagree. This
@@ -256,19 +176,6 @@ function App() {
         : activeProjectBase,
     [activeProjectBase, activeLiveWorkspace, appLivenessNow]
   )
-  // id -> title for the Media page's source chips ("#general" etc). Falls back
-  // to `#${id}` for a channel that isn't (yet) in the live workspace snapshot.
-  const liveChannelTitles = useMemo(() => {
-    const map = new Map<number, string>()
-    for (const channel of activeLiveWorkspace?.agentChannels ?? []) {
-      map.set(channel.id, channel.title)
-    }
-    return map
-  }, [activeLiveWorkspace])
-  const mediaChannelName = useCallback(
-    (channelId: number | null) => (channelId != null ? liveChannelTitles.get(channelId) ?? `#${channelId}` : "Chat"),
-    [liveChannelTitles]
-  )
   const projectTasks = useMemo(
     () => (activeProject ? tasks.filter((task) => task.projectId === activeProject.id) : []),
     [activeProject, tasks]
@@ -283,8 +190,6 @@ function App() {
         : projectTasks.length,
     [liveTaskCounts, projectTasks.length]
   )
-  const selectedTask =
-    projectTasks.find((task) => task.id === selectedTaskId) ?? projectTasks[0]
   const openTask = openTaskId ? tasks.find((task) => task.id === openTaskId) : undefined
   // #49: a TASK#<n> chip must always explain itself — and only the SERVER can
   // say whether an id exists. This used to resolve against `tasks`, on the
@@ -299,19 +204,6 @@ function App() {
   const [taskRefAnswer, setTaskRefAnswer] = useState<{ id: string; answer: TaskRefAnswer } | null>(
     null
   )
-  const openTaskRef: TaskRefState | null = !openTaskId
-    ? null
-    : taskRefAnswer?.id === openTaskId
-      ? taskRefState(taskRefAnswer.answer, activeProject?.id ?? null)
-      : openTask && activeProject
-        ? // A cache HIT is not a veto — it is the server's own earlier answer,
-          // so open immediately and let the request refine it. Only a cache MISS
-          // has to wait, because none of the ways the board goes stale (realtime
-          // scoping, the 100-row summary page, a failed refetch) can invent a
-          // task that is not there. Without this, every board-card click dimmed
-          // the screen behind a modal spinner for one round trip.
-          { kind: "ready", taskId: openTaskId }
-        : taskRefState({ status: "loading" }, activeProject?.id ?? null)
 
   // Render the sheet from the SERVER's row when the board has not got it.
   // Requiring the local row was the last place the cache could veto opening a
@@ -344,21 +236,6 @@ function App() {
   // absent, and the difference is exactly the class of lie this whole sequence
   // of fixes exists to remove.
   const openTaskOffBoard = !openTask && Boolean(openTaskFromServer)
-  const reviewTask = reviewTaskId ? tasks.find((task) => task.id === reviewTaskId) : selectedTask
-  // Pre-fill the edit dialog from the LIVE task row (it keeps the raw ids/columns
-  // that mapLiveTasks drops), converting live enums back into form values.
-  const editTaskRow = editTaskId ? activeLiveWorkspace?.tasks.find((task) => String(task.id) === editTaskId) : undefined
-  const editTaskSeed = editTaskRow
-    ? {
-        title: editTaskRow.title,
-        status: mapLiveStatus(editTaskRow.status),
-        priority: mapLivePriority(editTaskRow.priority),
-        estimate: editTaskRow.estimate_minutes != null ? String(editTaskRow.estimate_minutes) : "",
-        description: editTaskRow.description_markdown ?? "",
-        notes: editTaskRow.notes_markdown ?? "",
-        review: editTaskRow.review_gate ?? "",
-      }
-    : undefined
   // #56: the sidebar Reviews badge shows the active project's pending-review count
   // on every page. Prefer the summary's cheap count (accurate even when the board
   // slice has not loaded here); fall back to the loaded rows on a surface that has
@@ -404,150 +281,14 @@ function App() {
       projectTaskCounts[Number(project.id)] ??
       tasks.filter((task) => task.projectId === project.id).length,
   }))
-  // #38: the activity feed is capped at 1000 by the server (umbral NoPagination).
-  // These hold older windows fetched by id cursor so history beyond the newest
-  // 1000 can be walked in, on demand, rather than being silently truncated.
-  // #56: the activity feed is TRUE pagination — one page held at a time, chosen
-  // from a page list. The old accumulate-and-append path (olderActivity,
-  // dedupeById, olderExhausted) is gone: it existed to walk past the 1000-row
-  // cap, and holding every page defeats the point of paging.
-  const [activityPage, setActivityPage] = useState(1)
-  const [activityTotal, setActivityTotal] = useState(0)
-  // From the response envelope, never derived: the SERVER pages the feed
-  // (PageNumberPagination in backend/src/main.rs), so only the server knows how
-  // many pages there are. A frontend ceil(count / OWN_CONSTANT) is how the
-  // pager once claimed 40-row pages over an API serving 25.
-  const [activityTotalPages, setActivityTotalPages] = useState(1)
-  const [loadingOlder, setLoadingOlder] = useState(false)
-  // Server-side, so the tool filter applies to the WHOLE feed rather than to
-  // whichever page happens to be loaded. Lifted out of ActivityLogPage for that
-  // reason. Free-text search stays in the page — see the note on
-  // fetchWorkspaceActivity for why it cannot go server-side.
-  const [activityTool, setActivityTool] = useState<string>(ALL_TOOLS)
-  // The COMPLETE option list, from an endpoint the filter does not affect.
-  const [activityToolOptions, setActivityToolOptions] = useState<string[]>([])
-  // Titles for the tasks the activity feed names, keyed by numeric id. The feed
-  // renders no task ROW — it renders a title — so the board's five column
-  // queries used to be what supplied them, on a route that shows none of their
-  // fields. This is the replacement: `fetchTaskTitles` asks for exactly the ids
-  // the loaded page references, `fields=id,title`.
-  //
-  // Additive and never cleared by a page change: realtime appends events for
-  // tasks an earlier page already named, and dropping the map would send those
-  // rows back to `Task #<id>`. It IS cleared on a project switch, because the
-  // ids in it belong to a project the user has left (and a task can be renamed).
-  const [activityTaskTitles, setActivityTaskTitles] = useState<Record<number, string>>({})
-  // Mirrored in a ref for the same reason as `persistedProjectId` above:
-  // `loadActivityPage` asks which ids are still untitled, and taking a reactive
-  // dependency on the map would rebuild that callback on every title fetch for
-  // an answer it can read without one. Both copies are written only through
-  // rememberActivityTaskTitles.
-  const activityTaskTitlesRef = useRef<Record<number, string>>({})
-  const rememberActivityTaskTitles = useCallback((titles: TaskflowTaskTitle[]) => {
-    if (!titles.length) return
-    // Built from the ref, not from a `setState` updater: the ref is the copy the
-    // loader reads, the two are always written together, and an updater that
-    // also wrote the ref would be a side effect inside a function React is free
-    // to call twice.
-    const next = { ...activityTaskTitlesRef.current }
-    for (const title of titles) next[title.id] = title.title
-    activityTaskTitlesRef.current = next
-    setActivityTaskTitles(next)
-  }, [])
-  /// Fetch the titles this page of events names, skipping ids already titled.
-  /// Shared by the slice's first load and every paged load after it — both paths
-  /// put rows in front of the feed, and the feed renders titles.
-  ///
-  /// Never rejects: a title we could not fetch is a title the feed already knows
-  /// how to show as unknown (`Task #<id>`), and both call sites fire this without
-  /// awaiting, so a 400 here would surface as an unhandled rejection instead of
-  /// the honest fallback it is.
-  const rememberActivityRowTitles = useCallback(
-    async (rows: TaskflowWorkspace["taskActivity"]) => {
-      const ids = rows.map((row) => row.task).filter((task): task is number => task != null)
-      const missing = [...new Set(ids)].filter((id) => activityTaskTitlesRef.current[id] == null)
-      if (!missing.length) return
-      try {
-        rememberActivityTaskTitles(await fetchTaskTitles(missing))
-      } catch {
-        // Left untitled on purpose — see above.
-      }
-    },
-    [rememberActivityTaskTitles]
-  )
 
-  useEffect(() => {
-    setActivityPage(1)
-    setActivityTotal(0)
-    setActivityTotalPages(1)
-    setActivityTool(ALL_TOOLS)
-    setActivityToolOptions([])
-    activityTaskTitlesRef.current = {}
-    setActivityTaskTitles({})
-  }, [activeProjectId])
-
-  const activityEvents = useMemo<ActivityEvent[]>(
-    () =>
-      activeLiveWorkspace
-        ? mapLiveActivityEvents(activeLiveWorkspace, projectTasks, activityTaskTitles)
-        : [],
-    [activeLiveWorkspace, projectTasks, activityTaskTitles]
-  )
-
-
-
-  // #56: activity loads ONLY when the user asks for the next page.
-  //
-  // #38's auto-loader is gone. It existed to work around the 1000-row
-  // NoPagination cap — walking older windows so the count reflected the true
-  // total instead of the cap. With real pagination the server reports that total
-  // directly, so the loop had nothing left to discover and simply pulled pages
-  // nobody had asked for, defeating the point of paging at all.
-  const reviewFeed = useMemo<ReviewFeedItem[]>(
-    () => (activeLiveWorkspace ? mapLiveReviews(activeLiveWorkspace, projectTasks) : []),
-    [activeLiveWorkspace, projectTasks]
-  )
   const publicPath = location.pathname.replace(/\/$/, "") || "/"
-  const authMode =
-    publicPath === "/login"
-      ? "login"
-      : publicPath === "/signup"
-        ? "signup"
-        : publicPath === "/reset-password"
-          ? "reset"
-          : publicPath.startsWith("/confirm-password")
-            ? "confirm"
-          : null
-  const legacyDashboardRoutes: Record<string, string> = {
-    "/board": "/dashboard/board",
-    "/agents": "/dashboard/agents",
-    "/reviews": "/dashboard/reviews",
-    "/history": "/dashboard/activity",
-    "/activity": "/dashboard/activity",
-    "/invites": "/dashboard/invites",
-    "/settings": "/dashboard/api",
-    "/api": "/dashboard/api",
-  }
-  const isDashboardRoute = publicPath.startsWith("/dashboard")
-  const isAccountRoute = publicPath.startsWith("/account")
-  // Both areas live inside the authenticated dashboard shell and share the same
-  // auth gate and current-user fetch.
-  // v3 (#TSK1100): its own shell under /v3, fed by this component's state and
-  // its one realtime stream through V3WorkspaceContext (see the branch above the
-  // v2 return). "public" pages render before the auth gate.
+  // Every page is v3: "public" pages render before the auth gate, the rest
+  // are the app shell, fed by this component's state and its one realtime
+  // stream through V3WorkspaceContext (see the return at the bottom).
   const v3Kind = v3RouteKind(publicPath)
-  const isAppRoute = isDashboardRoute || isAccountRoute || v3Kind === "app"
+  const isAppRoute = v3Kind === "app"
   const hasAuthSession = hasStoredAuthSession()
-  const accountProjects = useMemo(
-    () =>
-      workspaceProjects
-        .map((project) => {
-          const id = liveId(project.id)
-          return id ? { id, name: project.name } : null
-        })
-        .filter((project): project is { id: number; name: string } => project !== null),
-    [workspaceProjects]
-  )
 
   // Guards the effect below (keyed on activeProjectId) from re-firing the ENTIRE
   // load when loadLiveWorkspace itself resolves null/preferred -> a real project
@@ -639,7 +380,6 @@ function App() {
           setWorkspaceProjects([])
           setActiveProjectId(null)
           setTasks([])
-          setSelectedTaskId(null)
           setLiveWorkspace(null)
           setLiveSyncError(null)
           return
@@ -982,21 +722,6 @@ function App() {
     [applyWorkspaceUpdate]
   )
 
-  // #662: ⌘/Ctrl+B toggles the board dialog. OPENING stays out of text fields
-  // (the chord means bold there, and a chat draft must not summon a board);
-  // CLOSING accepts the chord from anywhere, because once the board is up its
-  // own search box has the focus and the same shortcut has to put it away.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const handle = boardDialogOpenRef.current ? isBoardChord(event) : isBoardShortcut(event)
-      if (!handle) return
-      event.preventDefault()
-      setBoardDialogOpen((open) => !open)
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
-
   const fetchAndApplyRealtimeEvent = useCallback(
     async (event: TaskflowRealtimeEvent, projectId: number | null) => {
       const rowId = realtimeEventRowId(event)
@@ -1140,20 +865,6 @@ function App() {
     }
   }, [openTaskId, activeProjectId, authGateStatus])
 
-  useEffect(() => {
-    if (authGateStatus !== "authenticated") return
-    let active = true
-    fetchMyInvites()
-      .then((rows) => {
-        if (active) setMyInviteCount(rows.length)
-      })
-      .catch(() => {
-        // Transient failure — keep showing the last known count.
-      })
-    return () => {
-      active = false
-    }
-  }, [authGateStatus])
 
   // ONE SSE connection for every group this view needs, reconnecting itself with
   // exponential backoff. On a re-open we refetch the workspace: events that fired
@@ -1199,93 +910,6 @@ function App() {
     })
   }, [activeProjectId, authGateStatus, fetchAndApplyRealtimeEvent, loadLiveWorkspace])
 
-  // Stable opener for TASK#<n> chips (see TaskChipContext). MUST live above the
-  // early returns below — it is a hook, so it has to run on every render in the
-  // same order. Only calls stable state setters, so the context value never
-  // churns and doesn't re-render every MarkdownRenderer.
-  const openTaskById = useCallback((taskId: number) => {
-    setSelectedTaskId(String(taskId))
-    setOpenTaskId(String(taskId))
-  }, [])
-
-  // #55: the docked chat's own state. It is deliberately NOT route-driven — the
-  // dock exists so you can message someone without navigating away, so putting
-  // it in the URL would defeat the point. The CONVERSATION is persisted so it
-  // survives a reload.
-  //
-  // The OPEN flag is deliberately NOT restored from that record. It used to be,
-  // and this state is the `dockOpen` gate input, so restoring it meant that once
-  // a user had ever opened the dock, every dashboard route for the rest of that
-  // browser's life fetched the project's channels, members, newest message page,
-  // newest attachment page, read cursors and prompts — before opening a chat and
-  // whether or not one was on screen. A stored preference is not a statement
-  // that a surface is showing now; only the latter justifies a fetch, and the
-  // Chat launcher below is what states it.
-  const [dockOpen, setDockOpen] = useState(false)
-  const [dockChatId, setDockChatId] = useState<string | null>(() => loadDockChatId())
-  useEffect(() => {
-    // The synthesised project room is not a conversation anyone was in: it stands
-    // for "this project's channel list is empty or not loaded yet". Persisting it
-    // would replace a real stored conversation with an id that can only resolve
-    // while the list stays empty — so it is skipped, and the dock's own effect
-    // (which now waits for the channel list) is what picks a real room.
-    if (dockChatId === PROJECT_ROOM_PLACEHOLDER_ID) return
-    saveDockState(dockChatId)
-  }, [dockChatId])
-  const openDockChat = useCallback((chatId: string) => {
-    setDockChatId(chatId)
-    setDockOpen(true)
-  }, [])
-
-  /// Open the DM with an agent, creating it if this is the first message.
-  ///
-  /// Direct rooms are membership-driven and never invented as placeholders, so
-  /// an agent you have not DM'd before simply has no chat to open. The server
-  /// dedups DMs by roster, so creating one you already have just returns it —
-  /// which is why this can create unconditionally when the lookup misses.
-  const openAgentChat = useCallback(
-    (agentId: number) => {
-      const workspace = activeLiveWorkspace
-      if (!workspace) return
-      // Reuse the same mapper the chat list is built from, rather than
-      // re-deriving "which room is the DM with this agent" a second way.
-      const existing = mapLiveDirectChats(workspace, currentUser, Date.now()).find(
-        (chat) => chat.liveAgentId === agentId
-      )
-      if (existing) {
-        openDockChat(existing.id)
-        return
-      }
-      const projectId = activeLiveProjectId
-      if (!projectId) return
-      void createTaskflowChannel({
-        project: projectId,
-        kind: "direct",
-        title: workspace.agents.find((agent) => agent.id === agentId)?.display_name ?? "Direct message",
-        members: [{ kind: "agent", agent: agentId }],
-      })
-        .then((channel) => {
-          applyWorkspaceUpdate(projectId, (current) => ({
-            ...current,
-            agentChannels: upsertById(current.agentChannels, channel),
-            agentChannelMembers: channel.members.reduce(
-              (rows, member) => upsertById(rows, member),
-              current.agentChannelMembers
-            ),
-          }))
-          openDockChat(`live:direct:${channel.id}`)
-        })
-        .catch(() => {
-          // Opening a chat is not worth an error dialog over; the dock simply
-          // does not open and the agent stays reachable from the Agents page.
-        })
-    },
-    [activeLiveWorkspace, currentUser, activeLiveProjectId, applyWorkspaceUpdate, openDockChat]
-  )
-  const chatDockApi = useMemo(
-    () => ({ openChat: openDockChat, openAgentChat }),
-    [openDockChat, openAgentChat]
-  )
 
   // #314: which columns have a page request out — the sentinel spins on THIS,
   // not on merely being scrolled into view.
@@ -1362,80 +986,6 @@ function App() {
       }
     },
     [activeLiveProjectId, applyWorkspaceUpdate, activeLiveWorkspace?.members, activeLiveWorkspace?.agents]
-  )
-  // #1093: the board is memoised, so everything it gets must keep its identity
-  // across a chat or realtime update: stable handlers (always the newest code)
-  // and header buttons rebuilt only when what they call changes.
-  const onBoardOpenTask = useStableCallback((taskId: string) => openTaskDetails(taskId))
-  const onBoardPlaceTask = useStableCallback((taskId: string, target: DropTarget) => placeTask(taskId, target))
-  const onBoardLoadMore = useStableCallback((columnId: BoardColumnId, loaded: number) => void loadMoreBoardColumn(columnId, loaded))
-  const boardHeaderActions = useMemo(
-    () => (
-      <>
-        <Button variant="outline" size="sm" onClick={() => navigate("/dashboard/activity")}>
-          <ActivityIcon />
-          Activity
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => setDialogMode("invite")}>
-          <UserRoundPlusIcon />
-          Invite
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => setDialogMode("edit-project")}>
-          <FileTextIcon />
-          Edit
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => setDialogMode("api-contract")}>
-          <GitBranchIcon />
-          API
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => { setComposeSeed(null); setDialogMode("new-task") }}>
-          <PlusIcon />
-          Task
-        </Button>
-        <Button size="sm" onClick={() => navigate("/dashboard/agents")}>
-          <PlayIcon />
-          Chat
-        </Button>
-      </>
-    ),
-    [navigate]
-  )
-  const boardDialogHeaderActions = useMemo(
-    () => (
-      <Button variant="outline" size="sm" onClick={() => { setComposeSeed(null); setDialogMode("new-task") }}>
-        <PlusIcon />
-        New task
-      </Button>
-    ),
-    []
-  )
-  /// Load one page, REPLACING the held rows. Changing the tool resets to page 1
-  /// because page 3 of an unfiltered feed is not page 3 of a filtered one.
-  const loadActivityPage = useCallback(
-    async (page: number, tool: string) => {
-      const projectId = activeLiveProjectId
-      if (!projectId) return
-      setLoadingOlder(true)
-      try {
-        const { rows, count, totalPages } = await fetchWorkspaceActivity(
-          projectId,
-          page,
-          tool === ALL_TOOLS ? undefined : tool
-        )
-        setActivityTotal(count)
-        setActivityTotalPages(totalPages)
-        setActivityPage(page)
-        setActivityTool(tool)
-        applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, taskActivity: rows }))
-        // The titles for exactly the tasks this page names.
-        void rememberActivityRowTitles(rows)
-      } catch {
-        // Leave the current page in place; the controls stay live for a retry.
-      } finally {
-        setLoadingOlder(false)
-      }
-    },
-    [activeLiveProjectId, applyWorkspaceUpdate, rememberActivityRowTitles]
   )
 
   // #56: the heavy slices load only for the surfaces that render them. The board
@@ -1528,19 +1078,8 @@ function App() {
     terminal: terminalNeeded,
     settings: settingsNeeded,
     reviews: reviewsNeeded,
-    activity: activityNeeded,
     taskDetailId: openTaskNumericId,
-  } = sliceGatesForPaths(v3GatePaths(location.pathname), { chatSurfaceMounted, dockOpen, openTaskId, boardDialogOpen })
-
-  /// #663: whether the floating Chat launcher owns the bottom-right corner.
-  /// Hoisted from its JSX so the sessions dock (rendered above this line) can
-  /// stack ABOVE the launcher instead of over it — one condition, one owner.
-  /// The Agents page is excluded because it already IS the chat.
-  const showChatLauncher =
-    Boolean(activeProject) &&
-    !dockOpen &&
-    !chatSurfaceMounted &&
-    !location.pathname.startsWith("/dashboard/agents")
+  } = sliceGatesForPaths(v3GatePaths(location.pathname), { chatSurfaceMounted, openTaskId })
 
   useEffect(() => {
     if (!activeLiveProjectId || !activeLiveWorkspace) return
@@ -1563,7 +1102,6 @@ function App() {
           // rows arrive here. members/agents come from the core (already loaded).
           const mapped = mapLiveTasks(slice.tasks, activeLiveWorkspace.members, activeLiveWorkspace.agents)
           setTasks((current) => mergeProjectTasks(current, String(projectId), mapped))
-          setSelectedTaskId((current) => (mapped.some((task) => task.id === current) ? current : mapped[0]?.id ?? current))
         })
         .catch(() => {
           slices.board = false
@@ -1658,52 +1196,22 @@ function App() {
           retrySlice()
         })
     }
-    if (activityNeeded && !slices.activity) {
-      slices.activity = true
-      void fetchActivityActions(projectId)
-        .then(setActivityToolOptions)
-        .catch(() => setActivityToolOptions([]))
-      void fetchWorkspaceActivity(projectId)
-        .then(({ rows, count, totalPages }) => {
-          setActivityTotal(count)
-          setActivityTotalPages(totalPages)
-          applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, taskActivity: rows }))
-          // The first page's titles. Same reason as the paged path below: this
-          // route renders titles, not task rows, and it no longer loads the
-          // board's task columns to resolve them.
-          void rememberActivityRowTitles(rows)
-        })
-        .catch(() => {
-          slices.activity = false
-          retrySlice()
-        })
-    }
-  }, [tasksNeeded, presenceNeeded, chatNeeded, chatChannelsNeeded, activityNeeded, terminalNeeded, settingsNeeded, reviewsNeeded, openTaskNumericId, activeLiveProjectId, activeLiveWorkspace, applyWorkspaceUpdate, rememberActivityRowTitles, sliceRetry, retrySlice, markChannelsFailed, workspaceEpoch])
+  }, [tasksNeeded, presenceNeeded, chatNeeded, chatChannelsNeeded, terminalNeeded, settingsNeeded, reviewsNeeded, openTaskNumericId, activeLiveProjectId, activeLiveWorkspace, applyWorkspaceUpdate, sliceRetry, retrySlice, markChannelsFailed, workspaceEpoch])
+
+  // Old addresses (the /v3 preview prefix, v2's /dashboard/* pages) still
+  // circulate in bookmarks and messages: send them where the page lives now.
+  const legacyTarget = legacyRedirect(publicPath)
+  if (legacyTarget) {
+    return <Navigate to={`${legacyTarget}${location.search}${location.hash}`} replace />
+  }
 
   if (v3Kind === "public") {
     return <V3Public />
   }
 
-  if (publicPath === "/") {
-    // V3_DEFAULT (off until board, task and chat are ported) makes v3 home.
-    return V3_DEFAULT ? <Navigate to="/v3" replace /> : <LandingPage />
-  }
-
-  if (authMode) {
-    return <AuthPage mode={authMode} />
-  }
-
-  if (legacyDashboardRoutes[publicPath]) {
-    return <Navigate to={legacyDashboardRoutes[publicPath]} replace />
-  }
-
-  if (!isAppRoute) {
-    return <Navigate to="/" replace />
-  }
-
   if (!hasAuthSession) {
     const next = `${location.pathname}${location.search}`
-    return <Navigate to={`${v3Kind === "app" ? V3_LOGIN : "/login"}?next=${encodeURIComponent(next)}`} replace />
+    return <Navigate to={`${V3_LOGIN}?next=${encodeURIComponent(next)}`} replace />
   }
 
   if (authGateStatus !== "authenticated") {
@@ -1724,40 +1232,6 @@ function App() {
     if (currentUserId != null) void writeDefaultProjectId(currentUserId, projectId)
   }
 
-  function handleProjectChange(projectId: string) {
-    const firstTask = tasks.find((task) => task.projectId === projectId)
-    chooseProject(projectId)
-    if (firstTask) {
-      setSelectedTaskId(firstTask.id)
-    }
-    setOpenTaskId(null)
-  }
-
-  // Returns a promise that resolves once the project is created and applied to
-  // local state, and REJECTS (with a ProjectFormError carrying field errors) on
-  // failure so the dialog can show errors inline and stay open. It does NOT
-  // close the dialog — the dialog closes itself on success. The creator is now
-  // an active OWNER member, so the follow-up loadLiveWorkspace re-adds (not
-  // drops) the project when activeProjectId changes.
-  async function handleCreateProject(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const formData = new FormData(event.currentTarget)
-    const name = String(formData.get("name") ?? "").trim()
-    if (!name) return
-
-    const slug = String(formData.get("slug") ?? "").trim() || slugifyProjectName(name)
-    const description = String(formData.get("description_markdown") ?? "").trim() || "### Project\nDescribe the project mission, constraints, and operating rhythm."
-    const repositoryUrl = String(formData.get("repository_url") ?? "").trim()
-
-    const project = await createTaskflowProject({
-      name,
-      slug,
-      description_markdown: description,
-      repository_url: repositoryUrl || null,
-    })
-    adoptCreatedProject(project)
-  }
-
   /// Make a freshly created project the active one, locally and at once. Shared
   /// by v2's dialog and v3's onboarding so the two can't drift.
   function adoptCreatedProject(project: Awaited<ReturnType<typeof createTaskflowProject>>) {
@@ -1766,7 +1240,6 @@ function App() {
     setLiveSyncError(null)
     setWorkspaceProjects((current) => [...current, mappedProject])
     chooseProject(projectId)
-    setSelectedTaskId((current) => tasks.find((task) => task.projectId === projectId)?.id ?? current)
     setLiveWorkspace({
       project,
       // A brand-new project has no tasks yet, so every column total is zero.
@@ -1798,134 +1271,6 @@ function App() {
     })
   }
 
-  /// Delete the active project (owner-only server-side; a 403 surfaces in the
-  /// confirm dialog). Drops it locally at once, then reloads so the resolver
-  /// lands on another project — the deleted id is no longer in the list, so the
-  /// persisted choice falls through to the first remaining one.
-  async function handleDeleteProject() {
-    if (!activeProject) return
-    const projectId = liveId(activeProject.id)
-    if (!projectId) return
-    await deleteProject(projectId)
-    const deletedId = activeProject.id
-    setWorkspaceProjects((current) => current.filter((project) => project.id !== deletedId))
-    setTasks((current) => current.filter((task) => task.projectId !== deletedId))
-    setSelectedTaskId(null)
-    setLiveWorkspace(null)
-    rememberPersistedProjectId(null)
-    setDialogMode(null)
-    navigate("/dashboard/board")
-    void loadLiveWorkspace(null)
-  }
-
-  function handleUpdateProject(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!activeProject) return
-    const projectId = liveId(activeProject.id)
-    if (!projectId) {
-      setLiveSyncError("This project is seeded demo data. Create or select a live project before saving changes.")
-      return
-    }
-
-    const formData = new FormData(event.currentTarget)
-    const updates: TaskflowProjectUpdate = {}
-
-    if (formData.has("name")) {
-      const name = String(formData.get("name") ?? "").trim()
-      if (name) updates.name = name
-    }
-
-    if (formData.has("slug")) {
-      const slug = String(formData.get("slug") ?? "").trim()
-      if (slug) updates.slug = slugifyProjectName(slug)
-    }
-
-    if (formData.has("description_markdown")) {
-      updates.description_markdown = String(formData.get("description_markdown") ?? "").trim()
-    }
-
-    if (formData.has("repository_url")) {
-      const repositoryUrl = String(formData.get("repository_url") ?? "").trim()
-      updates.repository_url = repositoryUrl || null
-    }
-
-    if (formData.has("default_api_base_url")) {
-      const apiBase = String(formData.get("default_api_base_url") ?? "").trim()
-      updates.default_api_base_url = apiBase || null
-    }
-
-    if (formData.has("status")) {
-      const status = String(formData.get("status") ?? "active")
-      if (status === "active" || status === "paused" || status === "archived") {
-        updates.status = status
-      }
-    }
-
-    void updateTaskflowProject(projectId, updates)
-      .then((project) => {
-        setDialogMode(null)
-        setLiveSyncError(null)
-        setWorkspaceProjects((current) => {
-          const index = current.findIndex((item) => item.id === String(project.id))
-          const mapped = mapLiveProjectRow(project, index >= 0 ? current[index] : undefined, index >= 0 ? index : current.length)
-          return index >= 0 ? [...current.slice(0, index), mapped, ...current.slice(index + 1)] : [...current, mapped]
-        })
-        applyWorkspaceUpdate(project.id, (workspace) => ({ ...workspace, project }))
-      })
-      .catch((error) => {
-        setLiveSyncError(umbralErrorMessage(error, "Could not update the project."))
-      })
-  }
-
-  // Async + throwing so the dialog can surface the error inline and stay open;
-  // the dialog closes itself on success.
-  async function handleCreateInvite(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!activeProject) return
-    const projectId = liveId(activeProject.id)
-    if (!projectId) {
-      throw new Error("Select a live project before sending invites.")
-    }
-
-    const formData = new FormData(event.currentTarget)
-    const recipient = String(formData.get("recipient") ?? "").trim()
-    if (!recipient) return
-
-    const role = String(formData.get("role") ?? "developer")
-    const email = recipient.toLowerCase()
-    const displayName = String(formData.get("display_name") ?? "").trim() || recipient.split("@")[0] || recipient
-
-    const invite = await createTaskflowProjectInvite(projectId, {
-      email,
-      display_name: displayName,
-      role: toLiveInviteRole(role),
-    })
-    setLiveSyncError(null)
-    applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, invites: upsertById(workspace.invites, invite) }))
-  }
-
-  function handleArchiveProject(projectId: string) {
-    const liveProjectId = liveId(projectId)
-    if (!liveProjectId) {
-      setLiveSyncError("This project is seeded demo data. Live archive actions require a project from /api/taskflow_project/.")
-      return
-    }
-
-    void archiveTaskflowProject(liveProjectId)
-      .then((project) => {
-        setLiveSyncError(null)
-        setWorkspaceProjects((current) => {
-          const index = current.findIndex((item) => item.id === String(project.id))
-          const mapped = mapLiveProjectRow(project, index >= 0 ? current[index] : undefined, index >= 0 ? index : current.length)
-          return index >= 0 ? [...current.slice(0, index), mapped, ...current.slice(index + 1)] : [...current, mapped]
-        })
-        applyWorkspaceUpdate(project.id, (workspace) => ({ ...workspace, project }))
-      })
-      .catch((error) => {
-        setLiveSyncError(umbralErrorMessage(error, "Could not archive the project."))
-      })
-  }
-
   function placeTask(taskId: string, target: DropTarget) {
     if (!activeProject) return
     const nextTasks = reorderTasks(tasks, taskId, target)
@@ -1933,7 +1278,6 @@ function App() {
     const nextSortOrder = Math.max(0, nextProjectTasks.findIndex((task) => task.id === taskId))
 
     setTasks(nextTasks)
-    setSelectedTaskId(taskId)
 
     const taskIdNumber = liveId(taskId)
     if (usesLiveApi && taskIdNumber) {
@@ -1951,7 +1295,6 @@ function App() {
   }
 
   function openTaskDetails(taskId: string) {
-    setSelectedTaskId(taskId)
     setOpenTaskId(taskId)
     // The backend session timer creates/closes sessions server-side; an open tab
     // that missed the realtime event would show a stale (empty) session list.
@@ -2031,210 +1374,12 @@ function App() {
     const removed = tasks.find((task) => task.id === taskId)
     setTasks((current) => current.filter((task) => task.id !== taskId))
     setOpenTaskId(null)
-    setSelectedTaskId(null)
     // Only live (numeric-id) tasks hit the API; a local/mock task just drops.
     if (usesLiveApi && /^\d+$/.test(taskId)) {
       void taskflowApi.delete(taskflowTables.tasks, Number(taskId)).catch((error) => {
         if (removed) setTasks((current) => [removed, ...current])
         setLiveSyncError(umbralErrorMessage(error, "Could not delete the task."))
       })
-    }
-  }
-
-  function handleCreateTask(event: FormEvent<HTMLFormElement>, files: File[] = []) {
-    event.preventDefault()
-    if (!activeProject) return
-    const formData = new FormData(event.currentTarget)
-    const title = String(formData.get("title") ?? "").trim()
-    if (!title) return
-
-    const status = String(formData.get("status") ?? "not_started") as ColumnId
-    const priority = String(formData.get("priority") ?? "high") as Priority
-    // Owner/operator/due come from controlled state, not FormData.
-    const owner = newTaskOwner?.label || "Unassigned"
-    const [opKind, opId] = newTaskOperator.split(":")
-    const operatorUserId = opKind === "user" ? Number(opId) : null
-    const operatorAgentId = opKind === "agent" ? Number(opId) : null
-    const members = liveWorkspaceRef.current?.members ?? []
-    const agents = liveWorkspaceRef.current?.agents ?? []
-    const operatorName =
-      operatorUserId != null
-        ? members.find((m) => m.user === operatorUserId)?.display_name ?? `User #${operatorUserId}`
-        : operatorAgentId != null
-          ? agents.find((a) => a.id === operatorAgentId)?.display_name ?? `Agent #${operatorAgentId}`
-          : "human"
-    const dueIso = datetimeLocalInputToIso(newTaskDue)
-    const due = newTaskDue ? formatLiveDate(dueIso, "Unscheduled") : "Unscheduled"
-    const estimate = String(formData.get("estimate") ?? "").trim()
-    const description = String(formData.get("description") ?? "").trim()
-    const notes = String(formData.get("notes") ?? "").trim()
-    const review = String(formData.get("review") ?? "No review gate defined.").trim() || "No review gate defined."
-    const tags = String(formData.get("tags") ?? "")
-      .split(",")
-      .map((tag) => tag.trim())
-      .filter(Boolean)
-
-    // Edit mode reuses this form: same fields, same controlled owner/operator/due
-    // state. Patch the existing task instead of creating a new one.
-    if (editTaskId) {
-      const ownerInitials =
-        owner
-          .split(" ")
-          .map((part) => part[0])
-          .join("")
-          .slice(0, 2)
-          .toUpperCase() || "UN"
-      // Optimistically patch the edited fields; a live save reconciles below.
-      setTasks((currentTasks) =>
-        currentTasks.map((task) =>
-          task.id === editTaskId
-            ? {
-                ...task,
-                title,
-                description,
-                notes,
-                status,
-                priority,
-                owner,
-                ownerInitials,
-                operator: operatorAgentId != null ? "agent" : newTaskOwner ? "human" : "pair",
-                operatorName,
-                estimate: formatEstimateMinutes(parseEstimateMinutes(estimate)),
-                due,
-                review,
-                updated: "Just now",
-              }
-            : task
-        )
-      )
-      setSelectedTaskId(editTaskId)
-      setOpenTaskId(editTaskId)
-      setDialogMode(null)
-      setNewTaskOwner(null)
-      setNewTaskOperator("")
-      setNewTaskDue("")
-      const savedEditId = editTaskId
-      setEditTaskId(null)
-
-      if (usesLiveApi && /^\d+$/.test(savedEditId)) {
-        void updateTaskflowTask(Number(savedEditId), {
-          title,
-          description_markdown: description || `### Outcome\n${review}`,
-          notes_markdown: notes || null,
-          status: toLiveStatus(status),
-          priority: toLivePriority(priority),
-          assigned_user: newTaskOwner?.id ?? null,
-          assignee_label: owner,
-          operator_user: operatorUserId,
-          operator_agent_id: operatorAgentId,
-          due_at: dueIso,
-          estimate_minutes: parseEstimateMinutes(estimate),
-          review_gate: review || null,
-        })
-          .then((updatedTask) => {
-            const [mappedTask] = mapLiveTasks([updatedTask], members, agents)
-            setTasks((currentTasks) =>
-              currentTasks.map((task) => (task.id === mappedTask.id ? mappedTask : task))
-            )
-            // Refresh the RAW row store immediately. The realtime task event is
-            // id-only and lags behind a refetch, so a quick second Edit would
-            // otherwise pre-fill from the stale pre-edit row.
-            const pid = liveId(activeProject.id)
-            if (pid != null) {
-              applyWorkspaceUpdate(pid, (workspace) => ({
-                ...workspace,
-                tasks: upsertById(workspace.tasks, updatedTask),
-              }))
-            }
-            if (files.length) void handleUploadTaskAttachment(String(updatedTask.id), files)
-          })
-          .catch((error) => {
-            setLiveSyncError(umbralErrorMessage(error, "Could not save the task changes."))
-          })
-      }
-      return
-    }
-
-    const newTask: Task = {
-      id: `task-${Math.floor(Date.now() / 1000)}`,
-      projectId: activeProject.id,
-      title,
-      description,
-      notes,
-      status,
-      priority,
-      owner,
-      ownerInitials: owner
-        .split(" ")
-        .map((part) => part[0])
-        .join("")
-        .slice(0, 2)
-        .toUpperCase() || "UN",
-      operator: operatorAgentId != null ? "agent" : newTaskOwner ? "human" : "pair",
-      operatorName,
-      createdBy:
-        members.find((m) => m.user === currentUser?.id)?.display_name ??
-        currentUser?.username ??
-        currentUser?.email ??
-        "You",
-      estimate: formatEstimateMinutes(parseEstimateMinutes(estimate)),
-      updated: "Just now",
-      due,
-      tags: tags.length ? tags : ["planning"],
-      blockers: [],
-      review,
-      history: ["Task created from the project workspace form."],
-    }
-
-    setTasks((currentTasks) => [newTask, ...currentTasks])
-    setSelectedTaskId(newTask.id)
-    setOpenTaskId(newTask.id)
-    setDialogMode(null)
-    setNewTaskOwner(null)
-    setNewTaskOperator("")
-    setNewTaskDue("")
-
-    const projectId = liveId(activeProject.id)
-    if (usesLiveApi && projectId) {
-      void createTaskflowTask({
-        project: projectId,
-        title,
-        description_markdown: description || `### Outcome\n${review}`,
-        notes_markdown: notes || null,
-        status: toLiveStatus(status),
-        priority: toLivePriority(priority),
-        sort_order: projectTasks.length,
-        assigned_user: newTaskOwner?.id ?? null,
-        assignee_label: owner,
-        operator_user: operatorUserId,
-        operator_agent_id: operatorAgentId,
-        due_at: dueIso,
-        estimate_minutes: parseEstimateMinutes(estimate),
-        review_gate: review || null,
-        created_by: currentUser?.id ?? null,
-      })
-        .then((createdTask) => {
-          const [mappedTask] = mapLiveTasks(
-            [createdTask],
-            liveWorkspaceRef.current?.members ?? [],
-            liveWorkspaceRef.current?.agents ?? []
-          )
-          setTasks((currentTasks) => [mappedTask, ...currentTasks.filter((task) => task.id !== newTask.id)])
-          setSelectedTaskId(mappedTask.id)
-          setOpenTaskId(mappedTask.id)
-          // Add the new raw row so a follow-up Edit pre-fills correctly without
-          // waiting for the realtime create event to round-trip.
-          if (projectId != null) {
-            applyWorkspaceUpdate(projectId, (workspace) => ({
-              ...workspace,
-              tasks: upsertById(workspace.tasks, createdTask),
-            }))
-          }
-          if (files.length) void handleUploadTaskAttachment(String(createdTask.id), files)
-        })
-        .catch((error) => {
-          setLiveSyncError(umbralErrorMessage(error, "Could not create the live task."))
-        })
     }
   }
 
@@ -2357,61 +1502,6 @@ function App() {
       })
   }
 
-  function handleReviewDecision(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!reviewTask) return
-    const formData = new FormData(event.currentTarget)
-    // A failure is already surfaced as the sync error; nothing more to do here.
-    decideReview(reviewTask.id, String(formData.get("decision") ?? "approve") as ReviewChoice, String(formData.get("note") ?? "")).catch(() => {})
-    setDialogMode(null)
-    setReviewTaskId(null)
-  }
-
-  /// Record a human review decision on a task — from the decision dialog or
-  /// the Reviews page's sheet. Resolves once the server has it, and rejects
-  /// with the reason when it could not be saved, so a caller can say so.
-  async function decideReview(taskId: string, decision: ReviewChoice, rawNote: string): Promise<void> {
-    const note = rawNote.trim()
-    const next = decision === "approve" ? "done" : decision === "changes" ? "in_progress" : "blocked"
-
-    setTasks((currentTasks) =>
-      currentTasks.map((task) =>
-        task.id === taskId
-          ? {
-              ...task,
-              status: next,
-              updated: "Just now",
-              history: [
-                `Human review ${decision === "approve" ? "approved" : decision === "changes" ? "requested changes" : "blocked"}${note ? `: ${note}` : "."}`,
-                ...task.history,
-              ],
-            }
-          : task
-      )
-    )
-    const reviewTaskIdNumber = liveId(taskId)
-    if (usesLiveApi && reviewTaskIdNumber) {
-      try {
-        // approve/changes are real review DECISIONS: the review endpoint records the
-        // review row, transitions the task, and posts the report-back to the agent.
-        // "blocked" is a plain status change, not a review — keep the direct update.
-        if (decision === "approve" || decision === "changes") {
-          await submitTaskReview(
-            reviewTaskIdNumber,
-            decision === "approve" ? "approved" : "changes_requested",
-            note || undefined
-          )
-        } else {
-          await updateTaskflowTask(reviewTaskIdNumber, { status: toLiveStatus(next) })
-        }
-      } catch (error) {
-        const message = umbralErrorMessage(error, "Could not persist the review decision.")
-        setLiveSyncError(message)
-        throw new Error(message, { cause: error })
-      }
-    }
-  }
-
   async function handleLogout(to = "/login") {
     // This account's local copy goes with the session.
     if (currentUser) await clearLocalCache(currentUser.id)
@@ -2421,564 +1511,68 @@ function App() {
     navigate(to, { replace: true })
   }
 
-  if (v3Kind === "app") {
-    // Plain object, no hook: this branch sits after the early returns, and v3
-    // re-renders with App anyway, so memoising would buy nothing.
-    const v3Workspace: V3Workspace = {
-      currentUser,
-      projects: sidebarProjects,
-      activeProject: activeProject ?? null,
-      projectTasks,
-      realtimeStatus,
-      isSyncing: isLiveSyncing,
-      counts: { pendingReviews, pendingInvites, designUnread, onlineAgents: activeProject?.agentsOnline ?? 0 },
-      live: activeLiveWorkspace ?? null,
-      board: {
-        total: projectTaskTotal,
-        columnTotals: activeLiveWorkspace?.taskCounts ?? {},
-        loadingColumns,
-        syncError: liveSyncError,
-        placeTask,
-        loadMore: (columnId, loaded) => void loadMoreBoardColumn(columnId, loaded),
-        statusCounts: activeLiveWorkspace?.statusCounts ?? null,
-        fetchTasks: fetchBoardTasks,
+  // Plain object, no hook: this branch sits after the early returns, and v3
+  // re-renders with App anyway, so memoising would buy nothing.
+  const v3Workspace: V3Workspace = {
+    currentUser,
+    projects: sidebarProjects,
+    activeProject: activeProject ?? null,
+    projectTasks,
+    realtimeStatus,
+    isSyncing: isLiveSyncing,
+    counts: { pendingReviews, pendingInvites, designUnread, onlineAgents: activeProject?.agentsOnline ?? 0 },
+    live: activeLiveWorkspace ?? null,
+    board: {
+      total: projectTaskTotal,
+      columnTotals: activeLiveWorkspace?.taskCounts ?? {},
+      loadingColumns,
+      syncError: liveSyncError,
+      placeTask,
+      loadMore: (columnId, loaded) => void loadMoreBoardColumn(columnId, loaded),
+      statusCounts: activeLiveWorkspace?.statusCounts ?? null,
+      fetchTasks: fetchBoardTasks,
+    },
+    task: {
+      open: (taskId) => {
+        if (taskId) openTaskDetails(taskId)
+        else setOpenTaskId(null)
       },
-      task: {
-        open: (taskId) => {
-          if (taskId) openTaskDetails(taskId)
-          else setOpenTaskId(null)
-        },
-        current: openTaskResolved ?? null,
-        offBoard: openTaskOffBoard,
-        live: sheetWorkspace ?? null,
-        patch: patchLiveTask,
-        move: moveTask,
-        remove: handleDeleteTask,
-        comment: async (taskId, body) => {
-          const projectId = activeProject ? liveId(activeProject.id) : null
-          const id = liveId(taskId)
-          if (projectId === null || id === null) throw new Error("Save this project before commenting on its tasks.")
-          await recordTaskSessionActivity(projectId, id, "commented", body)
-        },
-        upload: (taskId, files) => handleUploadTaskAttachment(taskId, files),
-        create: createLiveTask,
-        sessions: { start: handleStartTaskSession, pause: handlePauseTaskSession, stop: handleStopTaskSession },
+      current: openTaskResolved ?? null,
+      offBoard: openTaskOffBoard,
+      live: sheetWorkspace ?? null,
+      patch: patchLiveTask,
+      move: moveTask,
+      remove: handleDeleteTask,
+      comment: async (taskId, body) => {
+        const projectId = activeProject ? liveId(activeProject.id) : null
+        const id = liveId(taskId)
+        if (projectId === null || id === null) throw new Error("Save this project before commenting on its tasks.")
+        await recordTaskSessionActivity(projectId, id, "commented", body)
       },
-      chooseProject,
-      createProject: async (input) => {
-        const project = await createTaskflowProject(input)
-        adoptCreatedProject(project)
-        return { id: String(project.id) }
-      },
-      setChatSurfaceMounted,
-      refresh: () => void loadLiveWorkspace(activeProjectId),
-      applyLiveUpdate: (updater) => {
-        if (activeLiveProjectId) applyWorkspaceUpdate(activeLiveProjectId, updater)
-      },
-      reloadLive: () => loadLiveWorkspace(activeProjectId),
-      logout: () => handleLogout(V3_LOGIN),
-    }
-    return (
-      <V3WorkspaceContext.Provider value={v3Workspace}>
-        <V3App />
-      </V3WorkspaceContext.Provider>
-    )
+      upload: (taskId, files) => handleUploadTaskAttachment(taskId, files),
+      create: createLiveTask,
+      sessions: { start: handleStartTaskSession, pause: handlePauseTaskSession, stop: handleStopTaskSession },
+    },
+    chooseProject,
+    createProject: async (input) => {
+      const project = await createTaskflowProject(input)
+      adoptCreatedProject(project)
+      return { id: String(project.id) }
+    },
+    setChatSurfaceMounted,
+    refresh: () => void loadLiveWorkspace(activeProjectId),
+    applyLiveUpdate: (updater) => {
+      if (activeLiveProjectId) applyWorkspaceUpdate(activeLiveProjectId, updater)
+    },
+    reloadLive: () => loadLiveWorkspace(activeProjectId),
+    logout: () => handleLogout(V3_LOGIN),
   }
-
   return (
-    <TaskChipContext.Provider value={openTaskById}>
-     <GithubRepoContext.Provider value={activeLiveWorkspace?.project.github_repo ?? null}>
-     <ChatDockContext.Provider value={chatDockApi}>
-    <SidebarProvider className="h-svh overflow-hidden">
-      <AppSidebar
-        projects={sidebarProjects}
-        activeProjectId={activeProject?.id ?? ""}
-        currentUser={currentUser}
-        pendingReviews={pendingReviews}
-        pendingInvites={pendingInvites}
-        designUnread={designUnread}
-        myInviteCount={myInviteCount}
-        onlineAgents={activeProject?.agentsOnline ?? 0}
-        onProjectChange={handleProjectChange}
-        onNewProject={() => setDialogMode("new-project")}
-        onInviteProject={(projectId) => {
-          handleProjectChange(projectId)
-          setDialogMode("invite")
-        }}
-        onArchiveProject={handleArchiveProject}
-        onNavigate={(to) => navigate(to)}
-        onLogout={() => void handleLogout()}
-      />
-      <SidebarInset className="h-svh min-w-0 overflow-hidden">
-        <header className="sticky top-0 z-50 flex h-14 shrink-0 items-center gap-3 border-b border-border/70 bg-background/95 px-4 backdrop-blur sm:px-6 lg:px-8">
-          <SidebarTrigger />
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <div className="hidden min-w-0 items-center gap-2 text-sm text-muted-foreground sm:flex">
-              <KanbanSquareIcon className="size-4" />
-              <span>TaskFlow</span>
-              <span>/</span>
-              <span className="truncate font-medium text-foreground">{activeProject?.name ?? "No project"}</span>
-            </div>
-            <div className="relative ml-auto hidden w-full max-w-80 md:block">
-              <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input className="h-9 pl-8" placeholder="Search tasks, agents, activity" />
-            </div>
-          </div>
-          {usesLiveApi ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadLiveWorkspace(activeProjectId)}
-              disabled={isLiveSyncing}
-              title={
-                realtimeStatus === "reconnecting"
-                  ? "The live feed dropped and is reconnecting. Click to refetch now."
-                  : "Live realtime feed"
-              }
-              className={cn(realtimeStatus === "reconnecting" && "border-amber-300 text-amber-800")}
-            >
-              {/* A truthful status dot: green when live, amber+pulse while
-                  reconnecting, so a dead feed is visible instead of silently stale. */}
-              <span
-                className={cn(
-                  "size-2 rounded-full",
-                  isLiveSyncing || realtimeStatus === "connecting"
-                    ? "animate-pulse bg-muted-foreground"
-                    : realtimeStatus === "reconnecting"
-                      ? "animate-pulse bg-amber-500"
-                      : "bg-emerald-500"
-                )}
-              />
-              {isLiveSyncing
-                ? "Syncing"
-                : realtimeStatus === "reconnecting"
-                  ? "Reconnecting"
-                  : realtimeStatus === "connecting"
-                    ? "Connecting"
-                    : "Live"}
-            </Button>
-          ) : (
-            <Button variant="outline" size="sm" onClick={() => void loadLiveWorkspace(activeProjectId)} disabled={isLiveSyncing}>
-              <BellIcon />
-              Sync
-            </Button>
-          )}
-          {activeProject ? <GithubHeaderButton project={activeProject} /> : null}
-          {activeProject ? (
-            <Button size="sm" onClick={() => { setComposeSeed(null); setDialogMode("new-task") }}>
-              <PlusIcon />
-              New Task
-            </Button>
-          ) : null}
-        </header>
-
-        <main className="h-[calc(100svh-3.5rem)] min-h-0 flex-1 overflow-y-auto bg-background">
-          <Routes>
-            <Route path="/dashboard" element={<Navigate to="/dashboard/board" replace />} />
-            <Route
-              path="/dashboard/overview"
-              element={
-                <OverviewPage
-                  projectId={activeProject ? liveId(activeProject.id) : null}
-                  currentUserId={currentUser?.id ?? null}
-                />
-              }
-            />
-            <Route
-              path="/dashboard/media"
-              element={
-                <MediaPage
-                  projectId={activeProject ? liveId(activeProject.id) : null}
-                  channelName={mediaChannelName}
-                  onOpenTask={(taskId) => {
-                    navigate("/dashboard/board")
-                    setOpenTaskId(String(taskId))
-                  }}
-                  onOpenChannel={() => navigate("/dashboard/agents")}
-                />
-              }
-            />
-            <Route path="/dashboard/board" element={!activeProject ? (
-          <NoProjectEmptyState onNewProject={() => setDialogMode("new-project")} syncing={isLiveSyncing} />
-        ) : (
-          <TaskBoard
-            tasks={projectTasks}
-            total={projectTaskTotal}
-            selectedTaskId={selectedTask?.id ?? null}
-            loadingColumns={loadingColumns}
-            columnTotals={activeLiveWorkspace?.taskCounts}
-            syncError={liveSyncError}
-            onOpenTask={onBoardOpenTask}
-            onPlaceTask={onBoardPlaceTask}
-            onLoadMore={onBoardLoadMore}
-            headerActions={boardHeaderActions}
-          />
-        )} />
-            <Route
-              path="/dashboard/agents"
-              element={
-                activeProject ? (
-                  <AgentsPage
-                    project={activeProject}
-                    liveWorkspace={activeLiveWorkspace}
-                    currentUser={currentUser}
-                    onWorkspaceUpdate={(updater) => {
-                      if (activeLiveProjectId) applyWorkspaceUpdate(activeLiveProjectId, updater)
-                    }}
-                    onRefreshWorkspace={() => loadLiveWorkspace(activeProjectId)}
-                    onActive={setChatSurfaceMounted}
-                    onComposeTask={composeTaskFromMessage}
-                  />
-                ) : (
-                  <NoProjectEmptyState onNewProject={() => setDialogMode("new-project")} syncing={isLiveSyncing} />
-                )
-              }
-            >
-              <Route index element={<AgentsConversationEmpty />} />
-              <Route path=":conversationId" element={<AgentsConversationRoute />} />
-            </Route>
-            <Route
-              path="/dashboard/toolbox"
-              element={
-                activeProject ? (
-                  <ToolboxPage projectId={activeProject ? Number(liveId(activeProject.id)) : null} />
-                ) : (
-                  <NoProjectEmptyState onNewProject={() => setDialogMode("new-project")} syncing={isLiveSyncing} />
-                )
-              }
-            />
-            <Route
-              path="/dashboard/reviews"
-              element={
-                activeProject ? (
-                  <ReviewsPage
-                    tasks={projectTasks.filter((task) => task.status === "review")}
-                    allTasks={projectTasks}
-                    reviews={reviewFeed}
-                    onDecide={decideReview}
-                    onOpenTask={(taskId) => {
-                      const id = liveId(taskId)
-                      if (id) openTaskById(id)
-                    }}
-                  />
-                ) : (
-                  <NoProjectEmptyState onNewProject={() => setDialogMode("new-project")} syncing={isLiveSyncing} />
-                )
-              }
-            />
-            <Route path="/dashboard/history" element={<Navigate to="/dashboard/activity" replace />} />
-            <Route
-              path="/dashboard/activity"
-              element={
-                activeProject ? (
-                  <ActivityLogPage
-                    title="Activity"
-                    events={activityEvents}
-                    page={activityPage}
-                    totalPages={activityTotalPages}
-                    totalCount={activityTotal}
-                    tool={activityTool}
-                    tools={activityToolOptions}
-                    loading={loadingOlder}
-                    onPageChange={(next) => void loadActivityPage(next, activityTool)}
-                    onToolChange={(next) => void loadActivityPage(1, next)}
-                  />
-                ) : (
-                  <NoProjectEmptyState onNewProject={() => setDialogMode("new-project")} syncing={isLiveSyncing} />
-                )
-              }
-            />
-            <Route
-              path="/dashboard/invites"
-              element={
-                activeProject ? (
-                  <InvitesPage
-                    project={activeProject}
-                    members={activeLiveWorkspace?.members ?? []}
-                    invites={projectInviteRecords}
-                    currentUser={currentUser}
-                    onInvite={() => setDialogMode("invite")}
-                    onRevoke={async (inviteId) => {
-                      const projectId = liveId(activeProject.id)
-                      if (!projectId) return
-                      const invite = await revokeTaskflowProjectInvite(projectId, Number(inviteId))
-                      applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, invites: upsertById(workspace.invites, invite) }))
-                    }}
-                  />
-                ) : (
-                  <NoProjectEmptyState onNewProject={() => setDialogMode("new-project")} syncing={isLiveSyncing} />
-                )
-              }
-            />
-            <Route path="/dashboard/settings" element={<Navigate to="/dashboard/api" replace />} />
-            <Route
-              path="/dashboard/design"
-              element={
-                <DesignSurfacePage
-                  projectId={activeProject ? Number(liveId(activeProject.id)) : null}
-                  // `?? null`, not a bare `activeProject`: the resolver answers
-                  // null for an empty list, and the type now says so honestly.
-                  // Before, `workspaceProjects[0]` was *typed* Project while
-                  // being undefined on an empty array.
-                  project={activeProject ?? null}
-                  liveWorkspace={activeLiveWorkspace}
-                  currentUser={currentUser}
-                  onWorkspaceUpdate={(updater) => {
-                    if (activeLiveProjectId) applyWorkspaceUpdate(activeLiveProjectId, updater)
-                  }}
-                  onRefreshWorkspace={() => loadLiveWorkspace(activeProjectId)}
-                  onComposeTask={composeTaskFromMessage}
-                  // #662: the toolbar's Board button — the board as a dialog,
-                  // without leaving the design page.
-                  onOpenBoard={() => setBoardDialogOpen(true)}
-                />
-              }
-            />
-            <Route
-              path="/dashboard/api/new"
-              element={
-                activeProject ? (
-                  <AgentNewPage
-                    project={activeProject}
-                    workspace={activeLiveWorkspace}
-                    currentUser={currentUser}
-                    onWorkspaceUpdate={applyWorkspaceUpdate}
-                  />
-                ) : (
-                  <NoProjectEmptyState onNewProject={() => setDialogMode("new-project")} syncing={isLiveSyncing} />
-                )
-              }
-            />
-            <Route
-              path="/dashboard/api"
-              element={
-                activeProject ? (
-                  <ApiBasePage
-                    project={activeProject}
-                    workspace={activeLiveWorkspace}
-                    currentUser={currentUser}
-                    onContract={() => setDialogMode("api-contract")}
-                    onUpdateProject={handleUpdateProject}
-                    onWorkspaceUpdate={applyWorkspaceUpdate}
-                  />
-                ) : (
-                  <NoProjectEmptyState onNewProject={() => setDialogMode("new-project")} syncing={isLiveSyncing} />
-                )
-              }
-            />
-            <Route path="/dashboard/*" element={<Navigate to="/dashboard/board" replace />} />
-            <Route path="/account" element={<AccountLayout pendingInvites={myInviteCount} />}>
-              <Route index element={<Navigate to="/account/profile" replace />} />
-              <Route path="profile" element={<ProfilePage currentUser={currentUser} projects={accountProjects} />} />
-              <Route path="settings" element={<SettingsPage projects={accountProjects} />} />
-              <Route
-                path="invitations"
-                element={
-                  <InvitationsPage
-                    onAccepted={() => {
-                      void loadLiveWorkspace(activeProjectId)
-                      void refreshMyInviteCount()
-                    }}
-                    onDeclined={() => void refreshMyInviteCount()}
-                  />
-                }
-              />
-              <Route path="security" element={<SecurityPage />} />
-              <Route path="*" element={<Navigate to="/account/profile" replace />} />
-            </Route>
-          </Routes>
-
-          {/* #662: the board dialog. Renders the SAME TaskBoard the board route
-              does, so cards, drag-and-drop, filters and pagination behave
-              identically; the task sheet it opens stacks on top, because that
-              sheet is App's own. */}
-          <BoardDialog
-            open={boardDialogOpen}
-            onOpenChange={setBoardDialogOpen}
-            tasks={projectTasks}
-            total={projectTaskTotal}
-            selectedTaskId={selectedTask?.id ?? null}
-            loadingColumns={loadingColumns}
-            columnTotals={activeLiveWorkspace?.taskCounts}
-            syncError={liveSyncError}
-            onOpenTask={onBoardOpenTask}
-            onPlaceTask={onBoardPlaceTask}
-            onLoadMore={onBoardLoadMore}
-            // The task sheet opened from this board is the top layer; Escape
-            // closes it first (see the sheet's own Escape handling).
-            blockEscape={openTaskResolved != null}
-            headerActions={boardDialogHeaderActions}
-          />
-        </main>
-      </SidebarInset>
-      {openTaskRef && openTaskRef.kind !== "ready" ? (
-        <TaskRefNotice
-          state={openTaskRef}
-          onClose={() => setOpenTaskId(null)}
-          onSwitchProject={(projectId) => {
-            // Keep openTaskId set: once the new project's tasks land the
-            // resolver flips to "ready" and the sheet opens on its own.
-            chooseProject(projectId)
-          }}
-        />
-      ) : null}
-      {openTaskRef?.kind === "ready" && openTaskResolved && activeProject ? (
-        <TaskDetailSheet
-          // Keyed on the task id so opening a DIFFERENT task remounts the
-          // subtree. Without it, `MessageAttachments` keeps its `activeIndex`
-          // while its `attachments` prop is swapped underneath — so a TASK#n
-          // chip clicked inside an open preview silently retargets the preview
-          // at the new task's attachment at that index, or unmounts it when the
-          // new task has none. Either way the reader loses the document they
-          // were reading, which is the failure 32da9af exists to prevent.
-          key={openTaskResolved.id}
-          task={openTaskResolved}
-          offBoard={openTaskOffBoard}
-          project={activeProject}
-          projectTasks={projectTasks}
-          // #56: the sheet reads the workspace with THIS task's task-scoped detail
-          // overlaid, so its "No X yet" states reflect the whole task, not a
-          // capped project-wide page.
-          liveWorkspace={sheetWorkspace}
-          onClose={() => setOpenTaskId(null)}
-          onEdit={() => {
-            const row = activeLiveWorkspace?.tasks.find((task) => String(task.id) === openTaskResolved.id)
-            if (!row) return
-            const editMembers = activeLiveWorkspace?.members ?? []
-            setNewTaskOwner(
-              row.assigned_user != null
-                ? {
-                    id: row.assigned_user,
-                    label:
-                      editMembers.find((member) => member.user === row.assigned_user)?.display_name ??
-                      `User #${row.assigned_user}`,
-                  }
-                : null
-            )
-            setNewTaskOperator(
-              row.operator_user != null
-                ? `user:${row.operator_user}`
-                : row.operator_agent_id != null
-                  ? `agent:${row.operator_agent_id}`
-                  : ""
-            )
-            setNewTaskDue(row.due_at ? isoToDatetimeLocalInput(row.due_at) : "")
-            setEditTaskId(openTaskResolved.id)
-            setDialogMode("edit-task")
-          }}
-          onDelete={() => handleDeleteTask(openTaskResolved.id)}
-          onMove={(status) => moveTask(openTaskResolved.id, status)}
-          onOpenTask={(taskId) => openTaskDetails(taskId)}
-          onOpenReview={() => {
-            setReviewTaskId(openTaskResolved.id)
-            setDialogMode("review-decision")
-          }}
-          onOpenMessage={() => navigate("/dashboard/agents")}
-          onStartSession={handleStartTaskSession}
-          onPauseSession={handlePauseTaskSession}
-          onStopSession={handleStopTaskSession}
-          onUploadAttachment={(files) => void handleUploadTaskAttachment(openTaskResolved.id, files)}
-          onAddComment={async (body) => {
-            const projectId = liveId(activeProject.id)
-            const taskId = liveId(openTaskResolved.id)
-            if (projectId === null || taskId === null) {
-              throw new Error("Save this project before commenting on its tasks.")
-            }
-            await recordTaskSessionActivity(projectId, taskId, "commented", body)
-          }}
-        />
-      ) : null}
-      <TaskSessionDock
-        tasks={projectTasks}
-        liveWorkspace={activeLiveWorkspace}
-        // #663: the launcher below occupies the same corner while it shows.
-        stackedAbove={showChatLauncher}
-        besideDock={Boolean(activeProject) && dockOpen}
-        onOpenTask={onBoardOpenTask}
-        onStartSession={handleStartTaskSession}
-        onPauseSession={handlePauseTaskSession}
-        onStopSession={handleStopTaskSession}
-      />
-      <WorkspaceDialog
-        key={dialogMode === "new-task" && composeSeed ? `new-task-${composeSeed.nonce}` : (dialogMode ?? "closed")}
-        mode={dialogMode}
-        activeProject={activeProject}
-        reviewTask={reviewTask}
-        editTask={
-          dialogMode === "new-task"
-            ? composeSeed
-              ? {
-                  title: composeSeed.title,
-                  status: "not_started" as ColumnId,
-                  priority: "high" as Priority,
-                  estimate: "",
-                  description: composeSeed.description,
-                  notes: "",
-                  review: "",
-                }
-              : undefined
-            : editTaskSeed
-        }
-        members={activeLiveWorkspace?.members ?? []}
-        agents={activeLiveWorkspace?.agents ?? []}
-        taskOwner={newTaskOwner}
-        onTaskOwnerChange={setNewTaskOwner}
-        taskOperator={newTaskOperator}
-        onTaskOperatorChange={setNewTaskOperator}
-        taskDue={newTaskDue}
-        onTaskDueChange={setNewTaskDue}
-        onClose={() => {
-          setDialogMode(null)
-          setReviewTaskId(null)
-          setEditTaskId(null)
-        }}
-        onEditProject={() => setDialogMode("edit-project")}
-        onCreateTask={handleCreateTask}
-        onCreateProject={handleCreateProject}
-        onUpdateProject={handleUpdateProject}
-        onDeleteProject={handleDeleteProject}
-        onCreateInvite={handleCreateInvite}
-        onReviewDecision={handleReviewDecision}
-      />
-      {/* #55: chat lives over the page, not on a route of its own — the whole
-          point is not losing your place on the board to send one message. */}
-      {activeProject && dockOpen ? (
-        <ChatDock
-          project={activeProject}
-          liveWorkspace={activeLiveWorkspace}
-          currentUser={currentUser}
-          onWorkspaceUpdate={(updater) => {
-            if (activeLiveProjectId) applyWorkspaceUpdate(activeLiveProjectId, updater)
-          }}
-          onRefreshWorkspace={() => loadLiveWorkspace(activeProjectId)}
-          chatId={dockChatId}
-          onChangeChat={setDockChatId}
-          onComposeTask={composeTaskFromMessage}
-          onClose={() => setDockOpen(false)}
-        />
-      ) : null}
-      {/* No launcher on the Agents page: it already IS the chat, so a floating
-          button to open a smaller copy of it is just clutter. Keyed on the same
-          signals the `chat` gate reads — the mount is the honest one, the path
-          check covers the frame before it mounts. This click is also what loads
-          the chat slice now, so the button is the dock's own fetch trigger. */}
-      {showChatLauncher ? (
-        <button
-          type="button"
-          className="fixed bottom-4 right-4 z-[60] flex cursor-pointer items-center gap-1.5 rounded-3xl bg-primary px-3 py-3.5 text-sm font-medium text-primary-foreground shadow-lg transition hover:opacity-90"
-          onClick={() => setDockOpen(true)}
-          title="Open chat"
-        >
-          <MessageSquareIcon className="size-4" />
-          Chat
-        </button>
-      ) : null}
-    </SidebarProvider>
-     </ChatDockContext.Provider>
-     </GithubRepoContext.Provider>
-    </TaskChipContext.Provider>
+    <V3WorkspaceContext.Provider value={v3Workspace}>
+      <V3App />
+    </V3WorkspaceContext.Provider>
   )
-}
 
+}
 
 export default App

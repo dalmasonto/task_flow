@@ -1,4 +1,4 @@
-import { type AgentsOutletContext } from "@/pages/agents"
+import { type AgentsOutletContext } from "@/components/chat/conversation-view"
 import { PROJECT_ROOM_TITLE, type AgentChatContext, type MessagePriority, type Project, type TargetMember } from "@/lib/workspace-view"
 import { addChannelMember, answerAgentPrompt, cancelAgentPrompt, reopenAgentPrompt, createTaskflowChannel, editTaskflowAgentMessage, fetchAttachmentsForMessages, fetchChannelMessages, fetchChannelMessagesSince, sendTaskflowAgentMessage, type TaskflowWorkspace } from "@/lib/taskflow-api"
 import { addPending, dismissPending, findPending, isPending, markFailed, markRetrying, reconcile, type PendingAttachment } from "@/lib/message-store"

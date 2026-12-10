@@ -86,7 +86,7 @@ export function AgentKeyRow({ agent, keyRow, canManage, canKeys, open, onToggle,
         <ActorAvatar model={guessModel(agent.display_name)} name={agent.display_name} size="sm" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">
-            <Link to={`/v3/agents/${agent.id}`} className="underline-offset-4 hover:underline">
+            <Link to={`/agents/${agent.id}`} className="underline-offset-4 hover:underline">
               {agent.display_name}
             </Link>
           </p>
@@ -104,7 +104,7 @@ export function AgentKeyRow({ agent, keyRow, canManage, canKeys, open, onToggle,
           </p>
         </div>
         {!embedded ? (
-          <Button size="sm" variant="ghost" nativeButton={false} render={<Link to={`/v3/agents/${agent.id}`} />}>
+          <Button size="sm" variant="ghost" nativeButton={false} render={<Link to={`/agents/${agent.id}`} />}>
             Open agent
             <ChevronRightIcon />
           </Button>
@@ -239,7 +239,7 @@ export function ApiKeysPage() {
     <V3Shell
       title="API keys"
       actions={
-        <Button size="sm" nativeButton={false} render={<Link to="/v3/api-keys/new" />}>
+        <Button size="sm" nativeButton={false} render={<Link to="/api-keys/new" />}>
           <PlusIcon />
           Add agent
         </Button>
@@ -265,7 +265,7 @@ export function ApiKeysPage() {
               <EmptyDescription>Add an agent to get its key. The key is shown once, when it&apos;s made.</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Button nativeButton={false} render={<Link to="/v3/api-keys/new" />}>
+              <Button nativeButton={false} render={<Link to="/api-keys/new" />}>
                 Add agent
               </Button>
             </EmptyContent>

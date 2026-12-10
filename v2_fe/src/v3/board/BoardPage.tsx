@@ -39,8 +39,8 @@ export function ViewTabs({ active }: { active: "board" | "list" }) {
     <div className="inline-flex rounded-md border border-border p-0.5 text-sm" role="tablist" aria-label="View">
       {(
         [
-          ["board", "/v3/board", ColumnsIcon, "Board"],
-          ["list", "/v3/board/list", ListIcon, "List"],
+          ["board", "/board", ColumnsIcon, "Board"],
+          ["list", "/board/list", ListIcon, "List"],
         ] as const
       ).map(([id, to, Icon, label]) => (
         <Link
@@ -231,7 +231,7 @@ export function BoardToolbar({
 export function NewTaskButton() {
   return (
     <>
-      <Button variant="ghost" size="sm" render={<Link to="/v3/sessions" />} nativeButton={false} className="hidden sm:inline-flex">
+      <Button variant="ghost" size="sm" render={<Link to="/sessions" />} nativeButton={false} className="hidden sm:inline-flex">
         <TimerIcon />
         Sessions
       </Button>
@@ -260,7 +260,7 @@ function BoardEmpty() {
           <PlusIcon />
           Create your first task
         </Button>
-        <Button variant="outline" className="w-full" render={<Link to="/v3/chat" />} nativeButton={false}>
+        <Button variant="outline" className="w-full" render={<Link to="/chat" />} nativeButton={false}>
           Ask an agent to propose tasks
         </Button>
         <p className="pt-2 text-xs text-muted-foreground">
@@ -341,7 +341,7 @@ export function BoardPage() {
           <EmptyDescription>A board belongs to a project. Create one to start.</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button onClick={() => navigate("/v3/projects/new")}>
+          <Button onClick={() => navigate("/projects/new")}>
             <PlusIcon />
             New project
           </Button>

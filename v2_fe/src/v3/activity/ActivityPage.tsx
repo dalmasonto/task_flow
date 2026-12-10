@@ -187,7 +187,7 @@ export function ActivityPage() {
               <EmptyDescription>Every task change, review, tool call and message from people and agents lands here as it happens.</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Button render={<Link to="/v3/api-keys/new" />} nativeButton={false}>
+              <Button render={<Link to="/api-keys/new" />} nativeButton={false}>
                 <BotIcon />
                 Connect an agent
               </Button>

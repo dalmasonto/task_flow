@@ -71,7 +71,7 @@ export function ActorDetails({ actor, onBack, onMessage }: { actor: Actor; onBac
               <MessageSquareIcon />
               Message {a.display_name}
             </Button>
-            <Button variant="outline" nativeButton={false} render={<Link to={`/v3/agents/${a.id}`} />}>
+            <Button variant="outline" nativeButton={false} render={<Link to={`/agents/${a.id}`} />}>
               <BotIcon />
               Open agent page
             </Button>
@@ -103,7 +103,7 @@ export function ActorDetails({ actor, onBack, onMessage }: { actor: Actor; onBac
         </dl>
         <div className="mt-6 grid gap-2">
           {me ? (
-            <Button variant="outline" nativeButton={false} render={<Link to="/v3/account/profile" />}>
+            <Button variant="outline" nativeButton={false} render={<Link to="/account/profile" />}>
               <UserIcon />
               Your profile
             </Button>

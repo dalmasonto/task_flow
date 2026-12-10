@@ -64,7 +64,7 @@ export function sidebarRooms(live: TaskflowWorkspace | null, user: AuthUser | nu
   return byMarks(rows.map((c) => ({ c, channel: c.liveChannelId })), summary).map(({ c }) => ({
     id: c.id,
     title: c.title,
-    href: `/v3/chat/${chatIdToSlug(c.id)}`,
+    href: `/chat/${chatIdToSlug(c.id)}`,
     ...counts(summary, c.liveChannelId),
     agentModel: null,
     agentId: null,
@@ -83,7 +83,7 @@ export function sidebarDms(live: TaskflowWorkspace | null, user: AuthUser | null
     return {
       id: c.id,
       title: c.title,
-      href: `/v3/chat/${chatIdToSlug(c.id)}`,
+      href: `/chat/${chatIdToSlug(c.id)}`,
       ...counts(summary, c.liveChannelId),
       agentModel: agent ? (guessModel(agent.runtime) ?? guessModel(agent.display_name)) : null,
       agentId: agent?.id ?? null,

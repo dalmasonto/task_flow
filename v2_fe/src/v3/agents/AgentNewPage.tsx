@@ -130,7 +130,7 @@ export function AgentNewPage() {
             <ConnectionWatch agentId={made.agent_id} name={made.display_name} />
           </section>
           <div className="flex gap-2">
-            <Button render={<Link to={`/v3/agents/${made.agent_id}`} />} nativeButton={false}>
+            <Button render={<Link to={`/agents/${made.agent_id}`} />} nativeButton={false}>
               Open {made.display_name}
             </Button>
             <Button variant="ghost" onClick={() => setMade(null)}>
@@ -202,7 +202,7 @@ export function AgentNewPage() {
           </FieldSet>
         </FieldGroup>
         <div className="flex justify-end gap-2 border-t border-border pt-4">
-          <Button variant="ghost" render={<Link to="/v3/api-keys" />} nativeButton={false} disabled={pending}>
+          <Button variant="ghost" render={<Link to="/api-keys" />} nativeButton={false} disabled={pending}>
             Cancel
           </Button>
           <Button type="submit" disabled={pending || !live}>

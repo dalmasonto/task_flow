@@ -17,7 +17,7 @@ export function NotFoundPage() {
           The link may be old, or the task or room may have been deleted. If an agent sent you here, its link may point at a project you&apos;re not in.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
-          <Button onClick={() => navigate("/v3/home")}>Go to your home</Button>
+          <Button onClick={() => navigate("/home")}>Go to your home</Button>
           <Button variant="outline" onClick={() => navigate(-1)}>
             Go back
           </Button>

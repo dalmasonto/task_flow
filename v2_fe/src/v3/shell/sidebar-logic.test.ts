@@ -42,7 +42,7 @@ describe("sidebarRooms", () => {
     const rows = sidebarRooms(live, me, [{ channel: 1, is_design: false, archived: false, unread: 3, mentions: 5, last: null }])
     expect(rows).toHaveLength(2)
     expect(rows.find((r) => r.title === "Design room")?.room?.is_design).toBe(true)
-    expect(rows[0]).toMatchObject({ title: "Project room", unread: 3, mentions: 3, href: expect.stringMatching(/^\/v3\/chat\//) })
+    expect(rows[0]).toMatchObject({ title: "Project room", unread: 3, mentions: 3, href: expect.stringMatching(/^\/chat\//) })
   })
 
   it("reads 0 without a summary (older server)", () => {

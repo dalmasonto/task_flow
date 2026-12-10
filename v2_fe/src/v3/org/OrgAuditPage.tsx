@@ -17,7 +17,7 @@ function AuditBody({ org }: { org: OrgDetail }) {
   const navigate = useNavigate()
   const openActivity = (projectId: number) => {
     chooseProject(String(projectId))
-    navigate("/v3/activity")
+    navigate("/activity")
   }
   return (
     <>

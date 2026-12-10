@@ -103,7 +103,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
           {agents.length > 0 ? (
             <CommandGroup heading="Agents">
               {agents.map((a) => (
-                <CommandItem key={a.id} value={`agent ${a.name}`} onSelect={() => go(`/v3/chat?agent=${a.id}`)} className="gap-2.5">
+                <CommandItem key={a.id} value={`agent ${a.name}`} onSelect={() => go(`/chat?agent=${a.id}`)} className="gap-2.5">
                   <ActorAvatar model={a.model} name={a.name} status={a.status} size="sm" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{a.name}</span>
@@ -119,7 +119,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                       className="inline-flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                       onClick={(e) => {
                         e.stopPropagation()
-                        go(`/v3/agents/${a.id}`)
+                        go(`/agents/${a.id}`)
                       }}
                     >
                       <TerminalIcon className="size-3" aria-hidden />
@@ -136,11 +136,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               <PlusIcon />
               New task
             </CommandItem>
-            <CommandItem value="start a dm message direct" onSelect={() => go("/v3/chat?new=dm")}>
+            <CommandItem value="start a dm message direct" onSelect={() => go("/chat?new=dm")}>
               <PencilIcon />
               Start a DM with a person or agent
             </CommandItem>
-            <CommandItem value="new project create" onSelect={() => go("/v3/projects/new")}>
+            <CommandItem value="new project create" onSelect={() => go("/projects/new")}>
               <PlusIcon />
               New project
             </CommandItem>

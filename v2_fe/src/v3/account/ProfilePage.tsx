@@ -326,7 +326,7 @@ function DeleteAccountSection() {
         // Expected: the token now resolves to nobody. logoutUser clears the
         // stored session in its finally either way.
       }
-      window.location.assign("/v3/login");
+      window.location.assign("/login");
     } catch (err) {
       setError(
         err instanceof ProfileError
@@ -490,7 +490,7 @@ export function ProfilePage() {
             return (
               <li key={m.id}>
                 <Link
-                  to="/v3/dashboard"
+                  to="/dashboard"
                   onClick={() => chooseProject(String(m.project))}
                   className="flex items-center gap-3 px-4 py-3 hover:bg-muted/50"
                 >
@@ -521,7 +521,7 @@ export function ProfilePage() {
       ) : (
         <p className="mt-5 text-sm text-muted-foreground">
           You&apos;re not in any project yet.{" "}
-          <Link to="/v3/projects/new" className="underline underline-offset-4">
+          <Link to="/projects/new" className="underline underline-offset-4">
             Create one
           </Link>
           .

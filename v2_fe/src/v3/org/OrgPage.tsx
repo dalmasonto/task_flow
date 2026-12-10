@@ -67,7 +67,7 @@ export function OrgPage() {
                         variant="outline"
                         onClick={() => {
                           chooseProject(String(p.id))
-                          navigate("/v3/board")
+                          navigate("/board")
                         }}
                       >
                         Open board

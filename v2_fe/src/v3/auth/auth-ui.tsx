@@ -36,7 +36,7 @@ export function AuthLayout({ aside, children }: { aside?: ReactNode; children: R
       <div className="flex min-w-0 flex-col px-5 py-6 sm:px-10">
         <header className="flex items-center justify-between">
           <BrandMark />
-          <Link to="/v3/docs" className="text-sm text-muted-foreground hover:text-foreground">
+          <Link to="/docs" className="text-sm text-muted-foreground hover:text-foreground">
             Docs
           </Link>
         </header>
@@ -45,7 +45,7 @@ export function AuthLayout({ aside, children }: { aside?: ReactNode; children: R
         </main>
         <footer className="text-xs text-muted-foreground">
           Open source under the MIT License — free to use, copy and distribute. Hosting on request: VPS + maintenance only.{" "}
-          <Link to="/v3/pricing" className="underline underline-offset-4 hover:text-foreground">
+          <Link to="/pricing" className="underline underline-offset-4 hover:text-foreground">
             Pricing &amp; hosting
           </Link>
         </footer>
@@ -69,7 +69,7 @@ export function AuthHeading({ title, subtitle }: { title: string; subtitle?: Rea
 export function ServerChip({ verb = "Sign in to" }: { verb?: string }) {
   return (
     <Link
-      to="/v3/server"
+      to="/server"
       className="mt-6 flex items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5 text-sm transition-colors hover:bg-accent/50"
     >
       <ServerIcon className="size-4 shrink-0 text-muted-foreground" />

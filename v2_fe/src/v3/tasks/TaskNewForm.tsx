@@ -5,7 +5,7 @@
 /// A draft handed over from elsewhere (design "+ Task", chat) pre-fills a new
 /// task; an existing task (`task`) pre-fills everything and saves as a patch.
 ///
-/// Shown on its own page (/v3/tasks/new), in the right-hand detail sheet
+/// Shown on its own page (/tasks/new), in the right-hand detail sheet
 /// (#5907 item 2) and in place of a task's detail when you edit it. The layout
 /// follows the space it gets (container queries).
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react"

@@ -33,11 +33,11 @@ describe("oauthLoginUrl", () => {
     const url = oauthLoginUrl("github")
     expect(url).toContain("next=")
     // returnPath is encoded, so the raw slash is percent-escaped
-    expect(url).toContain(encodeURIComponent("/dashboard/board"))
+    expect(url).toContain(encodeURIComponent("/board"))
   })
   it("honours a custom returnPath", () => {
-    expect(oauthLoginUrl("github", "/dashboard/agents")).toContain(
-      encodeURIComponent("/dashboard/agents"),
+    expect(oauthLoginUrl("github", "/chat/63")).toContain(
+      encodeURIComponent("/chat/63"),
     )
   })
   it("does not throw when window is absent (SSR/node)", () => {

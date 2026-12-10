@@ -1,6 +1,6 @@
 /// A link to a task that opens it in the right-hand detail sheet over the
 /// current page (#5907 item 2). On the full task page it goes to the other
-/// task's page instead. A drop-in for <Link to={`/v3/tasks/${id}`}>.
+/// task's page instead. A drop-in for <Link to={`/tasks/${id}`}>.
 import type { ComponentProps } from "react"
 import { Link, useLocation } from "react-router-dom"
 

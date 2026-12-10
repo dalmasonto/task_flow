@@ -98,7 +98,7 @@ export function ServerPickerPage() {
       window.location.assign(await switchServer(target, BUILD_API_BASE_URL))
       return
     }
-    window.location.assign(hasStoredAuthSession() ? "/v3/board" : "/v3/login")
+    window.location.assign(hasStoredAuthSession() ? "/board" : "/login")
   }
 
   return (
@@ -171,7 +171,7 @@ export function ServerPickerPage() {
       <p className="mt-6 text-sm text-muted-foreground">
         Running TaskFlow for your own organisation? Add your server's address, for example <code className="font-mono text-xs">http://localhost:8000</code>. Nothing needs
         rebuilding.{" "}
-        <Link to="/v3/docs/self-hosting" className="font-medium text-link underline-offset-4 hover:underline">
+        <Link to="/docs/self-hosting" className="font-medium text-link underline-offset-4 hover:underline">
           Self-hosting guide
         </Link>
       </p>

@@ -34,7 +34,7 @@ export function WaitingBanner({ waiting }: { waiting: WaitingPrompt[] }) {
   const oldest = waiting.reduce((min, w) => (Date.parse(w.at) < Date.parse(min.at) ? w : min), waiting[0]!)
   // The question is answered in the agent's DM (?agent= opens it, starting one
   // if needed), where the question card sits above the composer.
-  const dm = `/v3/chat?agent=${oldest.agent}`
+  const dm = `/chat?agent=${oldest.agent}`
   return (
     <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-3 border-b border-primary/30 bg-primary/10 px-4 py-2.5 lg:px-6">
       <span className="relative flex size-4 shrink-0 items-center justify-center" aria-hidden>

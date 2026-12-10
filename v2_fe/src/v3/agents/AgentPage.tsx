@@ -153,7 +153,7 @@ export function AgentPage() {
               <EmptyTitle>This agent isn't in the project</EmptyTitle>
               <EmptyDescription>It may have been deleted, or it belongs to another project.</EmptyDescription>
             </EmptyHeader>
-            <Button variant="outline" render={<Link to="/v3/api-keys" />} nativeButton={false}>
+            <Button variant="outline" render={<Link to="/api-keys" />} nativeButton={false}>
               All agents
             </Button>
           </Empty>
@@ -188,7 +188,7 @@ export function AgentPage() {
       title={agent.display_name}
       actions={
         <>
-          <Button variant="outline" size="sm" render={<Link to={`/v3/chat?agent=${agentId}`} />} nativeButton={false}>
+          <Button variant="outline" size="sm" render={<Link to={`/chat?agent=${agentId}`} />} nativeButton={false}>
             <MessageSquareIcon />
             <span className="hidden sm:inline">Message</span>
           </Button>
@@ -369,7 +369,7 @@ export function AgentPage() {
                     {usage.data.total.unpriced_reports} of {usage.data.total.reports} reports had no price; their cost isn&apos;t included.
                   </p>
                 ) : null}
-                <Link to="/v3/dashboard/usage" className="mt-2 inline-block text-xs underline-offset-2 hover:underline">
+                <Link to="/dashboard/usage" className="mt-2 inline-block text-xs underline-offset-2 hover:underline">
                   All usage
                 </Link>
               </>
@@ -423,7 +423,7 @@ export function AgentPage() {
                   .then(() => {
                     applyLiveUpdate((w) => ({ ...w, agents: w.agents.filter((a) => a.id !== agentId) }))
                     toast.success(`${agent.display_name} deleted`)
-                    navigate("/v3/api-keys", { replace: true })
+                    navigate("/api-keys", { replace: true })
                   })
                   .catch((e: unknown) => toast.error("Couldn't delete the agent", { description: e instanceof Error ? e.message : undefined }))
               }}

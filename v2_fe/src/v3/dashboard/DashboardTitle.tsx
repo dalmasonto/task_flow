@@ -5,8 +5,8 @@ import { Link } from "react-router-dom"
 import { cn } from "@/lib/utils"
 
 const TABS = [
-  { id: "overview", label: "Overview", to: "/v3/dashboard" },
-  { id: "usage", label: "Usage", to: "/v3/dashboard/usage" },
+  { id: "overview", label: "Overview", to: "/dashboard" },
+  { id: "usage", label: "Usage", to: "/dashboard/usage" },
 ] as const
 
 export function DashboardTitle({ tab }: { tab: (typeof TABS)[number]["id"] }) {

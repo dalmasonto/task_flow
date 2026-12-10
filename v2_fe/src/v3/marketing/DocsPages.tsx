@@ -44,7 +44,7 @@ const QUICK_START: [string, ReactNode][] = [
   ],
 ]
 
-const href = (d: Pick<Doc, "slug">) => `/v3/docs${d.slug ? `/${d.slug}` : ""}`
+const href = (d: Pick<Doc, "slug">) => `/docs${d.slug ? `/${d.slug}` : ""}`
 
 function DocsSearch({ docs }: { docs: Doc[] }) {
   const [q, setQ] = useState("")
@@ -120,7 +120,7 @@ export function DocsIndexPage() {
             <h2 id="quick" className="text-2xl font-semibold tracking-tight">
               Quick start
             </h2>
-            <Link to="/v3/docs/getting-started" className="text-sm text-muted-foreground hover:text-foreground">
+            <Link to="/docs/getting-started" className="text-sm text-muted-foreground hover:text-foreground">
               Full guide
             </Link>
           </div>
@@ -205,7 +205,7 @@ function articleComponents(doc: Doc): Components {
     ol: ({ children }) => <ol className="ml-5 list-decimal space-y-1.5">{children}</ol>,
     a: ({ href: to, children }) => {
       const resolved = resolveDocLink(doc.slug, to ?? "", doc.isIndex)
-      if (resolved.startsWith("/v3/"))
+      if (resolved.startsWith("/"))
         return (
           <Link to={resolved} className="font-medium text-link underline-offset-4 hover:underline">
             {children}
@@ -294,7 +294,7 @@ export function DocArticlePage() {
             <EmptyDescription>It may have moved. Search the docs or start from the overview.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button nativeButton={false} render={<Link to="/v3/docs" />}>
+            <Button nativeButton={false} render={<Link to="/docs" />}>
               All docs
             </Button>
           </EmptyContent>
@@ -311,7 +311,7 @@ export function DocArticlePage() {
         <DocsNav docs={docs} current={doc.slug} />
         <main id="main" className="min-w-0">
           <p className="text-sm text-muted-foreground">
-            <Link to="/v3/docs" className="hover:text-foreground">
+            <Link to="/docs" className="hover:text-foreground">
               Docs
             </Link>{" "}
             / {doc.section}

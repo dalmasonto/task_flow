@@ -125,16 +125,16 @@ export function ProjectSwitcher() {
             ) : null}
             <CommandSeparator />
             <CommandGroup>
-              <CommandItem onSelect={() => go("/v3/projects/new")} className="gap-3">
+              <CommandItem onSelect={() => go("/projects/new")} className="gap-3">
                 <PlusIcon className="text-muted-foreground" />
                 New project
               </CommandItem>
-              <CommandItem onSelect={() => go("/v3/account/invitations")} className="gap-3">
+              <CommandItem onSelect={() => go("/account/invitations")} className="gap-3">
                 <KeyRoundIcon className="text-muted-foreground" />
                 Invitations
                 {counts.pendingInvites > 0 ? <span className="ml-auto text-xs tabular-nums text-muted-foreground">{counts.pendingInvites}</span> : null}
               </CommandItem>
-              <CommandItem onSelect={() => go("/v3/board")} className="gap-3">
+              <CommandItem onSelect={() => go("/board")} className="gap-3">
                 <HomeIcon className="text-muted-foreground" />
                 Back to the board
               </CommandItem>

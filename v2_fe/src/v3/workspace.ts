@@ -48,7 +48,7 @@ export type V3Workspace = {
     /// One filtered page of tasks into the store; resolves to its count.
     fetchTasks: (params: Record<string, string | number | boolean>, page: number) => Promise<{ count: number; pageSize: number }>
   }
-  /// The open task (the /v3/tasks/:id page), through v2's own open-task path:
+  /// The open task (the /tasks/:id page), through v2's own open-task path:
   /// it fetches the task's own detail, so a task the board hasn't paged in
   /// still opens, and `offBoard` says when only the server row is known.
   task: {

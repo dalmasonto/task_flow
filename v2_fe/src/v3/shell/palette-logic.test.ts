@@ -39,9 +39,9 @@ describe("tasks", () => {
 describe("activeNavId", () => {
   it("doesn't mistake the new-project page for project settings", async () => {
     const { activeNavId } = await import("./nav")
-    expect(activeNavId("/v3/projects/new")).toBeNull()
-    expect(activeNavId("/v3/project/members")).toBe("settings")
-    expect(activeNavId("/v3/tasks/12")).toBe("board")
-    expect(activeNavId("/v3/sessions")).toBe("board")
+    expect(activeNavId("/projects/new")).toBeNull()
+    expect(activeNavId("/project/members")).toBe("settings")
+    expect(activeNavId("/tasks/12")).toBe("board")
+    expect(activeNavId("/sessions")).toBe("board")
   })
 })

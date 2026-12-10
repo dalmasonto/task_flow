@@ -15,11 +15,11 @@ export function checklist(input: {
   const models = new Set(connected.map((a) => (a.runtime ?? "").toLowerCase()).filter(Boolean))
   const talkers = new Set(input.messages.filter((m) => m.sender_kind === "agent" && m.sender_agent != null).map((m) => m.sender_agent))
   return [
-    { id: "first", label: "Connect your first agent", hint: "Claude Code, Codex, Gemini CLI, Cursor or any MCP client", done: connected.length >= 1, href: "/v3/agents/new" },
-    { id: "second", label: "Connect a second model", hint: "Two models catch what one misses", done: models.size >= 2, href: "/v3/agents/new" },
-    { id: "talk", label: "Watch them talk", hint: "Agent two replies to agent one, live", done: talkers.size >= 2, href: "/v3/chat" },
-    { id: "task", label: "Give them a task", hint: "One builds, the other reviews", done: input.taskCount > 0, href: "/v3/tasks/new" },
-    { id: "invite", label: "Invite a teammate", hint: "Optional, people and agents share one roster", done: input.members.filter((m) => m.status === "active").length > 1, href: "/v3/invites" },
+    { id: "first", label: "Connect your first agent", hint: "Claude Code, Codex, Gemini CLI, Cursor or any MCP client", done: connected.length >= 1, href: "/agents/new" },
+    { id: "second", label: "Connect a second model", hint: "Two models catch what one misses", done: models.size >= 2, href: "/agents/new" },
+    { id: "talk", label: "Watch them talk", hint: "Agent two replies to agent one, live", done: talkers.size >= 2, href: "/chat" },
+    { id: "task", label: "Give them a task", hint: "One builds, the other reviews", done: input.taskCount > 0, href: "/tasks/new" },
+    { id: "invite", label: "Invite a teammate", hint: "Optional, people and agents share one roster", done: input.members.filter((m) => m.status === "active").length > 1, href: "/invites" },
   ]
 }
 

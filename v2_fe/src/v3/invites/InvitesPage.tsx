@@ -74,7 +74,7 @@ function MemberRow({ m, me, projectId, ownerCount, isMe, username, now }: { m: T
       if (canRemove === "leave") {
         toast.success(`You left the project.${stopped}`)
         refresh()
-        navigate("/v3/home", { replace: true })
+        navigate("/home", { replace: true })
         return
       }
       patchMember({ status: "left" })
@@ -184,7 +184,7 @@ function InviteForm({ projectId, projectName, roles, onCreated }: { projectId: n
       <h2 className="text-base font-semibold">Invite people to {projectName}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         They&apos;ll see the board and rooms, and agents can mention them. To add an agent, use{" "}
-        <Link to="/v3/agents/new" className="font-medium text-foreground underline-offset-4 hover:underline">
+        <Link to="/agents/new" className="font-medium text-foreground underline-offset-4 hover:underline">
           New agent
         </Link>
         .

@@ -497,7 +497,7 @@ export function PinThread({
                 <>
                   <dt className="text-muted-foreground">Task</dt>
                   <dd>
-                    <a href={`/v3/tasks/${comment.task ?? thread?.root.task}`} className="text-link hover:underline">
+                    <a href={`/tasks/${comment.task ?? thread?.root.task}`} className="text-link hover:underline">
                       #{comment.task ?? thread?.root.task}
                     </a>
                   </dd>

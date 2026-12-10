@@ -1,4 +1,4 @@
-/// One task (design: task.html), shown both on its page (/v3/tasks/:id) and in
+/// One task (design: task.html), shown both on its page (/tasks/:id) and in
 /// the right-hand detail sheet (#5907 item 2). Opens through v2's own
 /// open-task path (so a task the board hasn't paged in still loads), edits
 /// through the workspace's `task.patch` (server response reconciles state).
@@ -137,7 +137,7 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
               <EmptyTitle>Task #{id} isn't here</EmptyTitle>
               <EmptyDescription>It may be in another project, or deleted.</EmptyDescription>
             </EmptyHeader>
-            <Button variant="outline" render={<Link to="/v3/board" />} nativeButton={false}>
+            <Button variant="outline" render={<Link to="/board" />} nativeButton={false}>
               Back to the board
             </Button>
           </Empty>
@@ -184,7 +184,7 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
             size="icon-sm"
             aria-label="Copy a link to this task"
             onClick={() => {
-              void navigator.clipboard.writeText(`${window.location.origin}/v3/tasks/${task.id}`).then(() => toast.success("Link copied"))
+              void navigator.clipboard.writeText(`${window.location.origin}/tasks/${task.id}`).then(() => toast.success("Link copied"))
             }}
           >
             <LinkIcon />
@@ -204,7 +204,7 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
     <div className="@container">
       <div className="mx-auto mb-6 max-w-6xl">
         <nav className="flex items-center gap-1.5 text-sm text-muted-foreground" aria-label="Breadcrumb">
-          <Link to="/v3/board" className="hover:text-foreground">
+          <Link to="/board" className="hover:text-foreground">
             Board
           </Link>
           <ChevronRightIcon className="size-3.5" aria-hidden />

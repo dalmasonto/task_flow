@@ -88,7 +88,7 @@ function DisconnectDialog({ open, onOpenChange, projects, onDone }: { open: bool
                 {error.needsPassword ? (
                   <>
                     {" "}
-                    <Link to="/v3/forgot-password" className="underline underline-offset-2">
+                    <Link to="/forgot-password" className="underline underline-offset-2">
                       Set a password
                     </Link>
                   </>
@@ -132,7 +132,7 @@ export function ConnectionsPage() {
     }
   }
 
-  const connectHref = githubConnectUrl("/v3/account/connections")
+  const connectHref = githubConnectUrl("/account/connections")
   const connected = me.data?.connected ?? false
   // The #1135 server sends connected_at (null or a time); an older one omits it and has no disconnect.
   const canDisconnect = connected && me.data != null && "connected_at" in me.data

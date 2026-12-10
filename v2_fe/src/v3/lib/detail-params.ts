@@ -48,9 +48,9 @@ export function withDetail(search: string, detail: Detail | null): string {
 /// Where a detail opens from `pathname`. On the full task page (which owns the
 /// one open task) another task goes to its own page instead of a sheet.
 export function detailHref(pathname: string, search: string, detail: Detail): string {
-  if (pathname.startsWith("/v3/tasks/")) {
-    if (detail.kind === "task") return `/v3/tasks/${detail.id}`
-    if (detail.kind === "new-task") return `/v3/tasks/new${withDetail("", detail).replace(/^\?task=new&?/, "?").replace(/^\?$/, "")}`
+  if (pathname.startsWith("/tasks/")) {
+    if (detail.kind === "task") return `/tasks/${detail.id}`
+    if (detail.kind === "new-task") return `/tasks/new${withDetail("", detail).replace(/^\?task=new&?/, "?").replace(/^\?$/, "")}`
   }
   return `${pathname}${withDetail(search, detail)}`
 }

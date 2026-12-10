@@ -13,7 +13,6 @@ export type Priority = "critical" | "high" | "normal" | "low"
 export type DialogMode = "new-project" | "edit-project" | "project-info" | "new-task" | "edit-task" | "invite" | "api-contract" | "review-decision" | null
 
 
-export type AuthMode = "login" | "signup" | "reset" | "confirm"
 
 
 export type AuthGateStatus = "checking" | "authenticated" | "anonymous"

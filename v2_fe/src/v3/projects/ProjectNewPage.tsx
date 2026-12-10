@@ -66,9 +66,9 @@ export function ProjectNewPage() {
       }
       if (next.to === "agents") {
         onboardingStore.setProject(id)
-        navigate(`/v3/onboarding/agents${next.pairing ? `?pairing=${encodeURIComponent(next.pairing)}` : ""}`)
+        navigate(`/onboarding/agents${next.pairing ? `?pairing=${encodeURIComponent(next.pairing)}` : ""}`)
       } else {
-        navigate("/v3/board")
+        navigate("/board")
       }
       if (repoNote) {
         toast.warning("Project created, but the repo wasn't linked", { description: `${repoNote} You can link it later in Repositories.` })

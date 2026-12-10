@@ -392,7 +392,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   const roomTitle = (channel: number) => [...channelChats, ...directChats].find((c) => c.liveChannelId === channel)?.title ?? null
   const openFollowedThread = (channel: number, root: number) => {
     const chat = [...channelChats, ...directChats].find((c) => c.liveChannelId === channel)
-    if (chat) navigate(`/v3/chat/${chatIdToSlug(chat.id)}?thread=${root}`)
+    if (chat) navigate(`/chat/${chatIdToSlug(chat.id)}?thread=${root}`)
   }
   const runtimeOf = (title: string) => live?.agents.find((a) => a.display_name === title)?.runtime ?? null
   const dbRoomId = useDbRoomId(liveId(project.id))
@@ -401,7 +401,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
     isDb: channel != null && channel === dbRoomId,
   })
   const open = (chatId: string) => {
-    navigate(`/v3/chat/${chatIdToSlug(chatId)}`)
+    navigate(`/chat/${chatIdToSlug(chatId)}`)
     // Clicking a row (even the open one) means "I want to type here" (#TSK1092).
     requestAnimationFrame(() => focusComposerIn(pane.current, { byTap: true }))
   }
@@ -455,7 +455,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
     const next = new URLSearchParams(params)
     next.delete("channel")
     const q = next.toString()
-    navigate(`/v3/chat/${chatIdToSlug(chat.id)}${q ? `?${q}` : ""}`, { replace: true })
+    navigate(`/chat/${chatIdToSlug(chat.id)}${q ? `?${q}` : ""}`, { replace: true })
   }, [channelParam, live?.agentChannelsLoaded, channelChats, directChats, params, navigate])
 
   // ?user=<id> (a person's "Message" in the details panel): open your DM
@@ -482,7 +482,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
     if (slug || isBelowLg || agentParam || userParam || channelParam || !live?.agentChannelsLoaded) return
     const first = findPublicRoomChat(live, currentUser) ?? directChats[0]
     const q = params.toString()
-    if (first) navigate(`/v3/chat/${chatIdToSlug(first.id)}${q ? `?${q}` : ""}`, { replace: true })
+    if (first) navigate(`/chat/${chatIdToSlug(first.id)}${q ? `?${q}` : ""}`, { replace: true })
   }, [slug, isBelowLg, agentParam, userParam, channelParam, live, currentUser, directChats, navigate, params])
 
   // #TSK1092: a newly opened conversation puts the cursor in its message box.
@@ -558,7 +558,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   const messageActor = (a: Actor) => {
     setActor(null)
     setPanelSheet(false)
-    navigate(`/v3/chat?${a.kind === "agent" ? "agent" : "user"}=${a.id}`)
+    navigate(`/chat?${a.kind === "agent" ? "agent" : "user"}=${a.id}`)
   }
   const channel = channelId != null ? (live?.agentChannels.find((c) => c.id === channelId) ?? null) : null
   const members = useMemo(
@@ -753,7 +753,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
           <section ref={pane} className="flex min-h-0 min-w-0 flex-col" aria-label={selectedChat?.title ?? "Conversation"}>
             {isBelowLg && slug ? (
               <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1.5">
-                <Button variant="ghost" size="sm" onClick={() => navigate("/v3/chat")}>
+                <Button variant="ghost" size="sm" onClick={() => navigate("/chat")}>
                   <ArrowLeftIcon />
                   Conversations
                 </Button>

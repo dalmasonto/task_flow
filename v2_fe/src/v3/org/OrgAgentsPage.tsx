@@ -42,7 +42,7 @@ function AgentsBody({ org }: { org: OrgDetail }) {
                 <p className="truncate font-medium">{p.name}</p>
                 <p className="truncate font-mono text-xs text-muted-foreground">{p.slug}</p>
               </div>
-              <Button size="sm" variant="outline" onClick={() => open(p.id, "/v3/api-keys")}>
+              <Button size="sm" variant="outline" onClick={() => open(p.id, "/api-keys")}>
                 Agents &amp; keys
               </Button>
             </li>

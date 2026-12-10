@@ -104,7 +104,7 @@ function Roster({ org, me, reloadOrg }: { org: OrgDetail; me: number; reloadOrg:
       setRemoving(null)
       if (m.user === me) {
         toast.success(`You left ${org.name}`)
-        navigate("/v3/org", { replace: true })
+        navigate("/org", { replace: true })
         return reloadOrg()
       }
       toast.success(`Removed ${m.username ?? "them"}`)

@@ -58,17 +58,17 @@ function waitingRow(i: InboxItem, projectName: (id: number) => string) {
   switch (i.kind) {
     case "prompt":
     case "prompt_withdrawn":
-      return { icon: <ShieldAlertIcon />, title: i.question.split("\n")[0], meta: `${i.agent_label ?? `Agent ${i.agent}`}${where}`, cta: "Answer", to: "/v3/chat" }
+      return { icon: <ShieldAlertIcon />, title: i.question.split("\n")[0], meta: `${i.agent_label ?? `Agent ${i.agent}`}${where}`, cta: "Answer", to: "/chat" }
     case "decision":
-      return { icon: <ScaleIcon />, title: i.question, meta: `${i.asked_by_label}${where}`, cta: "Decide", to: "/v3/chat" }
+      return { icon: <ScaleIcon />, title: i.question, meta: `${i.asked_by_label}${where}`, cta: "Decide", to: "/chat" }
     case "review_request":
-      return { icon: <EyeIcon />, title: `Review #${i.task}`, meta: `${i.requester_label}${where}`, cta: "Open review", to: "/v3/chat" }
+      return { icon: <EyeIcon />, title: `Review #${i.task}`, meta: `${i.requester_label}${where}`, cta: "Open review", to: "/chat" }
     case "daily_update":
-      return { icon: <CalendarClockIcon />, title: `Daily update for ${i.date}`, meta: `${i.drafted_by_label}${where}`, cta: "Review", to: "/v3/chat" }
+      return { icon: <CalendarClockIcon />, title: `Daily update for ${i.date}`, meta: `${i.drafted_by_label}${where}`, cta: "Review", to: "/chat" }
     case "question":
-      return { icon: <HelpCircleIcon />, title: i.snippet, meta: `${i.sender_label}${where}`, cta: "Answer", to: "/v3/chat" }
+      return { icon: <HelpCircleIcon />, title: i.snippet, meta: `${i.sender_label}${where}`, cta: "Answer", to: "/chat" }
     case "mention":
-      return { icon: <AtSignIcon />, title: i.snippet, meta: `${i.sender_label}${where}`, cta: "Open chat", to: "/v3/chat" }
+      return { icon: <AtSignIcon />, title: i.snippet, meta: `${i.sender_label}${where}`, cta: "Open chat", to: "/chat" }
   }
 }
 
@@ -112,7 +112,7 @@ export function HomePage() {
   const weekTotal = Object.values(spend.data ?? {}).reduce((n, u) => n + (u?.total.cost_micros ?? 0), 0)
   const agentSpend = (a: TaskflowAgent) => spend.data?.[a.project]?.groups.find((g) => g.key === String(a.id))?.usage.cost_micros ?? 0
   const name = firstName(currentUser?.username)
-  const openProject = (id: string, to = "/v3/overview") => {
+  const openProject = (id: string, to = "/overview") => {
     chooseProject(id)
     navigate(to)
   }
@@ -121,7 +121,7 @@ export function HomePage() {
     <V3Shell
       title="Home"
       actions={
-        <Button size="sm" render={<Link to="/v3/projects/new" />} nativeButton={false}>
+        <Button size="sm" render={<Link to="/projects/new" />} nativeButton={false}>
           <PlusIcon />
           <span className="hidden sm:inline">New project</span>
         </Button>
@@ -142,7 +142,7 @@ export function HomePage() {
             <div className="flex items-center gap-2 border-b border-border px-4 py-3">
               <h3 className="text-sm font-semibold">Waiting on you</h3>
               {inbox.data?.counts.needs_you ? <span className="rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground tabular-nums">{inbox.data.counts.needs_you}</span> : null}
-              <Link to="/v3/inbox" className="ml-auto text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+              <Link to="/inbox" className="ml-auto text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
                 See all
               </Link>
             </div>
@@ -264,7 +264,7 @@ export function HomePage() {
           ) : (
             <p className="text-sm text-muted-foreground">
               You&apos;re not in any project yet.{" "}
-              <Link to="/v3/projects/new" className="underline underline-offset-4">
+              <Link to="/projects/new" className="underline underline-offset-4">
                 Create one
               </Link>
             </p>
@@ -284,7 +284,7 @@ export function HomePage() {
               <ul className="divide-y divide-border text-sm">
                 {mine.data.map((t) => (
                   <li key={t.id}>
-                    <button type="button" onClick={() => openProject(String(t.project), `/v3/tasks/${t.id}`)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-muted/50">
+                    <button type="button" onClick={() => openProject(String(t.project), `/tasks/${t.id}`)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-muted/50">
                       <StatusChip tone={STATUS_TONE[t.status]} label="" />
                       <span className="min-w-0 flex-1 truncate">{t.title}</span>
                       <span className="shrink-0 text-xs text-muted-foreground">{projectName(t.project)}</span>
@@ -313,7 +313,7 @@ export function HomePage() {
                     const on = isAgentOnline(a.id, agents.data!, [], now)
                     return (
                       <li key={a.id}>
-                        <button type="button" onClick={() => openProject(String(a.project), `/v3/agents/${a.id}`)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-muted/50">
+                        <button type="button" onClick={() => openProject(String(a.project), `/agents/${a.id}`)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-muted/50">
                           <ActorAvatar model={agentModelId(a)} name={a.display_name} status={on ? "running" : "offline"} size="sm" />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate font-medium">{a.display_name}</span>
@@ -330,7 +330,7 @@ export function HomePage() {
             ) : (
               <p className="px-4 py-3 text-sm text-muted-foreground">
                 No agents yet.{" "}
-                <Link to="/v3/agents/new" className="underline underline-offset-4">
+                <Link to="/agents/new" className="underline underline-offset-4">
                   Add one
                 </Link>
               </p>

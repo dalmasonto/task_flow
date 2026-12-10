@@ -33,17 +33,17 @@ export function V3Public() {
   return (
     <Suspense fallback={<PageLoading />}>
       <Routes>
-        <Route path="/v3" element={<LandingPage />} />
-        <Route path="/v3/pricing" element={<PricingPage />} />
-        <Route path="/v3/docs" element={<DocsIndexPage />} />
-        <Route path="/v3/docs/*" element={<DocArticlePage />} />
-        <Route path="/v3/login" element={<LoginPage />} />
-        <Route path="/v3/signup" element={<SignupPage />} />
-        <Route path="/v3/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/pricing" element={<PricingPage />} />
+        <Route path="/docs" element={<DocsIndexPage />} />
+        <Route path="/docs/*" element={<DocArticlePage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/signup" element={<SignupPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         {/* Reset links from the email: /reset-password?token=… (v2's /confirm-password kept as an alias). */}
-        <Route path="/v3/reset-password" element={<ResetPasswordPage />} />
-        <Route path="/v3/confirm-password/*" element={<ResetPasswordPage />} />
-        <Route path="/v3/server" element={<ServerPickerPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/confirm-password/*" element={<ResetPasswordPage />} />
+        <Route path="/server" element={<ServerPickerPage />} />
         <Route path="*" element={<Navigate to={hasStoredAuthSession() ? V3_HOME : V3_LOGIN} replace />} />
       </Routes>
     </Suspense>

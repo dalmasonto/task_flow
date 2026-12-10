@@ -352,7 +352,7 @@ export function RoomConversation({
     [live?.agents, live?.members],
   )
   // @mentions open the person: in the caller's panel, or on their page.
-  const showActor = onShowActor === "none" ? null : (onShowActor ?? ((kind: "user" | "agent", id: number) => navigate(kind === "agent" ? `/v3/agents/${id}` : `/v3/chat?user=${id}`)))
+  const showActor = onShowActor === "none" ? null : (onShowActor ?? ((kind: "user" | "agent", id: number) => navigate(kind === "agent" ? `/agents/${id}` : `/chat?user=${id}`)))
 
   return (
     <div ref={box} className="flex min-h-0 flex-1 flex-col">

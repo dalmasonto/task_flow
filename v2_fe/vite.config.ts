@@ -46,16 +46,18 @@ function fullReloadForHugeModules(): Plugin {
 export default defineConfig({
   plugins: [fullReloadForHugeModules(), react(), tailwindcss()],
   server: {
+    // Anchored with a trailing slash: the app's own pages sit at the root, and
+    // a bare prefix would proxy `/api-keys` and `/media` (pages) to the backend.
     proxy: {
-      '/api': {
+      '^/api/': {
         target: process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:8000',
         changeOrigin: true,
       },
-      '/oauth': {
+      '^/oauth/': {
         target: process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:8000',
         changeOrigin: true,
       },
-      '/media': {
+      '^/media/': {
         target: process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:8000',
         changeOrigin: true,
       },

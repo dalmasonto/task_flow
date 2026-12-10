@@ -177,7 +177,7 @@ function SessionsList() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Stay signed in</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void logout().then(() => window.location.assign("/v3/login"))}>Log out</AlertDialogAction>
+            <AlertDialogAction onClick={() => void logout().then(() => window.location.assign("/login"))}>Log out</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

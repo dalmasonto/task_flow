@@ -19,8 +19,8 @@ describe("detail sheet params", () => {
     expect(withDetail("", { kind: "new-task", status: "not_started" })).toBe("?task=new")
   })
   it("uses full pages on the task page", () => {
-    expect(detailHref("/v3/board", "?q=x", { kind: "task", id: "5" })).toBe("/v3/board?q=x&task=5")
-    expect(detailHref("/v3/tasks/4", "", { kind: "task", id: "5" })).toBe("/v3/tasks/5")
-    expect(detailHref("/v3/tasks/4", "", { kind: "activity", id: 2 })).toBe("/v3/tasks/4?activity=2")
+    expect(detailHref("/board", "?q=x", { kind: "task", id: "5" })).toBe("/board?q=x&task=5")
+    expect(detailHref("/tasks/4", "", { kind: "task", id: "5" })).toBe("/tasks/5")
+    expect(detailHref("/tasks/4", "", { kind: "activity", id: 2 })).toBe("/tasks/4?activity=2")
   })
 })

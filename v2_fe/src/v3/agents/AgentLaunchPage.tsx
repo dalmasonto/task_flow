@@ -30,7 +30,7 @@ export function AgentLaunchPage() {
           <p className="text-sm text-muted-foreground">
             Add the agent, then put the profile it gives you into the repo&apos;s <code className="font-mono text-xs">.taskflow.json</code>.
           </p>
-          <Button variant="outline" size="sm" render={<Link to="/v3/agents/new" />} nativeButton={false}>
+          <Button variant="outline" size="sm" render={<Link to="/agents/new" />} nativeButton={false}>
             Add an agent
           </Button>
         </section>

@@ -35,17 +35,17 @@ export async function keptSessions(): Promise<Record<string, ServerSessionRow["u
 
 /// Switch to `target` ("" = the build default) and say where to go next:
 /// the app when a kept session was restored, sign-in otherwise.
-export async function switchServer(target: string, buildDefault: string): Promise<"/v3/board" | "/v3/login"> {
+export async function switchServer(target: string, buildDefault: string): Promise<"/board" | "/login"> {
   await keepActiveSession().catch(() => undefined)
   writeServerChoice(target === buildDefault ? null : target)
   if (target !== buildDefault) void markServerUsed(target)
   const kept = await siteDb.sessions.get(target).catch(() => undefined)
   if (kept) {
     adoptStoredSession(kept.token, kept.user as Parameters<typeof adoptStoredSession>[1])
-    return "/v3/board"
+    return "/board"
   }
   clearStoredSession()
-  return "/v3/login"
+  return "/login"
 }
 
 /// Sign out of a server you're not on: revoke its kept token at THAT server

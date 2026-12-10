@@ -3,21 +3,21 @@ import { AgentPromptCard, DismissedPromptsBar } from "@/components/chat/prompt-c
 import { AgentTerminalPanel } from "@/components/chat/terminal"
 import { ChatFilesTab } from "@/components/chat/files-tab"
 import { QuestionActionButton, QuestionDialog } from "@/components/chat/structured-question"
-import { AgentsConversationEmpty, type AgentsOutletContext } from "@/pages/agents"
-import { ArrowDownIcon, ArrowLeftIcon, AtSignIcon, CheckIcon, ChevronDownIcon, MicIcon, MicOffIcon, MoreHorizontalIcon, PaperclipIcon, ReplyIcon, SendIcon, SmileIcon, TerminalIcon, XIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowLeftIcon, AtSignIcon, CheckIcon, ChevronDownIcon, InboxIcon, MicIcon, MicOffIcon, MoreHorizontalIcon, PaperclipIcon, ReplyIcon, SendIcon, SmileIcon, TerminalIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { MESSAGE_PAGE_SIZE, buildThreadItems } from "@/lib/live-mappers"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { appendDesignRef, type DesignRef } from "@/lib/design-ref"
 import { cn } from "@/lib/utils"
-import { composerEmojiGroups, messagePriorityOptions, type AgentMessage, type MessagePriority, type StagedFile, type TargetMember } from "@/lib/workspace-view"
+import { composerEmojiGroups, messagePriorityOptions, type AgentChatContext, type AgentMessage, type AgentTerminalSessionView, type MessagePriority, type StagedFile, type TargetMember } from "@/lib/workspace-view"
 import { detectMention } from "@/lib/mention"
 import { clampActive, mentionKey, mentionPickerKey, rankMentionMatches } from "@/lib/mention-picker"
 import { encodeMentions, plainExcerpt, type PickedMention } from "@/lib/mention-tokens"
 import { PageMentionContext } from "@/lib/markdown-contexts"
 import { fileReferenceText, spliceAtCaret } from "@/lib/composer"
-import { markChannelRead } from "@/lib/taskflow-api"
+import { markChannelRead, type TaskflowWorkspace } from "@/lib/taskflow-api"
+import { type AuthUser } from "@/lib/auth-api"
 import { cancelBody, parseQuestionSet, questionState, type QuestionSet } from "@/lib/structured-questions"
 import { firstUnreadIndex, isAtBottom, tailChange, unreadCountFrom, windowCountToRevealBoundary } from "@/lib/thread-follow"
 import { speechRecognitionSupported, startDictation, type DictationHandle } from "@/lib/speech"
@@ -920,7 +920,7 @@ export function AgentsConversationView({
               variant="ghost"
               size="icon-sm"
               className="-ml-1 shrink-0 lg:hidden"
-              onClick={() => navigate("/dashboard/agents")}
+              onClick={() => navigate("/chat")}
             >
               <ArrowLeftIcon />
               <span className="sr-only">Back to conversations</span>
@@ -1622,5 +1622,69 @@ export function AgentsConversationView({
       ) : null}
     </section>
     </PageMentionContext.Provider>
+  )
+}
+
+/// The data + handlers a conversation view needs (built by `useAgentChat`).
+/// `selectedChat` is null when no conversation is open or the id doesn't match
+/// a real chat.
+export type AgentsOutletContext = {
+  selectedChat: AgentChatContext | null
+  /// #194: whether the open conversation's first page has settled. Lets the
+  /// thread say "loading" instead of "no messages" while the fetch is out.
+  /// Absent means loaded.
+  messagesLoaded?: boolean
+  selectedSession?: AgentTerminalSessionView
+  /// #317: `replyTo` is the id of the message this one answers (same room).
+  onSendMessage: (
+    chat: AgentChatContext,
+    body: string,
+    priority: MessagePriority,
+    files: File[],
+    targets?: TargetMember[],
+    replyTo?: number | null
+  ) => void
+  onRetryMessage: (nonce: string) => void
+  onCancelMessage: (nonce: string) => void
+  canManageMembers: boolean
+  addMemberCandidates: { user: number; name: string }[]
+  onAddMember: (userId: number) => Promise<void>
+  currentUser: AuthUser | null
+  /// The question the selected agent is blocked on, if any.
+  pendingPrompt?: TaskflowWorkspace["agentPrompts"][number]
+  onAnswerPrompt: (promptId: number, answers: number[][], cancel?: boolean, texts?: (string | null)[]) => Promise<void>
+  /// Clear a prompt card WITHOUT answering it — for a question the agent's own
+  /// terminal already resolved. It types nothing into the terminal; it re-opens
+  /// the agent's message queue, which is held while the prompt is pending.
+  onDismissPrompt: (promptId: number) => Promise<void>
+  /// Questions a person dismissed in the last day; each can be reopened.
+  dismissedPrompts?: TaskflowWorkspace["agentPrompts"]
+  onReopenPrompt?: (promptId: number) => Promise<void>
+  /// #56: fetch the next page of older messages for the open conversation.
+  onLoadOlder: () => void
+  /// Turn a message into a task — first line as the title, the rest as the body.
+  onCreateTask: (body: string) => void
+  /// #107: edit your OWN message. Resolves when the server has the new body;
+  /// rejects with the server's reason so the editor can stay open on failure.
+  onEditMessage: (messageId: number, body: string) => Promise<void>
+}
+
+/// An honest empty state shown in the message area before any conversation is
+/// opened. No message content loads here.
+export function AgentsConversationEmpty() {
+  return (
+    // Desktop-only: on mobile the index route shows the full-screen conversation
+    // list, so this empty state (the outlet's index element) is hidden there.
+    <div className="hidden min-h-0 min-w-0 place-items-center p-8 text-center lg:grid">
+      <div className="max-w-sm">
+        <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20">
+          <InboxIcon className="size-6" />
+        </div>
+        <h2 className="mt-4 text-lg font-semibold">Select a conversation</h2>
+        <p className="mx-auto mt-2 text-sm leading-6 text-muted-foreground">
+          Pick a group chat or a DM from the list to start messaging, share files, and inspect the active terminal session.
+        </p>
+      </div>
+    </div>
   )
 }

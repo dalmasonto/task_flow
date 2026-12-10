@@ -98,15 +98,15 @@ function Columns({ data, label, format = String }: { data: { key: string; label:
 function needText(i: InboxItem): { icon: ReactNode; text: string; to: string } | null {
   switch (i.kind) {
     case "prompt":
-      return { icon: <HelpCircleIcon />, text: `${i.agent_label ?? "An agent"} asks: ${i.question.split("\n")[0]}`, to: `/v3/chat?agent=${i.agent}` }
+      return { icon: <HelpCircleIcon />, text: `${i.agent_label ?? "An agent"} asks: ${i.question.split("\n")[0]}`, to: `/chat?agent=${i.agent}` }
     case "decision":
-      return { icon: <ScaleIcon />, text: i.question, to: `/v3/decisions?key=${encodeURIComponent(i.key)}` }
+      return { icon: <ScaleIcon />, text: i.question, to: `/decisions?key=${encodeURIComponent(i.key)}` }
     case "review_request":
-      return { icon: <EyeIcon />, text: `Review #${i.task} for ${i.requester_label}`, to: "/v3/reviews" }
+      return { icon: <EyeIcon />, text: `Review #${i.task} for ${i.requester_label}`, to: "/reviews" }
     case "question":
-      return { icon: <HelpCircleIcon />, text: `${i.sender_label}: ${i.snippet}`, to: `/v3/chat?channel=${i.channel}` }
+      return { icon: <HelpCircleIcon />, text: `${i.sender_label}: ${i.snippet}`, to: `/chat?channel=${i.channel}` }
     case "mention":
-      return { icon: <CircleDotIcon />, text: `${i.sender_label} mentioned you: ${i.snippet}`, to: `/v3/chat?channel=${i.channel}` }
+      return { icon: <CircleDotIcon />, text: `${i.sender_label} mentioned you: ${i.snippet}`, to: `/chat?channel=${i.channel}` }
     default:
       return null
   }
@@ -213,7 +213,7 @@ export function DashboardPage() {
                 ) : (
                   <p className="py-3 text-sm text-muted-foreground">Nothing {STATUS_LABEL[s].toLowerCase()}.</p>
                 )}
-                {count(s) > 5 ? <div className="mt-2"><More to="/v3/board">{count(s) - Math.min(5, tasks.length)} more on the board</More></div> : null}
+                {count(s) > 5 ? <div className="mt-2"><More to="/board">{count(s) - Math.min(5, tasks.length)} more on the board</More></div> : null}
               </Card>
             )
           })}
@@ -224,7 +224,7 @@ export function DashboardPage() {
           <Card title="Tasks closed per day" icon={<ActivityIcon />} action={<span className="text-xs text-muted-foreground">last 30 days</span>}>
             {stats.data ? closed30 ? <Columns data={closed.map((d) => ({ key: d.day, label: d.label, value: d.count }))} label="Tasks closed per day, last 30 days" /> : <p className="py-10 text-center text-sm text-muted-foreground">No tasks closed in the last 30 days.</p> : <Skeleton className="h-36 w-full" />}
           </Card>
-          <Card title="Agent spend per day" icon={<CoinsIcon />} action={<More to="/v3/dashboard/usage">Usage</More>}>
+          <Card title="Agent spend per day" icon={<CoinsIcon />} action={<More to="/dashboard/usage">Usage</More>}>
             {!usage.data ? (
               <Skeleton className="h-36 w-full" />
             ) : reports ? (
@@ -296,7 +296,7 @@ export function DashboardPage() {
 
         {/* People, what needs you, what just happened */}
         <div className="grid gap-3 lg:grid-cols-3">
-          <Card title={`Team · ${members.length} people, ${agents.length} agents`} icon={<UsersIcon />} action={<More to="/v3/invites">Invite</More>}>
+          <Card title={`Team · ${members.length} people, ${agents.length} agents`} icon={<UsersIcon />} action={<More to="/invites">Invite</More>}>
             <ul className="grid gap-2">
               {agents.slice(0, 6).map((a) => (
                 <li key={`a${a.id}`} className="flex items-center gap-2 text-sm">
@@ -335,7 +335,7 @@ export function DashboardPage() {
               <p className="py-6 text-sm text-muted-foreground">Nothing is waiting on you.</p>
             )}
           </Card>
-          <Card title="Recent activity" icon={<ActivityIcon />} action={<More to="/v3/activity">All activity</More>}>
+          <Card title="Recent activity" icon={<ActivityIcon />} action={<More to="/activity">All activity</More>}>
             {!recent.data ? (
               <Skeleton className="h-24 w-full" />
             ) : (

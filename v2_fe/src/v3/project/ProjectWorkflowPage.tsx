@@ -151,7 +151,7 @@ export function ProjectWorkflowPage() {
   return (
     <ProjectShell
       actions={
-        <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/v3/board" />}>
+        <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/board" />}>
           <KanbanIcon />
           View board
         </Button>

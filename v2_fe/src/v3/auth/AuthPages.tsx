@@ -56,7 +56,7 @@ export function LoginPage() {
           {error.offerReset ? (
             <>
               {" "}
-              <Link to="/v3/forgot-password" className="font-medium underline underline-offset-4">
+              <Link to="/forgot-password" className="font-medium underline underline-offset-4">
                 Reset your password
               </Link>
               .
@@ -74,7 +74,7 @@ export function LoginPage() {
             id="password"
             autoComplete="current-password"
             action={
-              <Link to="/v3/forgot-password" className="text-sm font-medium text-link underline-offset-4 hover:underline">
+              <Link to="/forgot-password" className="text-sm font-medium text-link underline-offset-4 hover:underline">
                 Forgot it?
               </Link>
             }
@@ -86,7 +86,7 @@ export function LoginPage() {
       </form>
       <p className="mt-8 text-sm text-muted-foreground">
         New to TaskFlow?{" "}
-        <Link to={`/v3/signup${next !== V3_HOME ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-medium text-link underline-offset-4 hover:underline">
+        <Link to={`/signup${next !== V3_HOME ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-medium text-link underline-offset-4 hover:underline">
           Create an account
         </Link>
       </p>
@@ -126,7 +126,7 @@ function NextSteps() {
 
 export function SignupPage() {
   const navigate = useNavigate()
-  const next = useNext("/v3/onboarding")
+  const next = useNext("/onboarding")
   const [pending, setPending] = useState(false)
   const [errors, setErrors] = useState<FieldErrors<keyof SignupInput>>({})
   const [formError, setFormError] = useState<{ text: string; account?: boolean } | null>(null)
@@ -155,7 +155,7 @@ export function SignupPage() {
     // Sign straight in: making someone type the password they just chose is friction.
     const session = await loginUser({ username: input.username, password: input.password })
     setPending(false)
-    navigate(session.ok ? next : "/v3/login", { replace: true })
+    navigate(session.ok ? next : "/login", { replace: true })
   }
 
   return (
@@ -168,11 +168,11 @@ export function SignupPage() {
           {formError.text}{" "}
           {formError.account ? (
             <>
-              <Link to="/v3/login" className="font-medium underline underline-offset-4">
+              <Link to="/login" className="font-medium underline underline-offset-4">
                 Log in instead
               </Link>{" "}
               or{" "}
-              <Link to="/v3/forgot-password" className="font-medium underline underline-offset-4">
+              <Link to="/forgot-password" className="font-medium underline underline-offset-4">
                 reset the password
               </Link>
               .
@@ -224,7 +224,7 @@ export function SignupPage() {
           </SubmitButton>
           <p className="text-xs text-muted-foreground">
             TaskFlow is open source (MIT) — free to use, copy and distribute, commercially or not.{" "}
-            <Link to="/v3/pricing" className="underline underline-offset-4 hover:text-foreground">
+            <Link to="/pricing" className="underline underline-offset-4 hover:text-foreground">
               Hosting is on request
             </Link>
             : you cover VPS + maintenance only.
@@ -233,7 +233,7 @@ export function SignupPage() {
       </form>
       <p className="mt-8 text-sm text-muted-foreground">
         Already have an account?{" "}
-        <Link to="/v3/login" className="font-medium text-link underline-offset-4 hover:underline">
+        <Link to="/login" className="font-medium text-link underline-offset-4 hover:underline">
           Log in
         </Link>
       </p>
@@ -286,7 +286,7 @@ export function ForgotPasswordPage() {
           </div>
         </div>
         <p className="mt-8 text-sm">
-          <Link to="/v3/login" className="font-medium text-link underline-offset-4 hover:underline">
+          <Link to="/login" className="font-medium text-link underline-offset-4 hover:underline">
             Back to log in
           </Link>
         </p>
@@ -322,7 +322,7 @@ export function ForgotPasswordPage() {
       </form>
       <p className="mt-8 text-sm text-muted-foreground">
         Remembered it?{" "}
-        <Link to="/v3/login" className="font-medium text-link underline-offset-4 hover:underline">
+        <Link to="/login" className="font-medium text-link underline-offset-4 hover:underline">
           Back to log in
         </Link>
       </p>
@@ -372,7 +372,7 @@ export function ResetPasswordPage() {
         <div className="mt-6">
           <AuthHeading title="Password changed" subtitle="Log in with your new password. Any other devices were signed out." />
         </div>
-        <Button size="lg" className="mt-8 h-11 rounded-xl" nativeButton={false} render={<Link to="/v3/login" />}>
+        <Button size="lg" className="mt-8 h-11 rounded-xl" nativeButton={false} render={<Link to="/login" />}>
           Log in
         </Button>
       </AuthLayout>
@@ -385,7 +385,7 @@ export function ResetPasswordPage() {
       {error ? (
         <FormError>
           {error}{" "}
-          <Link to="/v3/forgot-password" className="font-medium underline underline-offset-4">
+          <Link to="/forgot-password" className="font-medium underline underline-offset-4">
             Send a new link
           </Link>
           .

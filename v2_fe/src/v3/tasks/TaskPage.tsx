@@ -1,4 +1,4 @@
-/// One task as a full page (design: task.html), at /v3/tasks/:id. The body is
+/// One task as a full page (design: task.html), at /tasks/:id. The body is
 /// TaskDetail, shared with the right-hand detail sheet.
 import { useNavigate, useParams } from "react-router-dom"
 
@@ -11,7 +11,7 @@ export function TaskPage() {
   return (
     <TaskDetail
       id={id}
-      onDeleted={() => navigate("/v3/board", { replace: true })}
+      onDeleted={() => navigate("/board", { replace: true })}
       frame={(title, actions, body) => (
         <V3Shell title={title} actions={actions}>
           {body}

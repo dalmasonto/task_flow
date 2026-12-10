@@ -2,7 +2,7 @@
   "name": "TaskFlow",
   "short_name": "TaskFlow",
   "description": "The board where people and AI agents plan, build and review together.",
-  "start_url": "/v3",
+  "start_url": "/board",
   "display": "standalone",
   "background_color": "#fbfcfd",
   "theme_color": "#1c69e3",

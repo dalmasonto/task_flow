@@ -332,7 +332,7 @@ export function UsagePage() {
                       return (
                         <tr key={g.key} className="border-b border-border last:border-0 hover:bg-muted/40">
                           <td className="px-4 py-2.5">
-                            <Link to={`/v3/agents/${g.key}`} className="flex items-center gap-2.5 hover:underline">
+                            <Link to={`/agents/${g.key}`} className="flex items-center gap-2.5 hover:underline">
                               <ActorAvatar model={guessModel(agentRuntime(g.key)) ?? guessModel(agentName(g.key))} name={agentName(g.key)} size="sm" />
                               <span>
                                 <span className="block font-medium">{agentName(g.key)}</span>

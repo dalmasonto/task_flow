@@ -3,8 +3,7 @@ import { describe, expect, it } from "vitest"
 // `?raw` rather than `node:fs`: the test tsconfig exposes `vite/client` and not
 // `node`, and reading through Vite's own resolver means a moved or renamed file
 // breaks loudly here instead of quietly reading the wrong path.
-import agentsPage from "../agents.tsx?raw"
-import dock from "../../components/chat/chat-dock.tsx?raw"
+import chatPage from "@/v3/chat/ChatPage.tsx?raw"
 import designSurface from "./DesignSurfacePage.tsx?raw"
 
 // A SOURCE-LEVEL assertion, and why it is the right tool here rather than a
@@ -63,8 +62,7 @@ function code(source: string): string {
 function sourceOf(relativePath: string): string {
   const sources: Record<string, string> = {
     "./DesignSurfacePage.tsx": designSurface,
-    "../agents.tsx": agentsPage,
-    "../../components/chat/chat-dock.tsx": dock,
+    "@/v3/chat/ChatPage.tsx": chatPage,
   }
   const source = sources[relativePath]
   if (source == null) throw new Error(`no source imported for ${relativePath}`)
@@ -72,8 +70,7 @@ function sourceOf(relativePath: string): string {
 }
 
 /// Every place in the app that picks a ROOM for the user without being told which
-/// one: the design rail's channel, the Agents page's auto-open, and the dock's
-/// auto-open. All three must resolve through the marker selectors in
+/// one: the design rail's channel and the chat page's auto-open. Both must resolve through the marker selectors in
 /// `live-mappers.ts`, which are themselves pinned by mutation in
 /// `live-mappers.test.ts`.
 const SURFACES = [
@@ -83,16 +80,24 @@ const SURFACES = [
     selector: "findDesignRoomChat(liveWorkspace, currentUser)",
   },
   {
-    name: "the Agents page auto-open",
-    file: "../agents.tsx",
-    selector: "findPublicRoomChat(liveWorkspace, currentUser)",
+    name: "the chat page auto-open",
+    file: "@/v3/chat/ChatPage.tsx",
+    selector: "findPublicRoomChat(live, currentUser)",
+    // The chat page renders rows by kind (avatars, room/DM split), which is
+    // legitimate; only the effect that picks the room is pinned.
+    scope: "effect",
   },
-  {
-    name: "the dock auto-open",
-    file: "../../components/chat/chat-dock.tsx",
-    selector: "findPublicRoomChat(liveWorkspace, currentUser)",
-  },
-]
+] as { name: string; file: string; selector: string; scope?: "effect" }[]
+
+/// The `useEffect` that contains `selector`, for a surface that compares kinds
+/// elsewhere for honest reasons.
+function effectAround(source: string, selector: string): string {
+  const at = source.indexOf(selector)
+  const start = source.lastIndexOf("useEffect(", at)
+  const end = source.indexOf("}, [", at)
+  if (at < 0 || start < 0 || end < 0) throw new Error(`no effect around ${selector}`)
+  return source.slice(start, end)
+}
 
 describe("a room is selected by MARKER, never by title, kind or position", () => {
   for (const surface of SURFACES) {
@@ -103,7 +108,8 @@ describe("a room is selected by MARKER, never by title, kind or position", () =>
     })
 
     it(`${surface.name} selects by nothing else`, () => {
-      const source = sourceOf(surface.file)
+      const whole = sourceOf(surface.file)
+      const source = surface.scope === "effect" ? effectAround(whole, surface.selector) : whole
       // Four predicates, each of which resolves to a DIFFERENT room the moment a
       // project holds a second one — and a project may, because users create rooms
       // freely: the alphabetically first channel (`chats[0]`, which is really
@@ -115,7 +121,7 @@ describe("a room is selected by MARKER, never by title, kind or position", () =>
       expect(source).not.toMatch(/\b(agentChannels|chats|channelChats)\[0\]/)
       expect(source).not.toContain("PROJECT_ROOM_TITLE")
       expect(source).not.toMatch(/\.find\(\s*\(?\s*\w+\s*\)?\s*=>\s*\w+\.title\s*===/)
-      // None of the three surfaces has any legitimate `.kind` comparison — checked,
+      // Neither surface (the chat page: its auto-open effect) has any legitimate `.kind` comparison — checked,
       // not assumed — so a comparison appearing here is the fallback this file
       // exists to keep out. If a surface ever has a real reason to compare a kind,
       // that is a decision to make deliberately and record here, not a test to

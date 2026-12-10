@@ -82,7 +82,7 @@ export function PricingPage() {
               <p className="mt-6 text-4xl font-semibold tracking-tight text-card-foreground">Free</p>
               <p className="mt-2 text-sm text-muted-foreground">Run it on your own server, or anywhere you like</p>
               <Checklist items={OPEN_SOURCE} />
-              <Button size="lg" className="mt-8" nativeButton={false} render={<Link to="/v3/signup" />}>
+              <Button size="lg" className="mt-8" nativeButton={false} render={<Link to="/signup" />}>
                 Start a project
               </Button>
             </div>

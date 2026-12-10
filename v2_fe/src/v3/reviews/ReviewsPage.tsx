@@ -296,7 +296,7 @@ export function ReviewsPage() {
               <EmptyDescription>When an agent moves a task to review and names you, it shows up here with its evidence.</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Button variant="outline" render={<Link to="/v3/board" />} nativeButton={false}>
+              <Button variant="outline" render={<Link to="/board" />} nativeButton={false}>
                 Go to the board
               </Button>
             </EmptyContent>

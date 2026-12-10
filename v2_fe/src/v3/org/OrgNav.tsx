@@ -10,12 +10,12 @@ import { cn } from "@/lib/utils"
 import type { Org } from "./org-api"
 
 const ORG_NAV = [
-  { id: "overview", label: "Overview", href: "/v3/org" },
-  { id: "members", label: "Members", href: "/v3/org-members" },
-  { id: "agents", label: "Agents", href: "/v3/org-agents" },
-  { id: "licence", label: "Hosting", href: "/v3/org-licence" },
-  { id: "audit", label: "Audit log", href: "/v3/org-audit" },
-  { id: "settings", label: "Settings", href: "/v3/org-settings" },
+  { id: "overview", label: "Overview", href: "/org" },
+  { id: "members", label: "Members", href: "/org-members" },
+  { id: "agents", label: "Agents", href: "/org-agents" },
+  { id: "licence", label: "Hosting", href: "/org-licence" },
+  { id: "audit", label: "Audit log", href: "/org-audit" },
+  { id: "settings", label: "Settings", href: "/org-settings" },
 ] as const
 
 export type OrgTab = (typeof ORG_NAV)[number]["id"]

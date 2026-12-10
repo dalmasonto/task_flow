@@ -40,7 +40,7 @@ function TerminalDetail({ agent }: { agent: number }) {
       title={`${name}'s terminal`}
       description="The agent's live terminal"
       actions={
-        <Button variant="ghost" size="sm" render={<Link to={`/v3/agents/${agent}`} />} nativeButton={false}>
+        <Button variant="ghost" size="sm" render={<Link to={`/agents/${agent}`} />} nativeButton={false}>
           Open agent
         </Button>
       }
@@ -74,7 +74,7 @@ export function DetailSheetHost() {
                 actions={
                   <>
                     {actions}
-                    <Button variant="ghost" size="icon-sm" aria-label="Open as a full page" title="Open as a full page" render={<Link to={`/v3/tasks/${detail.id}`} />} nativeButton={false}>
+                    <Button variant="ghost" size="icon-sm" aria-label="Open as a full page" title="Open as a full page" render={<Link to={`/tasks/${detail.id}`} />} nativeButton={false}>
                       <Maximize2Icon />
                     </Button>
                   </>

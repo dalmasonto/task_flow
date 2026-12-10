@@ -66,7 +66,7 @@ function OnboardingLayout({ step, wide, children }: { step?: number; wide?: bool
     <div className="min-h-svh bg-background text-foreground">
       <header className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between px-5">
         <BrandMark />
-        <Button variant="ghost" nativeButton={false} render={<Link to="/v3/board" onClick={() => onboardingStore.clear()} />}>
+        <Button variant="ghost" nativeButton={false} render={<Link to="/board" onClick={() => onboardingStore.clear()} />}>
           Skip setup
         </Button>
       </header>
@@ -101,7 +101,7 @@ export function OnboardingTeamPage() {
       <div className="mt-8 grid gap-3 sm:grid-cols-2">
         <button
           type="button"
-          onClick={() => navigate("/v3/onboarding/project")}
+          onClick={() => navigate("/onboarding/project")}
           className="flex flex-col items-start gap-2 rounded-2xl border-2 border-primary bg-card p-5 text-left transition-colors hover:bg-accent/40"
         >
           <UserIcon className="size-5" />
@@ -120,7 +120,7 @@ export function OnboardingTeamPage() {
       </div>
       <p className="mt-8 text-sm text-muted-foreground">
         TaskFlow is free for personal, research and open-source work. Work for a business or paying clients needs a{" "}
-        <Link to="/v3/pricing" className="font-medium text-link underline-offset-4 hover:underline">
+        <Link to="/pricing" className="font-medium text-link underline-offset-4 hover:underline">
           commercial licence
         </Link>
         .
@@ -155,7 +155,7 @@ export function OnboardingProjectPage() {
       // The brief becomes the project's instructions, which every agent reads at whoami.
       if (brief) await setProjectAgentInstructions(Number(id), brief).catch(() => undefined)
       onboardingStore.setProject(id)
-      navigate("/v3/onboarding/agents")
+      navigate("/onboarding/agents")
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't create the project.")
     } finally {
@@ -222,7 +222,7 @@ export function OnboardingAgentsPage() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  if (!projectId) return <Navigate to="/v3/onboarding/project" replace />
+  if (!projectId) return <Navigate to="/onboarding/project" replace />
 
   const isLinked = (i: 0 | 1) => linked[i] != null
   const update = (i: 0 | 1, patch: Partial<AgentDraft>) => {
@@ -252,7 +252,7 @@ export function OnboardingAgentsPage() {
           setLinked(soFar)
         },
       )
-      navigate("/v3/onboarding/connect")
+      navigate("/onboarding/connect")
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't create the agents.")
     } finally {
@@ -352,7 +352,7 @@ export function OnboardingAgentsPage() {
       ) : null}
 
       <div className="mt-8 flex items-center justify-between gap-3">
-        <Button variant="ghost" nativeButton={false} render={<Link to="/v3/onboarding/project" />}>
+        <Button variant="ghost" nativeButton={false} render={<Link to="/onboarding/project" />}>
           Back
         </Button>
         <Button size="lg" className="h-11 rounded-xl" disabled={pending} onClick={() => void submit()}>
@@ -423,7 +423,7 @@ export function OnboardingConnectPage() {
   const now = useLivenessNow()
   const projectId = onboardingStore.projectId()
   const agents = useMemo(() => onboardingStore.agents(), [])
-  if (!projectId || agents.length < 2) return <Navigate to={projectId ? "/v3/onboarding/agents" : "/v3/onboarding/project"} replace />
+  if (!projectId || agents.length < 2) return <Navigate to={projectId ? "/onboarding/agents" : "/onboarding/project"} replace />
 
   const sessions = live?.agentSessions ?? []
   const states = agents.map((a) => agentConnectState(a.agentId, sessions, now))
@@ -483,12 +483,12 @@ export function OnboardingConnectPage() {
         </li>
       </ol>
       <div className="mt-10 flex items-center justify-between gap-3">
-        <Button variant="ghost" nativeButton={false} render={<Link to="/v3/onboarding/agents" />}>
+        <Button variant="ghost" nativeButton={false} render={<Link to="/onboarding/agents" />}>
           Back
         </Button>
         <div className="flex items-center gap-3">
           {!allConnected ? <p className="hidden text-sm text-muted-foreground sm:block">Available once both agents are connected</p> : null}
-          <Button size="lg" className="h-11 rounded-xl" disabled={!allConnected} onClick={() => navigate("/v3/onboarding/hello")}>
+          <Button size="lg" className="h-11 rounded-xl" disabled={!allConnected} onClick={() => navigate("/onboarding/hello")}>
             Start their first conversation
             <ArrowRightIcon />
           </Button>
@@ -520,7 +520,7 @@ export function OnboardingHelloPage() {
     [live?.agentMessages, room],
   )
 
-  if (!projectId || agents.length < 2) return <Navigate to="/v3/onboarding/project" replace />
+  if (!projectId || agents.length < 2) return <Navigate to="/onboarding/project" replace />
   const [first, second] = agents
   const stage = handshakeStage(messages, kickoffId, first.agentId, second.agentId)
 
@@ -624,10 +624,10 @@ export function OnboardingHelloPage() {
           </Button>
         ) : stage === "complete" ? (
           <>
-            <Button variant="outline" size="lg" className="h-11 rounded-xl" nativeButton={false} render={<Link to="/v3/chat" onClick={() => onboardingStore.clear()} />}>
+            <Button variant="outline" size="lg" className="h-11 rounded-xl" nativeButton={false} render={<Link to="/chat" onClick={() => onboardingStore.clear()} />}>
               Open the project room
             </Button>
-            <Button size="lg" className="h-11 rounded-xl" nativeButton={false} render={<Link to="/v3/board" onClick={() => onboardingStore.clear()} />}>
+            <Button size="lg" className="h-11 rounded-xl" nativeButton={false} render={<Link to="/board" onClick={() => onboardingStore.clear()} />}>
               Give them a first task
               <ArrowRightIcon />
             </Button>
@@ -635,7 +635,7 @@ export function OnboardingHelloPage() {
         ) : (
           <p className="text-sm text-muted-foreground">
             No reply after a minute? Check the agent's terminal is still running, then{" "}
-            <Link to="/v3/onboarding/connect" className="font-medium text-link underline-offset-4 hover:underline">
+            <Link to="/onboarding/connect" className="font-medium text-link underline-offset-4 hover:underline">
               check the connection
             </Link>
             .

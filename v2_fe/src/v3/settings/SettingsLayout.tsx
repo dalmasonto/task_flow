@@ -37,22 +37,22 @@ function groups(project: string): { label: string; items: Item[] }[] {
     {
       label: project,
       items: [
-        { to: "/v3/project/settings", label: "General", icon: SlidersHorizontalIcon },
-        { to: "/v3/project/instructions", label: "Agent instructions", icon: FileTextIcon },
-        { to: "/v3/project/workflow", label: "Workflow", icon: KanbanIcon },
-        { to: "/v3/project/repos", label: "Repositories", icon: GitBranchIcon },
-        { to: "/v3/project/github", label: "GitHub", icon: GitPullRequestIcon },
-        { to: "/v3/project/endpoints", label: "Environments", icon: ServerIcon },
+        { to: "/project/settings", label: "General", icon: SlidersHorizontalIcon },
+        { to: "/project/instructions", label: "Agent instructions", icon: FileTextIcon },
+        { to: "/project/workflow", label: "Workflow", icon: KanbanIcon },
+        { to: "/project/repos", label: "Repositories", icon: GitBranchIcon },
+        { to: "/project/github", label: "GitHub", icon: GitPullRequestIcon },
+        { to: "/project/endpoints", label: "Environments", icon: ServerIcon },
       ],
     },
     {
       label: "Your account",
       items: [
-        { to: "/v3/account/profile", label: "Profile", icon: UserIcon },
-        { to: "/v3/account/settings", label: "Preferences", icon: BellIcon },
-        { to: "/v3/account/connections", label: "Connections", icon: CableIcon },
-        { to: "/v3/account/security", label: "Security", icon: ShieldIcon },
-        { to: "/v3/account/invitations", label: "Invitations", icon: MailIcon, badge: "invites" },
+        { to: "/account/profile", label: "Profile", icon: UserIcon },
+        { to: "/account/settings", label: "Preferences", icon: BellIcon },
+        { to: "/account/connections", label: "Connections", icon: CableIcon },
+        { to: "/account/security", label: "Security", icon: ShieldIcon },
+        { to: "/account/invitations", label: "Invitations", icon: MailIcon, badge: "invites" },
       ],
     },
   ]

@@ -45,7 +45,7 @@ function LicenceBody({ org }: { org: OrgDetail }) {
         </EmptyHeader>
         <div className="flex flex-wrap gap-2">
           <Badge variant="outline">Backend needed</Badge>
-          <Button size="sm" variant="outline" render={<Link to="/v3/org-members" />} nativeButton={false}>
+          <Button size="sm" variant="outline" render={<Link to="/org-members" />} nativeButton={false}>
             Manage people
           </Button>
         </div>

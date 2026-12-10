@@ -48,7 +48,7 @@ export function slugFromPath(path: string): string {
 }
 
 /// Resolve a link inside a doc against that doc's slug. Relative doc links
-/// (`./self-hosting`, `../self-hosting`) become `/v3/docs/<slug>`; anything
+/// (`./self-hosting`, `../self-hosting`) become `/docs/<slug>`; anything
 /// absolute, external or a bare `#fragment` is left alone. A page resolves
 /// against its folder (agents/claude → agents/); an index page IS its folder
 /// (agents/index → agents/), so its `./claude` means agents/claude.
@@ -64,7 +64,7 @@ export function resolveDocLink(fromSlug: string, href: string, isIndex = false):
     else out.push(seg.replace(/\.mdx?$/, ""))
   }
   const slug = out.join("/").replace(/(^|\/)index$/, "")
-  return `/v3/docs${slug ? `/${slug}` : ""}${hash ? `#${hash}` : ""}`
+  return `/docs${slug ? `/${slug}` : ""}${hash ? `#${hash}` : ""}`
 }
 
 export function sectionOf(slug: string): DocSection {

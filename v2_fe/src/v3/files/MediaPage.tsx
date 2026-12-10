@@ -144,11 +144,11 @@ export function MediaPage() {
     if (!current || current.error) return null
     const chat = (current.chat.rows as TaskflowMessageAttachment[]).map((row) => {
       const title = row.channel != null ? channelTitles.get(row.channel) : null
-      return messageRowToMediaItem(row, title ? title : row.channel != null ? `Room ${row.channel}` : "Chat", row.channel != null ? `/v3/chat/channel-${row.channel}` : "/v3/chat")
+      return messageRowToMediaItem(row, title ? title : row.channel != null ? `Room ${row.channel}` : "Chat", row.channel != null ? `/chat/channel-${row.channel}` : "/chat")
     })
     const task = (current.task.rows as TaskflowTaskAttachment[]).map((row) => {
       const title = taskTitles.get(String(row.task))
-      return taskRowToMediaItem(row, title ? `#${row.task} ${title}` : `#${row.task}`, `/v3/tasks/${row.task}`)
+      return taskRowToMediaItem(row, title ? `#${row.task} ${title}` : `#${row.task}`, `/tasks/${row.task}`)
     })
     const cutoff = mergeCutoff([sourceState(current.chat), sourceState(current.task)])
     return withinCutoff(sortNewest([...chat, ...task]), cutoff)
@@ -225,7 +225,7 @@ export function MediaPage() {
               </EmptyMedia>
               <EmptyTitle>No files yet</EmptyTitle>
               <EmptyDescription>
-                Files people and agents attach in <Link to="/v3/chat">chat</Link> or on a task land here.
+                Files people and agents attach in <Link to="/chat">chat</Link> or on a task land here.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

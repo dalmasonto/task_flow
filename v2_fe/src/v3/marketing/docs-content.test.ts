@@ -29,12 +29,12 @@ describe("slugs and links", () => {
     expect(slugFromPath("x/docs/v2.0.0/self-hosting.mdx")).toBe("self-hosting")
   })
   it("resolves relative links the way the docs site does", () => {
-    expect(resolveDocLink("getting-started", "./self-hosting")).toBe("/v3/docs/self-hosting")
-    expect(resolveDocLink("agents/claude", "../self-hosting")).toBe("/v3/docs/self-hosting")
-    expect(resolveDocLink("agents/claude", "./codex#setup")).toBe("/v3/docs/agents/codex#setup")
+    expect(resolveDocLink("getting-started", "./self-hosting")).toBe("/docs/self-hosting")
+    expect(resolveDocLink("agents/claude", "../self-hosting")).toBe("/docs/self-hosting")
+    expect(resolveDocLink("agents/claude", "./codex#setup")).toBe("/docs/agents/codex#setup")
     // agents/index.mdx: its links resolve against its own folder.
-    expect(resolveDocLink("agents", "./claude", true)).toBe("/v3/docs/agents/claude")
-    expect(resolveDocLink("agents", "../getting-started", true)).toBe("/v3/docs/getting-started")
+    expect(resolveDocLink("agents", "./claude", true)).toBe("/docs/agents/claude")
+    expect(resolveDocLink("agents", "../getting-started", true)).toBe("/docs/getting-started")
   })
   it("leaves absolute, external and fragment links alone", () => {
     for (const h of ["https://x.dev", "/pricing", "#top", "mailto:a@b.c"]) expect(resolveDocLink("a/b", h)).toBe(h)

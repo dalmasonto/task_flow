@@ -690,7 +690,7 @@ export function ToolboxPage() {
             <p className="mb-2 text-sm font-medium">Ask an agent to start. Paste this into an agent&apos;s chat:</p>
             <CopyBlock label="Prompt" text={STARTER_PROMPT} />
           </div>
-          <Button variant="outline" className="justify-self-center" nativeButton={false} render={<Link to="/v3/chat" />}>
+          <Button variant="outline" className="justify-self-center" nativeButton={false} render={<Link to="/chat" />}>
             Open chat
           </Button>
         </div>

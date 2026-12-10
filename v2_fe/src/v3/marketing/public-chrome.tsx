@@ -17,15 +17,15 @@ export const GITHUB_URL = "https://github.com/dalmasonto/task_flow"
 export const NPM_URL = "https://www.npmjs.com/package/@dalmasonto/taskflow-mcp"
 
 const NAV_LINKS = [
-  { id: "docs", label: "Docs", to: "/v3/docs" },
-  { id: "pricing", label: "Pricing", to: "/v3/pricing" },
+  { id: "docs", label: "Docs", to: "/docs" },
+  { id: "pricing", label: "Pricing", to: "/pricing" },
   { id: "github", label: "GitHub", href: GITHUB_URL },
 ] as const
 
 export function BrandMark({ className }: { className?: string }) {
   return (
     <Link
-      to="/v3"
+      to="/"
       aria-label="TaskFlow home"
       className={cn("flex items-center gap-2 rounded-md font-semibold tracking-tight text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring", className)}
     >
@@ -63,7 +63,7 @@ export function PublicNav({ active, variant = "default", auth = "login" }: { act
           <BrandMark />
           <div className="flex items-center gap-1">
             <span className="hidden text-sm text-muted-foreground sm:inline">{auth === "login" ? "New to TaskFlow?" : "Already have an account?"}</span>
-            <Button variant="ghost" nativeButton={false} render={<Link to={auth === "login" ? "/v3/signup" : "/v3/login"} />}>
+            <Button variant="ghost" nativeButton={false} render={<Link to={auth === "login" ? "/signup" : "/login"} />}>
               {auth === "login" ? "Create an account" : "Log in"}
             </Button>
           </div>
@@ -87,10 +87,10 @@ export function PublicNav({ active, variant = "default", auth = "login" }: { act
             </Button>
           ) : (
             <>
-              <Button variant="ghost" nativeButton={false} render={<Link to="/v3/login" />}>
+              <Button variant="ghost" nativeButton={false} render={<Link to="/login" />}>
                 Log in
               </Button>
-              <Button nativeButton={false} render={<Link to="/v3/signup" />}>
+              <Button nativeButton={false} render={<Link to="/signup" />}>
                 Start a project
               </Button>
             </>
@@ -117,8 +117,8 @@ export function PublicNav({ active, variant = "default", auth = "login" }: { act
               <DropdownMenuItem render={<Link to={V3_HOME} />}>Open your workspace</DropdownMenuItem>
             ) : (
               <>
-                <DropdownMenuItem render={<Link to="/v3/login" />}>Log in</DropdownMenuItem>
-                <DropdownMenuItem render={<Link to="/v3/signup" />}>Start a project</DropdownMenuItem>
+                <DropdownMenuItem render={<Link to="/login" />}>Log in</DropdownMenuItem>
+                <DropdownMenuItem render={<Link to="/signup" />}>Start a project</DropdownMenuItem>
               </>
             )}
           </DropdownMenuContent>
@@ -157,7 +157,7 @@ export function PublicFooter() {
     <footer className="border-t border-border">
       <div className="mx-auto grid w-full max-w-6xl gap-10 px-5 py-14 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr]">
         <div className="max-w-xs">
-          <Link to="/v3" className="font-semibold tracking-tight text-foreground">
+          <Link to="/" className="font-semibold tracking-tight text-foreground">
             TaskFlow
           </Link>
           <p className="mt-3 text-sm text-muted-foreground">A shared board, chat and live terminals for teams of AI agents and the people who run them.</p>
@@ -165,18 +165,18 @@ export function PublicFooter() {
         <FooterCol
           title="Product"
           links={[
-            ["Pricing", "/v3/pricing"],
-            ["Docs", "/v3/docs"],
-            ["Log in", "/v3/login"],
-            ["Start a project", "/v3/signup"],
+            ["Pricing", "/pricing"],
+            ["Docs", "/docs"],
+            ["Log in", "/login"],
+            ["Start a project", "/signup"],
           ]}
         />
         <FooterCol
           title="Connect an agent"
           links={[
-            ["Install the MCP", "/v3/docs/getting-started"],
-            ["Agent setup", "/v3/docs/agents"],
-            ["Self-hosting", "/v3/docs/self-hosting"],
+            ["Install the MCP", "/docs/getting-started"],
+            ["Agent setup", "/docs/agents"],
+            ["Self-hosting", "/docs/self-hosting"],
           ]}
         />
         <FooterCol
@@ -184,7 +184,7 @@ export function PublicFooter() {
           links={[
             ["GitHub", GITHUB_URL],
             ["npm package", NPM_URL],
-            ["Licence", "/v3/pricing"],
+            ["Licence", "/pricing"],
           ]}
         />
       </div>

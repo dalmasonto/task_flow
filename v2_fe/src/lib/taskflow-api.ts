@@ -2732,15 +2732,15 @@ export function githubConnectUrl(returnPath?: string): string {
  * Full-page LOGIN url for a social provider — the sign-in counterpart to
  * `githubConnectUrl`. The backend mints a bearer token on a login flow with an
  * allowlisted `next` and returns it in the URL fragment; `returnPath` is where
- * the browser lands (default `/dashboard/board`).
+ * the browser lands (default `/board`).
  *
  * The target must NOT be an auth route: `App.tsx` renders the login form for
  * `/login` BEFORE the auth check, so an already-authenticated user would be
- * stuck there. `/dashboard/board` is the same landing a password login uses.
+ * stuck there. `/board` is the same landing a password login uses.
  *
  * Safe under SSR/vitest where `window` is absent (origin resolves to "").
  */
-export function oauthLoginUrl(provider: string, returnPath = "/dashboard/board"): string {
+export function oauthLoginUrl(provider: string, returnPath = "/board"): string {
   const base = `${API_BASE_URL}/oauth/${provider}/login`
   const origin = typeof window !== "undefined" ? window.location.origin : ""
   return `${base}?next=${encodeURIComponent(`${origin}${returnPath}`)}`
