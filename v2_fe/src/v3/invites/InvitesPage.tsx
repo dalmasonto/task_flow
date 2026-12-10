@@ -36,7 +36,7 @@ import { createTaskflowProjectInvite, removeMember, revokeTaskflowProjectInvite,
 import { expiresLine } from "../account/account-logic"
 import { ActorAvatar } from "../components/actor-avatar"
 import { timeAgo } from "../lib/time"
-import { V3Shell } from "../shell/V3Shell"
+import { ProjectShell } from "../project/ProjectShell"
 import { useWorkspace } from "../workspace"
 import { assignableRoles, endedLine, invitableRoles, myMembership, parseEmails, removal, roleLabel, sortMembers, splitInvites } from "./invites-logic"
 
@@ -282,8 +282,8 @@ export function InvitesPage() {
   }
 
   return (
-    <V3Shell title="Invites">
-      <div className="mx-auto grid max-w-3xl gap-6">
+    <ProjectShell>
+      <div className="grid gap-6">
         {!live ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner /> Loading members…
@@ -380,6 +380,6 @@ export function InvitesPage() {
           </>
         )}
       </div>
-    </V3Shell>
+    </ProjectShell>
   )
 }

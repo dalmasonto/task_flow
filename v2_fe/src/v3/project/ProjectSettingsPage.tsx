@@ -192,7 +192,7 @@ export function ProjectSettingsPage() {
               line={!github.data ? "…" : github.data.project_linked ? (github.data.auto_mirror ? "Comments mirror to issues automatically." : "Linked. Comments mirror only when someone chooses.") : "Not linked."}
             />
             <SetupRow to="/project/endpoints" title="Environments" line={endpointsSummary(live?.apiEndpoints ?? [])} />
-            <SetupRow to="/invites" title="Members" line={`${members} ${members === 1 ? "member" : "members"}${waiting ? `, ${waiting} ${waiting === 1 ? "invite" : "invites"} waiting` : ""}.`} />
+            <SetupRow to="/project/invites" title="Members" line={`${members} ${members === 1 ? "member" : "members"}${waiting ? `, ${waiting} ${waiting === 1 ? "invite" : "invites"} waiting` : ""}.`} />
           </ul>
         </Section>
 

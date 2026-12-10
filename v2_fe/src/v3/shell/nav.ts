@@ -85,7 +85,7 @@ export const V3_NAV: NavGroup[] = [
       { id: "activity", label: "Activity", icon: ActivityIcon, href: "/activity" },
       { id: "toolbox", label: "Toolbox", icon: WrenchIcon, href: "/toolbox" },
       { id: "media", label: "Media", icon: ImageIcon, href: "/media" },
-      { id: "invites", label: "Invites", icon: UserPlusIcon, href: "/invites", count: "pendingInvites" },
+      { id: "invites", label: "Invites", icon: UserPlusIcon, href: "/project/invites", count: "pendingInvites" },
       { id: "settings", label: "Settings", icon: SettingsIcon, href: "/project/settings" },
     ],
   },

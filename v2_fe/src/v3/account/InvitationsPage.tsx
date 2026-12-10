@@ -11,6 +11,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
+import { refreshMyInvites } from "../shell/my-invites"
 import { acceptInvite, declineInvite, fetchMyInvites, type InviteInboxEntry } from "@/lib/taskflow-api"
 
 import { useLoad } from "../lib/use-load"
@@ -41,6 +42,7 @@ export function InvitationsPage() {
     } finally {
       setBusy(null)
       list.reload()
+      void refreshMyInvites()
     }
   }
 

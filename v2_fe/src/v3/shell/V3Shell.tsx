@@ -3,9 +3,10 @@
 /// workspace data, never a placeholder.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
-import { BotIcon, ChevronDownIcon, GlobeIcon, MoonIcon, PinIcon, SunIcon, PanelLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon } from "lucide-react"
+import { BotIcon, ChevronDownIcon, GlobeIcon, MoonIcon, PinIcon, SunIcon, PanelLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon, BellIcon, MailIcon } from "lucide-react"
 import { RoomIcon, type RoomLook } from "../chat/room-icon"
 import { sectionOf } from "@/v3/routes"
+import { useMyInviteCount } from "./my-invites"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -214,8 +215,25 @@ function ChatSection({ title, rows, pathname, action }: { title: string; rows: S
 function HeaderActions() {
   const detail = useDetail()
   const navigate = useNavigate()
+  const invites = useMyInviteCount()
   return (
     <>
+      {/* Someone invited you to a project: hard to miss, one click to answer. */}
+      {invites > 0 ? (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          className="relative"
+          aria-label={`${invites} pending ${invites === 1 ? "invitation" : "invitations"}`}
+          title={`${invites} pending ${invites === 1 ? "invitation" : "invitations"}`}
+          onClick={() => navigate("/account/invitations")}
+        >
+          <BellIcon />
+          <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-white tabular-nums ring-2 ring-background">
+            {invites > 9 ? "9+" : invites}
+          </span>
+        </Button>
+      ) : null}
       <Button size="sm" onClick={() => detail.open({ kind: "new-task", status: "not_started" })}>
         <PlusIcon />
         <span className="hidden sm:inline">New task</span>
@@ -366,8 +384,10 @@ function PinnedGroup({ title, children }: { title: string; children: ReactNode }
       /* private mode: this visit only */
     }
   }
+  // No border of its own: the sidebar footer it sits in already draws the line
+  // above it (two stacked 1px lines read as a double border).
   return (
-    <Collapsible open={open} onOpenChange={toggle} className="group/pinned border-t border-sidebar-border">
+    <Collapsible open={open} onOpenChange={toggle} className="group/pinned">
       <SidebarGroup className="py-1">
         <SidebarGroupLabel render={<CollapsibleTrigger />} className={cn(LABEL, "gap-1 group-data-[collapsible=icon]:hidden")}>
           <ChevronRightIcon className="transition-transform group-data-[open]/pinned:rotate-90" />
@@ -392,6 +412,7 @@ function UserMenu() {
   const initials = currentUser ? initialsFor({ username: currentUser.username, email: currentUser.email }) : "…"
   const photos = useAvatars()
   const photo = currentUser ? photos.byUser.get(currentUser.id) : undefined
+  const invites = useMyInviteCount()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="aria-expanded:bg-sidebar-accent" />}>
@@ -403,7 +424,14 @@ function UserMenu() {
           <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-running ring-2 ring-sidebar" aria-hidden />
         </span>
         <span className="grid min-w-0 flex-1 text-left leading-tight">
-          <span className="truncate text-sm font-medium">{name}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-sm font-medium">{name}</span>
+            {invites > 0 ? (
+              <span className="shrink-0 rounded-full bg-destructive px-1.5 text-[10px] leading-4 font-semibold text-white tabular-nums" title={`${invites} pending ${invites === 1 ? "invitation" : "invitations"}`}>
+                {invites}
+              </span>
+            ) : null}
+          </span>
           <span className="flex items-center gap-1 truncate text-xs text-muted-foreground" title={currentUser?.email}>
             <GlobeIcon className="size-3 shrink-0" />
             <span className="truncate">{SERVER_NAME}</span>
@@ -415,6 +443,11 @@ function UserMenu() {
         <DropdownMenuItem onClick={() => navigate("/account/profile")}>
           <UserIcon />
           Profile
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => navigate("/account/invitations")}>
+          <MailIcon />
+          Invitations
+          {invites > 0 ? <span className="ml-auto rounded-full bg-destructive px-1.5 text-[10px] leading-4 font-semibold text-white tabular-nums">{invites}</span> : null}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => navigate("/account/settings")}>
           <SettingsIcon />

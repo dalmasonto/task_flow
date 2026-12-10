@@ -296,7 +296,7 @@ export function DashboardPage() {
 
         {/* People, what needs you, what just happened */}
         <div className="grid gap-3 lg:grid-cols-3">
-          <Card title={`Team · ${members.length} people, ${agents.length} agents`} icon={<UsersIcon />} action={<More to="/invites">Invite</More>}>
+          <Card title={`Team · ${members.length} people, ${agents.length} agents`} icon={<UsersIcon />} action={<More to="/project/invites">Invite</More>}>
             <ul className="grid gap-2">
               {agents.slice(0, 6).map((a) => (
                 <li key={`a${a.id}`} className="flex items-center gap-2 text-sm">

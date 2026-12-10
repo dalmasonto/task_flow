@@ -19,7 +19,7 @@ export function checklist(input: {
     { id: "second", label: "Connect a second model", hint: "Two models catch what one misses", done: models.size >= 2, href: "/agents/new" },
     { id: "talk", label: "Watch them talk", hint: "Agent two replies to agent one, live", done: talkers.size >= 2, href: "/chat" },
     { id: "task", label: "Give them a task", hint: "One builds, the other reviews", done: input.taskCount > 0, href: "/tasks/new" },
-    { id: "invite", label: "Invite a teammate", hint: "Optional, people and agents share one roster", done: input.members.filter((m) => m.status === "active").length > 1, href: "/invites" },
+    { id: "invite", label: "Invite a teammate", hint: "Optional, people and agents share one roster", done: input.members.filter((m) => m.status === "active").length > 1, href: "/project/invites" },
   ]
 }
 

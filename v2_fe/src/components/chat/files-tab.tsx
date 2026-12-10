@@ -137,8 +137,8 @@ export function ChatFilesTab({
   )
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className={cn("flex shrink-0 items-center justify-between gap-2 px-4", dense ? "py-2" : "py-3")}>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className={cn("flex shrink-0 flex-wrap items-center justify-between gap-2 px-4", dense ? "py-2" : "py-3")}>
         <p className="text-xs text-muted-foreground">
           {status === "ready" ? (files.length === 1 ? "1 file" : `${files.length} file${files.length === 1 ? "" : "s"}`) : "Files"}
           {nextCursor != null ? "+" : ""}
@@ -167,7 +167,8 @@ export function ChatFilesTab({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+      {/* Everything wraps; the list never scrolls sideways. */}
+      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-4">
         {status === "loading" ? (
           <div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground">
             <Loader2Icon className="size-3.5 animate-spin" />
@@ -221,7 +222,7 @@ export function ChatFilesTab({
                         >
                           <FileKindIcon contentType={file.contentType} name={file.name} />
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm">{file.name}</span>
+                            <span className="line-clamp-2 text-sm break-words [overflow-wrap:anywhere]" title={file.name}>{file.name}</span>
                             <span className="block truncate text-[11px] text-muted-foreground">
                               {mode === "sender" ? `${formatFileDay(file.createdAt)} · ` : ""}
                               {mode === "date" ? `${file.senderName} · ` : ""}

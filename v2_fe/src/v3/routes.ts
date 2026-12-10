@@ -32,7 +32,7 @@ const V2_DASHBOARD: Record<string, string> = {
   reviews: "/reviews",
   activity: "/activity",
   history: "/activity",
-  invites: "/invites",
+  invites: "/project/invites",
   api: "/api-keys",
   settings: "/api-keys",
   design: "/design",

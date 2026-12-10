@@ -205,7 +205,8 @@ export function V3App() {
             <Route path="/dashboard/usage" element={<UsagePage />} />
             <Route path="/overview" element={<Navigate to="/dashboard" replace />} />
             <Route path="/usage" element={<Navigate to="/dashboard/usage" replace />} />
-            <Route path="/invites" element={<InvitesPage />} />
+            {/* Invites live in project settings now; the old address still works. */}
+            <Route path="/invites" element={<Navigate to="/project/invites" replace />} />
             <Route path="/media" element={<MediaPage />} />
             {/* Organisation (group 10, #1111): the #1133 org API. Agents, Licence and
                 Audit are honest empty-state pages until their backend (#36). */}
@@ -224,6 +225,7 @@ export function V3App() {
             {/* Project and account settings share one layout: grouped nav + <Outlet/>. */}
             <Route element={<SettingsLayout />}>
               <Route path="/project/settings" element={<ProjectSettingsPage />} />
+              <Route path="/project/invites" element={<InvitesPage />} />
               <Route path="/project/instructions" element={<ProjectInstructionsPage />} />
               <Route path="/project/workflow" element={<ProjectWorkflowPage />} />
               <Route path="/project/repos" element={<ProjectReposPage />} />

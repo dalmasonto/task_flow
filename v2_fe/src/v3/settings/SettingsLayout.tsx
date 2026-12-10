@@ -17,12 +17,12 @@ import {
   SlidersHorizontalIcon,
   UserIcon,
   type LucideIcon,
+  UserPlusIcon,
 } from "lucide-react"
 
-import { fetchMyInvites } from "@/lib/taskflow-api"
+import { useMyInviteCount } from "../shell/my-invites"
 import { cn } from "@/lib/utils"
 
-import { useLoad } from "../lib/use-load"
 import { V3Shell } from "../shell/V3Shell"
 import { useWorkspace } from "../workspace"
 
@@ -38,6 +38,7 @@ function groups(project: string): { label: string; items: Item[] }[] {
       label: project,
       items: [
         { to: "/project/settings", label: "General", icon: SlidersHorizontalIcon },
+        { to: "/project/invites", label: "Members & invites", icon: UserPlusIcon },
         { to: "/project/instructions", label: "Agent instructions", icon: FileTextIcon },
         { to: "/project/workflow", label: "Workflow", icon: KanbanIcon },
         { to: "/project/repos", label: "Repositories", icon: GitBranchIcon },
@@ -62,8 +63,7 @@ export function SettingsLayout() {
   const { live, activeProject } = useWorkspace()
   const project = live?.project.name ?? activeProject?.name ?? "Project"
   const nav = useMemo(() => groups(project), [project])
-  const invites = useLoad("settings-invite-count", () => fetchMyInvites())
-  const inviteCount = invites.data?.filter((i) => i.status === "pending").length ?? 0
+  const inviteCount = useMyInviteCount()
   return (
     <V3Shell title="Settings" width="max-w-5xl">
       <p className="-mt-3 mb-6 text-sm text-muted-foreground">Project settings apply to everyone in {project}; account settings are yours alone.</p>
