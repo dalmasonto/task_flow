@@ -23,6 +23,9 @@ pub fn router() -> Router {
         .route("/api/taskflow/projects", post(views::create_project))
         // #1134: the caller's own profile.
         .route("/api/taskflow/me/profile", get(crate::account::get_profile).patch(crate::account::patch_profile))
+        // #1135: delete the caller's own account (password-gated; solo-owned
+        // projects go with it, shared ones block with 409 `shared_projects`).
+        .route("/api/taskflow/me/account", delete(crate::account::delete_account))
         // #1135: the profile photo (multipart `file`, ≤ 1 MiB; under axum's 2 MiB default body limit).
         .route("/api/taskflow/me/avatar", post(crate::avatar::upload).delete(crate::avatar::remove))
         // Every active member's photo, for chat and member lists (members only).

@@ -23,18 +23,22 @@ export type ProfilePatch = { full_name?: string; username?: string; email?: stri
 export class ProfileError extends Error {
   readonly field: string | null
   readonly code: string | null
-  constructor(message: string, field: string | null, code: string | null) {
+  /// #1135: on a `shared_projects` refusal, the owned projects that still
+  /// have other active members and so block account deletion.
+  readonly projects: { id: number; slug: string; name: string }[] | null
+  constructor(message: string, field: string | null, code: string | null, projects: { id: number; slug: string; name: string }[] | null = null) {
     super(message)
     this.field = field
     this.code = code
+    this.projects = projects
   }
 }
 
 const base = `${API_BASE_URL}/api/taskflow/me`
 
 async function failure(res: Response, fallback: string): Promise<never> {
-  const b = (await res.json().catch(() => null)) as { error?: string; field?: string; detail?: string } | null
-  throw new ProfileError(b?.detail ?? `${fallback} (${res.status}).`, b?.field ?? null, b?.error ?? null)
+  const b = (await res.json().catch(() => null)) as { error?: string; field?: string; detail?: string; projects?: { id: number; slug: string; name: string }[] } | null
+  throw new ProfileError(b?.detail ?? `${fallback} (${res.status}).`, b?.field ?? null, b?.error ?? null, b?.projects ?? null)
 }
 
 export async function listSessions(signal?: AbortSignal): Promise<AccountSession[]> {
@@ -77,6 +81,14 @@ export async function uploadAvatar(file: File): Promise<Profile> {
   if (res.status === 413) throw new ProfileError("That photo is over 1 MB. Pick a smaller one.", "avatar", "too_large")
   if (!res.ok) return failure(res, "Couldn't upload the photo")
   return (await res.json()) as Profile
+}
+
+/// #1135: delete the caller's account. Password-gated; projects they own
+/// alone go with it, projects with other active members refuse with a
+/// `shared_projects` ProfileError naming them.
+export async function deleteAccount(password: string): Promise<void> {
+  const res = await fetch(`${base}/account`, withBearer({ method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ password }) }))
+  if (!res.ok) return failure(res, "Couldn't delete your account")
 }
 
 export async function removeAvatar(): Promise<Profile> {

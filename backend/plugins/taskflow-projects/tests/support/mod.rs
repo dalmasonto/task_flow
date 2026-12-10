@@ -162,6 +162,15 @@ impl TestApp {
         }
     }
 
+    /// A DELETE with a JSON body (#1135 account deletion carries the password).
+    pub async fn delete_body_as(&self, user_id: i64, path: &str, body: Value) -> TestResponse {
+        self.set_auth(user_id);
+        self.client.set_default_header(http::header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        TestResponse {
+            inner: self.client.send(http::Method::DELETE, path, axum::body::Body::from(body.to_string())).await,
+        }
+    }
+
     /// A DELETE with no body.
     pub async fn delete_as(&self, user_id: i64, path: &str) -> TestResponse {
         self.set_auth(user_id);

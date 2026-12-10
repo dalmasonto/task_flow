@@ -21,7 +21,10 @@ use umbral::prelude::IntoResponse;
 use umbral::web::{Json, Response, StatusCode};
 use umbral_auth::{AuthUser, RequireAuth, auth_user};
 
-use crate::models::{TaskflowUserSettings, taskflow_user_settings};
+use crate::models::{
+    TaskflowProject, TaskflowProjectMember, TaskflowUserSettings, taskflow_project,
+    taskflow_project_member, taskflow_user_settings,
+};
 
 pub const USERNAME_MIN: usize = 2;
 pub const USERNAME_MAX: usize = 40;
@@ -246,4 +249,93 @@ pub async fn patch_profile(RequireAuth(user): RequireAuth<i64>, Json(input): Jso
             .map_err(internal)?;
     }
     Ok(Json(profile_json(user).await?).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteAccountInput {
+    pub password: String,
+}
+
+/// `DELETE /api/taskflow/me/account` `{password}` — #1135: delete the caller's
+/// account. Irreversible, so the password is required (403
+/// `password_required`, same shared guess budget as the email change).
+///
+/// Projects the caller OWNS go with the account (Dalmas's policy, 2026-12-10):
+/// their rows cascade through the schema's FKs exactly as an owner-initiated
+/// project delete does. The one refusal is a project that still has OTHER
+/// active members — deleting it would destroy their workspace — answered 409
+/// `shared_projects` with the blocking projects named, and nothing is deleted.
+/// Memberships in other people's projects are removed outright (no ghost rows
+/// with a nulled user), every other FK to the user is `set_null`/`cascade` in
+/// the schema, and the settings row cascades with the user.
+pub async fn delete_account(
+    RequireAuth(user): RequireAuth<i64>,
+    Json(input): Json<DeleteAccountInput>,
+) -> Result<Response, ApiError> {
+    let me = load_me(user).await?;
+    if !password_budget::allowed(password_budget::SCOPE, user) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "too_many_attempts", "password", "Too many wrong passwords. Try again in 15 minutes."));
+    }
+    let ok = !input.password.is_empty()
+        && umbral_auth::verify_password_async(&input.password, &me.password_hash).await.unwrap_or(false);
+    if !ok {
+        password_budget::spend(password_budget::SCOPE, user);
+        return Err(err(StatusCode::FORBIDDEN, "password_required", "password", "Enter your password to delete your account."));
+    }
+
+    let owned = TaskflowProject::objects()
+        .filter(taskflow_project::OWNER.eq(user))
+        .fetch()
+        .await
+        .map_err(internal)?;
+    let mut shared: Vec<Value> = Vec::new();
+    for project in &owned {
+        let members = TaskflowProjectMember::objects()
+            .filter(taskflow_project_member::PROJECT.eq(project.id) & taskflow_project_member::STATUS.eq("active"))
+            .fetch()
+            .await
+            .map_err(internal)?;
+        let me_key = umbral::orm::ForeignKey::new(user);
+        let has_others = members.iter().any(|m| m.user.as_ref().is_some_and(|u| u != &me_key));
+        if has_others {
+            shared.push(json!({ "id": project.id, "slug": project.slug, "name": project.name }));
+        }
+    }
+    if !shared.is_empty() {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "shared_projects",
+                "field": "projects",
+                "detail": "Projects with other people in them can't be deleted with your account. Transfer ownership or remove the other members first.",
+                "projects": shared,
+            })),
+        ));
+    }
+
+    // Owned (solo) projects first — children cascade by FK, as in
+    // `delete_project`. Then my memberships in other people's projects, then
+    // the account row itself.
+    for project in &owned {
+        TaskflowProject::objects()
+            .filter(taskflow_project::ID.eq(project.id))
+            .delete()
+            .await
+            .map_err(internal)?;
+    }
+    TaskflowProjectMember::objects()
+        .filter(taskflow_project_member::USER.eq(user))
+        .delete()
+        .await
+        .map_err(internal)?;
+    let deleted = AuthUser::objects()
+        .filter(auth_user::ID.eq(user))
+        .delete()
+        .await
+        .map_err(internal)?;
+    if deleted == 0 {
+        return Err((StatusCode::UNAUTHORIZED, Json(json!({ "error": "unauthorized" }))));
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
 }

@@ -21,7 +21,17 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Skeleton } from "@/components/ui/skeleton";
-import { API_BASE_URL } from "@/lib/auth-api";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { API_BASE_URL, logoutUser } from "@/lib/auth-api";
 import { taskflowApi, taskflowTables } from "@/lib/taskflow-api";
 
 import { ActorAvatar } from "../components/actor-avatar";
@@ -30,6 +40,7 @@ import { useWorkspace } from "../workspace";
 import { AccountShell } from "./AccountShell";
 import {
   ProfileError,
+  deleteAccount,
   getProfile,
   patchProfile,
   removeAvatar,
@@ -294,6 +305,95 @@ function ProfileForm({
   );
 }
 
+/// #1135: delete the account. Password-gated server-side; projects owned
+/// alone go with it, projects with other active members refuse (409 naming
+/// them). On success the account no longer exists, so the local session is
+/// dropped and the app reloads signed-out.
+function DeleteAccountSection() {
+  const [password, setPassword] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ProfileError | null>(null);
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteAccount(password);
+      try {
+        await logoutUser();
+      } catch {
+        // Expected: the token now resolves to nobody. logoutUser clears the
+        // stored session in its finally either way.
+      }
+      window.location.assign("/v3/login");
+    } catch (err) {
+      setError(
+        err instanceof ProfileError
+          ? err
+          : new ProfileError(err instanceof Error ? err.message : "Couldn't delete your account.", null, null),
+      );
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="mt-8 rounded-xl border border-destructive/40 bg-card p-5">
+      <h2 className="font-medium">Delete account</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        This permanently deletes your account and every project you own on your own. A project with other
+        people in it blocks deletion until you transfer ownership or they leave. This can&apos;t be undone.
+      </p>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <Field className="min-w-56 flex-1" data-invalid={error?.field === "password" ? true : undefined}>
+          <FieldLabel htmlFor="delete-pw">Your password</FieldLabel>
+          <Input
+            id="delete-pw"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+          />
+          {error?.field === "password" ? <FieldError>{error.message}</FieldError> : null}
+        </Field>
+        <Button
+          type="button"
+          variant="outline"
+          className="border-destructive/50 text-destructive hover:text-destructive"
+          disabled={!password || busy}
+          onClick={() => setConfirming(true)}
+        >
+          Delete account
+        </Button>
+      </div>
+      {error && error.field !== "password" ? (
+        <div className="mt-3">
+          <p className="text-sm text-destructive" role="alert">{error.message}</p>
+          {error.projects?.length ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Blocking: {error.projects.map((p) => p.name).join(", ")}.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete your account?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your account and the projects you own on your own will be permanently deleted. This can&apos;t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep my account</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void submit()}>Delete account</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  );
+}
+
 export function ProfilePage() {
   const { currentUser, projects, chooseProject, refresh } = useWorkspace();
   const profile = useLoad(
@@ -427,6 +527,8 @@ export function ProfilePage() {
           .
         </p>
       )}
+
+      {profile.data ? <DeleteAccountSection /> : null}
     </AccountShell>
   );
 }

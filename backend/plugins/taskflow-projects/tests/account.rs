@@ -10,9 +10,14 @@ use umbral_auth::{AuthUser, auth_user};
 
 mod support;
 use support::TestApp;
+use taskflow_projects::models::{
+    TaskflowMembershipStatus, TaskflowProject, TaskflowProjectMember, TaskflowProjectRole,
+    taskflow_project, taskflow_project_member,
+};
 
 const PROFILE: &str = "/api/taskflow/me/profile";
 const SETTINGS: &str = "/api/taskflow/user/settings";
+const ACCOUNT: &str = "/api/taskflow/me/account";
 
 async fn set_password(user: i64, pw: &str) {
     let mut v = serde_json::Map::new();
@@ -105,4 +110,74 @@ async fn wrong_passwords_on_an_email_change_are_throttled() {
     assert_eq!(r.json()["error"], "too_many_attempts");
     // Name changes need no password and aren't blocked.
     assert_eq!(app.patch_body_as(me.id, PROFILE, json!({ "full_name": "Still Me" })).await.status(), 200);
+}
+
+async fn create_owned_project(app: &TestApp, user: i64) -> i64 {
+    let slug = format!("del-acct-{}", umbral_testing::seq());
+    let r = app.post_body_as(user, "/api/taskflow/projects", json!({ "name": "Delete Me", "slug": slug })).await;
+    assert_eq!(r.status(), 201, "create project: {}", r.text());
+    r.json()["id"].as_i64().expect("project id")
+}
+
+async fn project_exists(id: i64) -> bool {
+    TaskflowProject::objects()
+        .filter(taskflow_project::ID.eq(id))
+        .count()
+        .await
+        .expect("count project")
+        > 0
+}
+
+/// #1135 deletion policy (Dalmas, 2026-12-10): solo-owned projects are
+/// deleted WITH the account; a project that still has other active members
+/// blocks the whole deletion (409 `shared_projects`, naming it) and nothing
+/// is touched. Memberships in other people's projects are removed, not
+/// nulled into ghosts.
+#[tokio::test]
+async fn deleting_the_account_takes_solo_projects_and_blocks_on_shared_ones() {
+    let app = TestApp::new().await;
+    let me = app.create_user().await;
+    let other = app.create_user().await;
+    set_password(me.id, "correct horse").await;
+
+    let solo = create_owned_project(&app, me.id).await;
+    let shared = create_owned_project(&app, me.id).await;
+    support::seed_member(shared, other.id, TaskflowProjectRole::Developer, TaskflowMembershipStatus::Active).await;
+    // A project someone else owns, where I'm only a member.
+    let theirs = create_owned_project(&app, other.id).await;
+    support::seed_member(theirs, me.id, TaskflowProjectRole::Developer, TaskflowMembershipStatus::Active).await;
+
+    // Wrong password: refused, and the account is untouched.
+    let r = app.delete_body_as(me.id, ACCOUNT, json!({ "password": "nope" })).await;
+    assert_eq!(r.status(), 403, "{}", r.text());
+    assert_eq!(r.json()["error"], "password_required");
+    assert_eq!(app.get_as(me.id, PROFILE).await.status(), 200);
+
+    // Right password, but the shared project blocks — with its name — and the
+    // solo project is NOT deleted either (all or nothing).
+    let r = app.delete_body_as(me.id, ACCOUNT, json!({ "password": "correct horse" })).await;
+    assert_eq!(r.status(), 409, "{}", r.text());
+    assert_eq!(r.json()["error"], "shared_projects");
+    assert_eq!(r.json()["projects"][0]["id"], shared);
+    assert_eq!(app.get_as(me.id, PROFILE).await.status(), 200);
+    assert!(project_exists(solo).await);
+
+    // The other member leaves; now deletion goes through: account, both
+    // owned projects, and my membership in their project all disappear.
+    let mut v = serde_json::Map::new();
+    v.insert("status".into(), json!("left"));
+    TaskflowProjectMember::objects()
+        .filter(taskflow_project_member::PROJECT.eq(shared) & taskflow_project_member::USER.eq(other.id))
+        .update_values(v)
+        .await
+        .unwrap();
+    let r = app.delete_body_as(me.id, ACCOUNT, json!({ "password": "correct horse" })).await;
+    assert_eq!(r.status(), 204, "{}", r.text());
+
+    let users = AuthUser::objects().filter(auth_user::ID.eq(me.id)).count().await.expect("count user");
+    assert_eq!(users, 0, "the account row is gone");
+    assert!(!project_exists(solo).await, "solo project deleted with the account");
+    assert!(!project_exists(shared).await, "now-solo project deleted with the account");
+    assert!(project_exists(theirs).await, "someone else's project survives");
+    assert_eq!(app.member_status(theirs, me.id).await, None, "my membership there is removed, not ghosted");
 }
