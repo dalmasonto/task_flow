@@ -9,9 +9,11 @@
 mod support;
 
 use serde_json::{Value, json};
-use support::{TestApp, make_active_project_member, seed_project};
+use support::{TestApp, make_active_project_member, make_project_member_with_role, seed_project};
+use taskflow_projects::models::TaskflowProjectRole;
 
 const CREATE: &str = "/api/taskflow/agents/agent/channels";
+const DIRECT: &str = "/api/taskflow/agents/agent/channels/direct";
 
 async fn mint_agent(app: &TestApp, project: i64, label: &str) -> (String, i64) {
     let human = app.create_user().await;
@@ -113,4 +115,93 @@ async fn members_resolve_in_the_callers_project_and_members_add_members() {
     let again = app.post_as_agent(&builder, &members, json!({ "kind": "agent", "id": later })).await;
     assert_eq!(again.status(), 200, "adding twice is a no-op");
     assert!(listed(&app, &later_key).await.contains(&id), "and now it sees the room");
+}
+
+// #721/#804: an agent DMs any person or agent in its project with no
+// pre-existing channel; the pair shares ONE thread either direction, a third
+// agent never sees it, cross-project/off-project/self are 400s, and denying
+// chat:send switches DM initiation off.
+#[tokio::test(flavor = "multi_thread")]
+async fn agents_dm_anyone_in_their_project() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let elsewhere = seed_project().await;
+    let (builder, builder_id) = mint_agent(&app, project, "Builder").await;
+    let (reviewer_key, reviewer) = mint_agent(&app, project, "Reviewer").await;
+    let (outsider, _) = mint_agent(&app, project, "Outsider").await;
+    let (_, foreign) = mint_agent(&app, elsewhere, "Foreign").await;
+    let person = app.create_user().await;
+    let person_name = make_active_project_member(project, person).await;
+    let stranger = app.create_user().await;
+
+    // Agent → person: minted, titled for the recipient, exactly two seated.
+    let dm = app
+        .post_as_agent(&builder, DIRECT, json!({ "recipient": { "kind": "user", "id": person } }))
+        .await;
+    assert_eq!(dm.status(), 201, "{}", dm.text());
+    let dm: Value = serde_json::from_str(&dm.text()).unwrap();
+    let dm_id = dm["id"].as_i64().unwrap();
+    assert_eq!(dm["kind"], "direct");
+    assert_eq!(dm["title"], json!(person_name));
+    assert_eq!(dm["members"].as_array().unwrap().len(), 2, "caller + recipient only");
+
+    // The caller can post in it, and a repeat returns the same thread.
+    let said = app
+        .post_as_agent(&builder, "/api/taskflow/agents/agent/messages", json!({ "channel": dm_id, "body_markdown": "hi, privately" }))
+        .await;
+    assert_eq!(said.status(), 200, "{}", said.text());
+    let again = app
+        .post_as_agent(&builder, DIRECT, json!({ "recipient": { "kind": "user", "id": person } }))
+        .await;
+    assert_eq!(again.status(), 200, "{}", again.text());
+    assert_eq!(serde_json::from_str::<Value>(&again.text()).unwrap()["id"], json!(dm_id), "one thread per pair");
+
+    // Agent → agent, both directions share the thread.
+    let to_reviewer = app
+        .post_as_agent(&builder, DIRECT, json!({ "recipient": { "kind": "agent", "id": reviewer } }))
+        .await;
+    assert_eq!(to_reviewer.status(), 201, "{}", to_reviewer.text());
+    let pair_id = serde_json::from_str::<Value>(&to_reviewer.text()).unwrap()["id"].as_i64().unwrap();
+    let reverse = app
+        .post_as_agent(&reviewer_key, DIRECT, json!({ "recipient": { "kind": "agent", "id": builder_id } }))
+        .await;
+    assert_eq!(reverse.status(), 200, "{}", reverse.text());
+    assert_eq!(serde_json::from_str::<Value>(&reverse.text()).unwrap()["id"], json!(pair_id), "either direction, one thread");
+    let reply = app
+        .post_as_agent(&reviewer_key, "/api/taskflow/agents/agent/messages", json!({ "channel": pair_id, "body_markdown": "got it" }))
+        .await;
+    assert_eq!(reply.status(), 200, "{}", reply.text());
+
+    // A third agent sees neither DM.
+    let outsider_sees = listed(&app, &outsider).await;
+    assert!(!outsider_sees.contains(&dm_id) && !outsider_sees.contains(&pair_id), "DMs are need-to-know");
+
+    // Cross-project, off-project, and self are clean 400s.
+    for (label, recipient) in [
+        ("foreign agent", json!({ "kind": "agent", "id": foreign })),
+        ("off-project person", json!({ "kind": "user", "id": stranger })),
+        ("yourself", json!({ "kind": "agent", "id": builder_id })),
+    ] {
+        let bad = app.post_as_agent(&builder, DIRECT, json!({ "recipient": recipient })).await;
+        assert_eq!(bad.status(), 400, "{label} must be rejected: {}", bad.text());
+    }
+
+    // Denying chat:send switches DM initiation off with the structured refusal.
+    // (Minting WITH denials is an owner act — a plain member's link is refused.)
+    let muted_human = app.create_user().await;
+    make_project_member_with_role(project, muted_human, TaskflowProjectRole::Owner).await;
+    let link = app
+        .post_as(
+            muted_human,
+            "/api/taskflow/agents/link",
+            json!({ "project": project, "display_name": "Muted", "profile": "muted", "denied_scopes": ["chat:send"] }),
+        )
+        .await;
+    assert_eq!(link.status(), 200, "{}", link.text());
+    let muted_key = serde_json::from_str::<Value>(&link.text()).unwrap()["key"].as_str().unwrap().to_string();
+    let denied = app
+        .post_as_agent(&muted_key, DIRECT, json!({ "recipient": { "kind": "agent", "id": reviewer } }))
+        .await;
+    assert_eq!(denied.status(), 403, "{}", denied.text());
+    assert_eq!(serde_json::from_str::<Value>(&denied.text()).unwrap()["capability"], json!("chat:send"));
 }

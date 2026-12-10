@@ -134,6 +134,8 @@ pub fn router() -> Router {
         .route("/api/taskflow/agents/link", post(views::link_agent))
         // #1478: an agent opens a room itself and brings in agents and people.
         .route("/api/taskflow/agents/agent/channels", post(crate::agent_rooms::create_room))
+        // #721: an agent finds-or-creates its one Direct channel per pair.
+        .route("/api/taskflow/agents/agent/channels/direct", post(crate::agent_rooms::open_direct))
         .route("/api/taskflow/agents/agent/channels/{channel}/members", post(crate::agent_rooms::add_member))
         // #605: the agent-authed management routes — an agent whose credential
         // carries `agents:manage` runs the project's agent setup itself: mint

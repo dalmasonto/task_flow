@@ -46,6 +46,8 @@ const harness = vi.hoisted(() => ({
   sentMessages: [] as Array<Record<string, unknown>>,
   /** #1477: what the fake `getTask` returns. */
   taskDetail: null as Record<string, unknown> | null,
+  /** #721: the channel id the fake `openDirect` hands back. */
+  dmChannelId: 55,
   listAgentsFails: false,
   /** #766: the agent id this process is already connected as, if any. */
   connectedAgentId: null as number | null,
@@ -136,6 +138,10 @@ vi.mock("./client.js", async (importOriginal) => {
     async getTask(task: number) {
       harness.calls.push(`getTask:${task}`);
       return harness.taskDetail ?? { id: task, title: "T", attachments: [], comments: [] };
+    }
+    async openDirect(recipient: { kind: string; id: number }) {
+      harness.calls.push(`openDirect:${recipient.kind}:${recipient.id}`);
+      return { id: harness.dmChannelId, title: "Someone", kind: "direct", topic: null, members: [] };
     }
     async listMessages(params: { channel: number; since?: number; limit?: number; unread?: boolean; from?: string; until?: string }) {
       const range = params.from || params.until ? `:from=${params.from ?? ""}until=${params.until ?? ""}` : "";
@@ -470,6 +476,7 @@ beforeEach(() => {
   harness.dumpRows = [];
   harness.sentMessages = [];
   harness.taskDetail = null;
+  harness.dmChannelId = 55;
   harness.listAgentsFails = false;
   harness.connectedAgentId = null;
   harness.registered.length = 0;
@@ -1703,5 +1710,21 @@ describe("get_task (end to end, #1477)", () => {
     expect(parsed.title).toBe("Ship it");
     expect(parsed.comments).toHaveLength(2);
     expect((parsed.attachments as unknown[])).toHaveLength(1);
+  });
+});
+
+describe("send_dm (end to end, #721)", () => {
+  it("finds-or-creates the pair DM, then posts into it", async () => {
+    const client = await connectedClient();
+    const parsed = body(
+      await client.callTool({
+        name: "send_dm",
+        arguments: { recipient: { kind: "user", id: 7 }, body: "privately, please", profile: "main" },
+      }),
+    );
+    expect(harness.calls).toContain("openDirect:user:7");
+    expect(parsed.channel).toBe(55);
+    expect(harness.sentMessages).toHaveLength(1);
+    expect(harness.sentMessages[0]).toMatchObject({ channel: 55, body_markdown: "privately, please" });
   });
 });

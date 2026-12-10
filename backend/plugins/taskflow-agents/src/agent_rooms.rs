@@ -25,6 +25,16 @@
 //!
 //! `POST /api/taskflow/agents/agent/channels/{channel}/members`
 //!   `{ kind: "agent"|"user", id }` — a member of the room adds someone.
+//!
+//! #721/#804: `POST /api/taskflow/agents/agent/channels/direct`
+//!   `{ recipient: { kind: "agent"|"user", id } }` — find-or-create the ONE
+//!   Direct channel for the (caller, recipient) pair and return it (201 when
+//!   minted, 200 when the pair already has one). Gated by the same
+//!   `chat:send` capability as posting; the recipient resolves inside the
+//!   caller's project only, so a DM can never cross projects. No schema
+//!   change — `Direct` channels and rosters already exist.
+
+use std::collections::HashSet;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -73,6 +83,13 @@ pub struct CreateRoomInput {
     pub topic: Option<String>,
     #[serde(default)]
     pub members: Vec<MemberInput>,
+}
+
+/// #721: the one recipient an agent wants to DM.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenDirectInput {
+    pub recipient: MemberInput,
 }
 
 /// A roster entry resolved from the server's own records.
@@ -269,4 +286,92 @@ pub async fn add_member(
     let added = seat(&room, &s).await?;
     let status = if added { StatusCode::CREATED } else { StatusCode::OK };
     Ok((status, Json(room_json(&room).await?)).into_response())
+}
+
+/// #721: find-or-create the ONE Direct channel for (caller, recipient).
+///
+/// The recipient resolves first (400 `unknown_member`, nothing written, when
+/// they are not in this project — a DM never crosses projects). An existing
+/// non-archived Direct channel whose roster is EXACTLY the pair is returned
+/// (200) — including one a person opened first — so repeated `send_dm` calls
+/// and either direction of the pair share one thread. Otherwise the channel
+/// is minted (201), titled with the recipient's display name like a person's
+/// DM, with caller and recipient seated. Posting then flows through the
+/// ordinary send path (roster → Full access; an agent recipient gets pane
+/// delivery, a person sees it unread in the dashboard).
+pub async fn open_direct(
+    RequireAgent(me): RequireAgent,
+    Json(input): Json<OpenDirectInput>,
+) -> Result<Response, ApiError> {
+    may_write(&me)?;
+    if input.recipient.kind == "agent" && input.recipient.id == me.agent_id {
+        return Err(err(StatusCode::BAD_REQUEST, "bad_recipient", "You cannot DM yourself."));
+    }
+    let recipient = resolve(me.project_id, &input.recipient).await?;
+    let recipient_key = (
+        recipient.kind == TaskflowChannelMemberKind::Agent,
+        recipient.agent.or(recipient.user).unwrap_or(-1),
+    );
+    let pair: HashSet<(bool, i64)> = [(true, me.agent_id), recipient_key].into_iter().collect();
+
+    let candidates = TaskflowAgentChannel::objects()
+        .filter(taskflow_agent_channel::PROJECT.eq(me.project_id))
+        .filter(taskflow_agent_channel::KIND.eq(TaskflowChannelKind::Direct))
+        .fetch()
+        .await
+        .map_err(internal)?;
+    for candidate in candidates.into_iter().filter(|c| !c.archived) {
+        let members = TaskflowAgentChannelMember::objects()
+            .filter(taskflow_agent_channel_member::CHANNEL.eq(candidate.id))
+            .fetch()
+            .await
+            .map_err(internal)?;
+        let roster: HashSet<(bool, i64)> = members
+            .iter()
+            .map(|m| {
+                let is_agent = m.member_kind == TaskflowChannelMemberKind::Agent;
+                let id = if is_agent {
+                    m.agent.as_ref().map(|fk| fk.id()).unwrap_or(-1)
+                } else {
+                    m.user.as_ref().map(|fk| fk.id()).unwrap_or(-1)
+                };
+                (is_agent, id)
+            })
+            .collect();
+        if roster == pair {
+            return Ok((StatusCode::OK, Json(room_json(&candidate).await?)).into_response());
+        }
+    }
+
+    let room = TaskflowAgentChannel::objects()
+        .create(TaskflowAgentChannel {
+            id: 0,
+            project: ForeignKey::new(me.project_id),
+            title: recipient.display_name.clone(),
+            topic: None,
+            kind: TaskflowChannelKind::Direct,
+            task: None,
+            created_by_user: None,
+            created_by_agent: Some(ForeignKey::new(me.agent_id)),
+            archived: false,
+            is_public: false,
+            is_design: false,
+            avatar: None,
+            created_at: None,
+        })
+        .await
+        .map_err(internal)?;
+    seat(
+        &room,
+        &Seat {
+            kind: TaskflowChannelMemberKind::Agent,
+            user: None,
+            agent: Some(me.agent_id),
+            display_name: me.display_name.clone(),
+            role: "agent",
+        },
+    )
+    .await?;
+    seat(&room, &recipient).await?;
+    Ok((StatusCode::CREATED, Json(room_json(&room).await?)).into_response())
 }

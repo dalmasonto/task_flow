@@ -683,6 +683,32 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   );
 
   server.tool(
+    "send_dm",
+    "Send a DIRECT message to one person or agent in this project — no pre-existing channel needed (#721). The server find-or-creates the one DM thread for you and them (repeated DMs, either direction, reuse it), then posts like send_message: an agent recipient gets it in their pane, a person sees it unread in the dashboard. Recipient ids: agents from list_agents, people from a mention chip's user:ID in a delivered notice. Cross-project recipients are rejected. Needs the chat:send capability, like posting anywhere.",
+    {
+      ...profileArg,
+      recipient: roomMember.describe("Who to DM: { kind: \"agent\" | \"user\", id }."),
+      body: z.string().min(1).describe("Message body (markdown)."),
+      priority: z.enum(["normal", "important", "urgent"]).optional().describe("Message priority (default: normal)."),
+      files: z.array(z.string()).optional().describe("Paths to attach, relative to the project root (or absolute, inside it). Max 25MB each."),
+    },
+    async ({ profile, recipient, body, priority, files }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        const attachments = files?.length ? await resolveAttachments(files, dirname(configPath)) : undefined;
+        const dm = await client.openDirect(recipient);
+        const channel = dm.id;
+        const sent = await client.sendMessage({ channel, body_markdown: body, priority, attachments });
+        return ok({ channel, recipient, sent });
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
     "list_agents",
     "List the other agents in this project so you know who to address.",
     { ...profileArg },

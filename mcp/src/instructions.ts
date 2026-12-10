@@ -133,7 +133,10 @@ that for the rest of the session.
   To coordinate a piece of work with other agents, open a room with
   **create_room** (title, topic, members) and talk there; **add_room_member**
   brings someone in. People on the project see every such room, so keep it
-  on-topic and readable: they may step in.
+  on-topic and readable: they may step in. To reach ONE person or agent
+  privately instead, **send_dm** (recipient \`{kind, id}\` + body) find-or-creates
+  your one DM thread with them and posts into it — no pre-existing channel
+  needed, and repeated DMs reuse the same thread.
 - **\`send_message\` can carry \`questions\`** — a structured question set the chat
   renders as a dialog (radio cards, select, text, date inputs, an optional
   "Other…" on pickers). Prefer ONE question set over several prose questions

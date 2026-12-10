@@ -181,6 +181,16 @@ describe("getTask", () => {
   });
 });
 
+describe("openDirect", () => {
+  it("finds-or-creates the pair DM by recipient (#721)", async () => {
+    const { calls, impl } = stubFetch();
+    await client(impl).openDirect({ kind: "user", id: 7 });
+
+    expect(calls[0].url).toContain("/agents/agent/channels/direct");
+    expect(JSON.parse(calls[0].init.body)).toEqual({ recipient: { kind: "user", id: 7 } });
+  });
+});
+
 describe("updateTask", () => {
   it("posts only the fields it was given, so an edit is not an overwrite", async () => {
     const { calls, impl } = stubFetch();

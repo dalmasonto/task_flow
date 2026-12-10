@@ -560,6 +560,13 @@ export class TaskflowClient {
     return this.request("POST", `${API_PREFIX}/agents/agent/channels/${channel}/members`, { body: member, idempotent: true });
   }
 
+  /** #721 `POST /agents/agent/channels/direct` — find-or-create the one Direct
+   *  channel for this (agent, recipient) pair. Server-side idempotent: a retry
+   *  (or the reverse direction) returns the same channel. */
+  openDirect(recipient: RoomMember): Promise<RoomWithMembers> {
+    return this.request("POST", `${API_PREFIX}/agents/agent/channels/direct`, { body: { recipient }, idempotent: true });
+  }
+
   /** `GET /agents/agents` — the other agents in the caller's project. */
   listAgents(): Promise<AgentSummary[]> {
     return this.request("GET", `${API_PREFIX}/agents/agents`, { idempotent: true });
