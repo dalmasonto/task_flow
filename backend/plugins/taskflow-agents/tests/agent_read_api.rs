@@ -16,7 +16,7 @@ use taskflow_agents::models::{
 };
 use taskflow_tasks::models::{
     TaskflowActorKind, TaskflowTask, TaskflowTaskActivity, TaskflowTaskPriority, TaskflowTaskRelation,
-    TaskflowTaskRelationKind, TaskflowTaskStatus,
+    TaskflowTaskRelationKind, TaskflowTaskStatus, taskflow_task,
 };
 use umbral::orm::ForeignKey;
 
@@ -929,4 +929,77 @@ async fn task_handoff_rides_get_task_and_appends() {
     let outsider = app.create_user().await;
     let refused = app.get_as(outsider, &format!("/api/taskflow/tasks/{task}/handoff")).await;
     assert_eq!(refused.status(), 404, "{}", refused.text());
+}
+
+// #1031: the unified task query — keyset paging stable under inserts,
+// filters, counts over the filtered set, field projection, due ordering.
+#[tokio::test]
+async fn task_query_paging_filters_counts_and_fields() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (key, me) = mint_agent(&app, user, project, "Builder", "main").await;
+    let (_peer_key, peer) = mint_agent(&app, user, project, "Reviewer", "review").await;
+
+    let t1 = seed_task(project, "Alpha board", TaskflowTaskStatus::NotStarted, 0, None).await;
+    let t2 = seed_task_text(project, "Beta work", Some("the alpha rollout")).await;
+    let t3 = seed_task(project, "Gamma", TaskflowTaskStatus::NotStarted, 2, Some(peer)).await;
+    let t4 = seed_task(project, "Mine", TaskflowTaskStatus::NotStarted, 3, Some(me)).await;
+    for (id, due) in [(t1, "2026-03-01"), (t2, "2026-01-15")] {
+        let mut row = TaskflowTask::objects().filter(taskflow_task::ID.eq(id)).first().await.unwrap().expect("task");
+        row.due_at = Some(
+            chrono::NaiveDate::parse_from_str(due, "%Y-%m-%d").unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc(),
+        );
+        TaskflowTask::objects().save(row).await.unwrap();
+    }
+
+    let query = |qs: &str| {
+        let key = key.clone();
+        let qs = qs.to_string();
+        let app = &app;
+        async move {
+            let resp = app.get_as_agent(&key, &format!("/api/taskflow/agents/tasks/query?{qs}")).await;
+            assert_eq!(resp.status(), 200, "qs={qs}: {}", resp.text());
+            resp.json().await
+        }
+    };
+    let ids = |body: &serde_json::Value| -> Vec<i64> {
+        body["tasks"].as_array().unwrap().iter().map(|t| t["id"].as_i64().unwrap()).collect()
+    };
+
+    // Keyset paging: page 2 is unaffected by an insert behind the cursor.
+    let page1 = query("limit=2").await;
+    assert_eq!(ids(&page1), vec![t1, t2]);
+    assert_eq!(page1["has_more"], json!(true));
+    let cursor = page1["next_cursor"].as_str().unwrap().to_string();
+    let _t0 = seed_task(project, "Inserted behind", TaskflowTaskStatus::NotStarted, -1, None).await;
+    let page2 = query(&format!("limit=2&cursor={cursor}")).await;
+    assert_eq!(ids(&page2), vec![t3, t4], "the insert behind the cursor does not shift page 2");
+    assert_eq!(page2["has_more"], json!(false));
+    assert_eq!(page2["next_cursor"], serde_json::Value::Null);
+
+    assert_eq!(ids(&query("q=alpha").await), vec![t1, t2], "q over title+description");
+    assert_eq!(ids(&query("assignee=me").await), vec![t4]);
+    assert!(ids(&query("assignee=none").await).contains(&t1));
+    assert!(!ids(&query("assignee=none").await).contains(&t3));
+
+    let counted = query("q=alpha&counts_by=status").await;
+    assert_eq!(counted["counts"]["status"]["not_started"], json!(2), "counts honour the filter: {counted}");
+
+    let slim = query("fields=id,title&limit=1").await;
+    let row = &slim["tasks"].as_array().unwrap()[0];
+    let keys: Vec<&str> = row.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, vec!["id", "title"], "only the asked fields ride along");
+
+    let due_asc = ids(&query("order=due").await);
+    assert_eq!(due_asc.iter().take(2).copied().collect::<Vec<_>>(), vec![t2, t1], "earliest due first, nulls last");
+    let due_desc = ids(&query("order=-due").await);
+    assert_eq!(due_desc.iter().take(2).copied().collect::<Vec<_>>(), vec![t1, t2]);
+
+    for (qs, field) in [("assignee=spaghetti", "assignee"), ("order=banana", "order"), ("cursor=garbage", "cursor")] {
+        let resp = app.get_as_agent(&key, &format!("/api/taskflow/agents/tasks/query?{qs}")).await;
+        assert_eq!(resp.status(), 400, "qs={qs}: {}", resp.text());
+        assert_eq!(resp.json().await["field"], json!(field), "the error names the field");
+    }
 }

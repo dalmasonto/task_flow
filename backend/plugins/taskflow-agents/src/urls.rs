@@ -323,6 +323,9 @@ pub fn router() -> Router {
             "/api/taskflow/agents/tasks",
             post(views::create_task_as_agent).get(views::list_tasks_as_agent),
         )
+        // #1031: the unified cursor/filter/count task query (static segment
+        // wins over {task} in matchit).
+        .route("/api/taskflow/agents/tasks/query", get(views::task_query_as_agent))
         .route(
             "/api/taskflow/agents/tasks/{task}/status",
             post(views::update_task_status_as_agent),

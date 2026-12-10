@@ -138,6 +138,10 @@ vi.mock("./client.js", async (importOriginal) => {
       harness.listTasksReady = params?.ready ?? null;
       return [];
     }
+    async taskQuery(params: { cursor?: string; q?: string; counts_by?: string }) {
+      harness.calls.push(`taskQuery:cursor=${params.cursor ?? ""}:q=${params.q ?? ""}:counts=${params.counts_by ?? ""}`);
+      return { tasks: [], next_cursor: null, has_more: false };
+    }
     async createRelation(task: number, input: { source_task: number; target_task: number; kind: string }) {
       harness.calls.push(`createRelation:${task}:${input.source_task}->${input.target_task}:${input.kind}`);
       return { id: 9, ...input };
@@ -1775,6 +1779,16 @@ describe("task dependencies (end to end, #1129)", () => {
     const result = await client.callTool({ name: "list_tasks", arguments: { ready: true, profile: "main" } });
     expect(result.isError).toBeFalsy();
     expect(harness.listTasksReady).toBe(true);
+  });
+
+  it("routes cursor/q/counts calls to the unified query endpoint, plain calls stay legacy (#1031)", async () => {
+    const client = await connectedClient();
+    const queried = body(
+      await client.callTool({ name: "list_tasks", arguments: { q: "alpha", counts_by: "status", profile: "main" } }),
+    );
+    expect(harness.calls).toContain("taskQuery:cursor=:q=alpha:counts=status");
+    expect(queried.has_more).toBe(false);
+    expect(harness.calls).not.toContain("listTasks");
   });
 
   it("posts a relation through create_task_relation", async () => {

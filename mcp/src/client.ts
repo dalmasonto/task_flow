@@ -596,6 +596,38 @@ export class TaskflowClient {
     });
   }
 
+  /** #1031 `GET /agents/tasks/query` — the unified cursor/filter/count query. */
+  taskQuery(params: {
+    cursor?: string;
+    limit?: number;
+    order?: string;
+    status?: string;
+    column?: string;
+    assignee?: string;
+    priority?: string;
+    q?: string;
+    repo?: string;
+    fields?: string[];
+    counts_by?: string;
+  }): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/tasks/query`, {
+      query: {
+        cursor: params.cursor,
+        limit: params.limit,
+        order: params.order,
+        status: params.status,
+        column: params.column,
+        assignee: params.assignee,
+        priority: params.priority,
+        q: params.q,
+        repo: params.repo,
+        fields: params.fields?.join(","),
+        counts_by: params.counts_by,
+      },
+      idempotent: true,
+    });
+  }
+
   /** `GET /agents/channels` — channels the agent may see. */
   listChannels(): Promise<ChannelSummary[]> {
     return this.request("GET", `${API_PREFIX}/agents/channels`, { idempotent: true });

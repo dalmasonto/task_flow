@@ -649,9 +649,9 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "list_tasks",
-    "List tasks in the agent's project, ONE PAGE at a time (default 50, max 200). Optional filters: status (e.g. not_started, in_progress, partial_done, done), assigned='me' for tasks this agent has claimed, and ready=true for only-work-that-can-start-now (not_started, unassigned or yours, and every blocking task done — #1129; overrides status/assigned). Page through the board with offset (offset=50 gets the next 50); a full page means there is likely more.",
+    "List tasks in the agent's project, ONE PAGE at a time (default 50, max 200). Optional filters: status (e.g. not_started, in_progress, partial_done, done), assigned='me' for tasks this agent has claimed, and ready=true for only-work-that-can-start-now (not_started, unassigned or yours, and every blocking task done — #1129; overrides status/assigned). Page through the board with offset (offset=50 gets the next 50); a full page means there is likely more. Advanced (#1031): passing cursor, q, fields, counts_by or order switches to the unified query endpoint — cursor paging (next_cursor/has_more in the result), q text search over title+description+notes, fields to project only the columns you need, counts_by='status' for per-column totals over the filtered set, order by updated/created/priority/due (prefix - for descending).",
     {
-      status: z.string().optional().describe("Filter by task status string."),
+      status: z.string().optional().describe("Filter by task status string (or comma-separated list on the query path)."),
       assigned: z.string().optional().describe("'me' to show only tasks claimed by this agent."),
       ready: z
         .boolean()
@@ -659,13 +659,22 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         .describe("true: only ready-to-start tasks (not_started, unassigned or assigned to you, all blockers done)."),
       limit: z.number().int().positive().max(200).optional().describe("Page size (default 50, max 200)."),
       offset: z.number().int().nonnegative().optional().describe("Rows to skip (default 0). Page with offset=limit, then offset=2*limit, ..."),
+      cursor: z.string().optional().describe("Query path: opaque cursor from a previous response's next_cursor."),
+      q: z.string().optional().describe("Query path: case-insensitive text search over title, description and notes."),
+      fields: z.array(z.string()).optional().describe("Query path: only these response fields (e.g. [\"id\",\"title\",\"status\"])."),
+      counts_by: z.enum(["status"]).optional().describe("Query path: 'status' adds per-column totals over the filtered set."),
+      order: z.string().optional().describe("Query path: sort_order (default), updated, created, priority or due; prefix - for descending."),
       ...profileArg,
     },
-    async ({ status, assigned, ready, limit, offset, profile }) => {
+    async ({ status, assigned, ready, limit, offset, cursor, q, fields, counts_by, order, profile }) => {
       try {
         const picked = await clientFor(profile);
         if (!picked.ok) return picked.refusal;
         const { client } = picked;
+        const useQuery = cursor !== undefined || q !== undefined || fields?.length || counts_by !== undefined || order !== undefined;
+        if (useQuery) {
+          return ok(await client.taskQuery({ cursor, limit, order, status, assignee: assigned, q, fields, counts_by }));
+        }
         return ok(await client.listTasks({ status, assigned, ready, limit, offset }));
       } catch (err) {
         return fail(err);

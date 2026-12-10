@@ -223,6 +223,20 @@ describe("search", () => {
   });
 });
 
+describe("taskQuery", () => {
+  it("sends cursor/filters/fields/counts to the unified endpoint (#1031)", async () => {
+    const { calls, impl } = stubFetch();
+    await client(impl).taskQuery({ cursor: "3:42", q: "alpha", fields: ["id", "title"], counts_by: "status", order: "-updated", limit: 10 });
+
+    expect(calls[0].url).toContain("/agents/tasks/query");
+    expect(calls[0].url).toContain("cursor=3%3A42");
+    expect(calls[0].url).toContain("q=alpha");
+    expect(calls[0].url).toContain("fields=id%2Ctitle");
+    expect(calls[0].url).toContain("counts_by=status");
+    expect(calls[0].url).toContain("order=-updated");
+  });
+});
+
 describe("updateTask", () => {
   it("posts only the fields it was given, so an edit is not an overwrite", async () => {
     const { calls, impl } = stubFetch();

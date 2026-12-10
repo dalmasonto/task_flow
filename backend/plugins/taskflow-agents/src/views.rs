@@ -5441,6 +5441,331 @@ pub async fn list_tasks_as_agent(
     Ok((StatusCode::OK, Json(json!(out))).into_response())
 }
 
+/// #1031: one task query shape — cursor paging, filters, ordering, field
+/// projection and per-status counts in a single round trip. The default
+/// `sort_order` order pages by SQL keyset `(sort_order, id)` (stable under
+/// concurrent inserts); other orders sort the filtered set in Rust and page
+/// by an opaque offset cursor. Attachments ride only when `fields` asks.
+#[derive(Debug, Deserialize)]
+pub struct TaskQueryParams {
+    #[serde(default)]
+    pub cursor: Option<String>,
+    #[serde(default)]
+    pub limit: Option<i64>,
+    /// `sort_order` (default) | `updated` | `created` | `priority` | `due`,
+    /// prefix `-` for descending.
+    #[serde(default)]
+    pub order: Option<String>,
+    /// Comma-separated built-in statuses (`not_started,in_progress,…`).
+    #[serde(default)]
+    pub status: Option<String>,
+    /// Comma-separated custom column keys (`status_column`).
+    #[serde(default)]
+    pub column: Option<String>,
+    /// `me` | `none` | `any-agent` | `any-person` | `agent:<id>` | `user:<id>`.
+    #[serde(default)]
+    pub assignee: Option<String>,
+    /// Comma-separated priorities (`low,normal,high,critical`).
+    #[serde(default)]
+    pub priority: Option<String>,
+    /// Case-insensitive substring over title + description + notes.
+    #[serde(default)]
+    pub q: Option<String>,
+    #[serde(default)]
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub created_after: Option<String>,
+    #[serde(default)]
+    pub created_before: Option<String>,
+    #[serde(default)]
+    pub updated_after: Option<String>,
+    #[serde(default)]
+    pub updated_before: Option<String>,
+    #[serde(default)]
+    pub due_after: Option<String>,
+    #[serde(default)]
+    pub due_before: Option<String>,
+    /// Comma-separated response fields; absent = the full flat row (no attachments).
+    #[serde(default)]
+    pub fields: Option<String>,
+    /// `status` = per-column totals over the FILTERED set, same round trip.
+    #[serde(default)]
+    pub counts_by: Option<String>,
+}
+
+fn task_query_bad(field: &str, detail: &str) -> (StatusCode, Json<serde_json::Value>) {
+    (StatusCode::BAD_REQUEST, Json(json!({ "error": "bad_param", "field": field, "detail": detail })))
+}
+
+fn parse_query_date(field: &str, value: &str) -> Result<chrono::DateTime<chrono::Utc>, (StatusCode, Json<serde_json::Value>)> {
+    let value = value.trim();
+    if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(value) {
+        return Ok(parsed.with_timezone(&chrono::Utc));
+    }
+    match chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d") {
+        Ok(date) => date
+            .and_hms_opt(0, 0, 0)
+            .map(|dt| dt.and_utc())
+            .ok_or_else(|| task_query_bad(field, "expected an RFC3339 datetime or YYYY-MM-DD date")),
+        Err(_) => Err(task_query_bad(field, "expected an RFC3339 datetime or YYYY-MM-DD date")),
+    }
+}
+
+/// `GET /api/taskflow/agents/tasks/query` (agent-authed) — see [`TaskQueryParams`].
+pub async fn task_query_as_agent(
+    RequireAgent(agent): RequireAgent,
+    Query(params): Query<TaskQueryParams>,
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    let internal = || (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({})));
+    if let Some(c) = params.counts_by.as_deref() {
+        if c != "status" {
+            return Err(task_query_bad("counts_by", "only `status` is supported"));
+        }
+    }
+    let (order_field, desc) = match params.order.as_deref().map(str::trim) {
+        None | Some("") | Some("sort_order") => ("sort_order", false),
+        Some(o) if o.starts_with('-') => (o.trim_start_matches('-'), true),
+        Some(o) => (o, false),
+    };
+    if !["sort_order", "updated", "created", "priority", "due"].contains(&order_field) {
+        return Err(task_query_bad("order", "one of sort_order, updated, created, priority, due (prefix - for descending)"));
+    }
+    let created_after = params.created_after.as_deref().map(|v| parse_query_date("created_after", v)).transpose()?;
+    let created_before = params.created_before.as_deref().map(|v| parse_query_date("created_before", v)).transpose()?;
+    let updated_after = params.updated_after.as_deref().map(|v| parse_query_date("updated_after", v)).transpose()?;
+    let updated_before = params.updated_before.as_deref().map(|v| parse_query_date("updated_before", v)).transpose()?;
+    let due_after = params.due_after.as_deref().map(|v| parse_query_date("due_after", v)).transpose()?;
+    let due_before = params.due_before.as_deref().map(|v| parse_query_date("due_before", v)).transpose()?;
+    let statuses: Vec<String> = params
+        .status
+        .as_deref()
+        .map(|s| s.split(',').map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).collect())
+        .unwrap_or_default();
+    let columns: Vec<String> = params
+        .column
+        .as_deref()
+        .map(|s| s.split(',').map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).collect())
+        .unwrap_or_default();
+    let priorities: Vec<String> = params
+        .priority
+        .as_deref()
+        .map(|s| s.split(',').map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).collect())
+        .unwrap_or_default();
+    for p in &priorities {
+        if !["low", "normal", "high", "critical"].contains(&p.as_str()) {
+            return Err(task_query_bad("priority", "one of low, normal, high, critical"));
+        }
+    }
+    let wanted_fields: Option<Vec<String>> = params.fields.as_deref().map(|s| {
+        s.split(',').map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).collect()
+    });
+
+    let build = || {
+        let mut query = TaskflowTask::objects().filter(taskflow_task::PROJECT.eq(agent.project_id));
+        if !statuses.is_empty() {
+            query = query.filter(taskflow_task::STATUS.in_(&statuses));
+        }
+        if !columns.is_empty() {
+            query = query.filter(taskflow_task::STATUS_COLUMN.in_(&columns));
+        }
+        match params.assignee.as_deref().map(str::trim) {
+            None | Some("") => {}
+            Some("me") => {
+                query = query.filter(taskflow_task::ASSIGNED_AGENT_ID.eq(agent.agent_id));
+            }
+            Some("none") => {
+                query = query.filter(taskflow_task::ASSIGNED_AGENT_ID.is_null() & taskflow_task::ASSIGNED_USER.is_null());
+            }
+            Some("any-agent") => {
+                query = query.filter(taskflow_task::ASSIGNED_AGENT_ID.is_not_null());
+            }
+            Some("any-person") => {
+                query = query.filter(taskflow_task::ASSIGNED_USER.is_not_null());
+            }
+            Some(v) => {
+                if let Some(id) = v.strip_prefix("agent:").and_then(|n| n.parse::<i64>().ok()) {
+                    query = query.filter(taskflow_task::ASSIGNED_AGENT_ID.eq(id));
+                } else if let Some(id) = v.strip_prefix("user:").and_then(|n| n.parse::<i64>().ok()) {
+                    query = query.filter(taskflow_task::ASSIGNED_USER.eq(id));
+                }
+                // Unparseable assignee values fall through to the explicit
+                // check below via the sentinel: handled after build.
+            }
+        }
+        if !priorities.is_empty() {
+            query = query.filter(taskflow_task::PRIORITY.in_(&priorities));
+        }
+        if let Some(repo) = params.repo.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+            query = query.filter(taskflow_task::GITHUB_REPO.eq(repo));
+        }
+        if let Some(q) = params.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+            query = query.filter(
+                taskflow_task::TITLE.icontains(q) | taskflow_task::DESCRIPTION_MARKDOWN.icontains(q) | taskflow_task::NOTES_MARKDOWN.icontains(q),
+            );
+        }
+        if let Some(v) = created_after {
+            query = query.filter(taskflow_task::CREATED_AT.gte(v));
+        }
+        if let Some(v) = created_before {
+            query = query.filter(taskflow_task::CREATED_AT.lt(v));
+        }
+        if let Some(v) = updated_after {
+            query = query.filter(taskflow_task::UPDATED_AT.gte(v));
+        }
+        if let Some(v) = updated_before {
+            query = query.filter(taskflow_task::UPDATED_AT.lt(v));
+        }
+        if let Some(v) = due_after {
+            query = query.filter(taskflow_task::DUE_AT.gte(v));
+        }
+        if let Some(v) = due_before {
+            query = query.filter(taskflow_task::DUE_AT.lt(v));
+        }
+        query
+    };
+    // Bad assignee spellings are a named 400, not an silently-empty page.
+    if let Some(v) = params.assignee.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+        let ok = ["me", "none", "any-agent", "any-person"].contains(&v)
+            || v.strip_prefix("agent:").is_some_and(|n| n.parse::<i64>().is_ok())
+            || v.strip_prefix("user:").is_some_and(|n| n.parse::<i64>().is_ok());
+        if !ok {
+            return Err(task_query_bad("assignee", "me, none, any-agent, any-person, agent:<id> or user:<id>"));
+        }
+    }
+
+    let want_counts = params.counts_by.as_deref() == Some("status");
+    let limit = effective_limit(params.limit) as usize;
+
+    let (mut page_rows, has_more, next_cursor): (Vec<TaskflowTask>, bool, Option<String>) = if order_field == "sort_order" {
+        let mut query = build();
+        query = if desc {
+            query.order_by(taskflow_task::SORT_ORDER.desc()).order_by(taskflow_task::ID.desc())
+        } else {
+            query.order_by(taskflow_task::SORT_ORDER.asc()).order_by(taskflow_task::ID.asc())
+        };
+        if let Some(cursor) = params.cursor.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            let (sort_raw, id_raw) = cursor
+                .split_once(':')
+                .ok_or_else(|| task_query_bad("cursor", "expected `<sort_order>:<id>`"))?;
+            let sort_v: i64 = sort_raw.parse().map_err(|_| task_query_bad("cursor", "expected `<sort_order>:<id>`"))?;
+            let after_id: i64 = id_raw.parse().map_err(|_| task_query_bad("cursor", "expected `<sort_order>:<id>`"))?;
+            let past = if desc {
+                taskflow_task::SORT_ORDER.lt(sort_v)
+                    | (taskflow_task::SORT_ORDER.eq(sort_v) & taskflow_task::ID.lt(after_id))
+            } else {
+                taskflow_task::SORT_ORDER.gt(sort_v)
+                    | (taskflow_task::SORT_ORDER.eq(sort_v) & taskflow_task::ID.gt(after_id))
+            };
+            query = query.filter(past);
+        }
+        let mut rows = query.limit((limit + 1) as u64).fetch().await.map_err(|_| internal())?;
+        let has_more = rows.len() > limit;
+        rows.truncate(limit);
+        let next = if has_more {
+            rows.last().map(|t| format!("{}:{}", t.sort_order, t.id))
+        } else {
+            None
+        };
+        (rows, has_more, next)
+    } else {
+        let mut all = build().fetch().await.map_err(|_| internal())?;
+        let rank = |p: &taskflow_tasks::models::TaskflowTaskPriority| match p {
+            taskflow_tasks::models::TaskflowTaskPriority::Low => 0,
+            taskflow_tasks::models::TaskflowTaskPriority::Normal => 1,
+            taskflow_tasks::models::TaskflowTaskPriority::High => 2,
+            taskflow_tasks::models::TaskflowTaskPriority::Critical => 3,
+        };
+        all.sort_by(|a, b| {
+            let ord = match order_field {
+                "updated" => (a.updated_at.or(a.created_at)).cmp(&(b.updated_at.or(b.created_at))),
+                "created" => a.created_at.cmp(&b.created_at),
+                "priority" => rank(&a.priority).cmp(&rank(&b.priority)),
+                // due: nulls last in BOTH directions, dates follow direction.
+                "due" => match (a.due_at, b.due_at) {
+                    (None, None) => std::cmp::Ordering::Equal,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (Some(x), Some(y)) => if desc { y.cmp(&x) } else { x.cmp(&y) },
+                },
+                _ => std::cmp::Ordering::Equal,
+            };
+            let ord = if desc && order_field != "due" { ord.reverse() } else { ord };
+            // (due already applied direction above; nulls stay last either way.)
+            ord.then_with(|| if desc { b.id.cmp(&a.id) } else { a.id.cmp(&b.id) })
+        });
+        let offset: usize = match params.cursor.as_deref().map(str::trim) {
+            None | Some("") => 0,
+            Some(c) => c.parse().map_err(|_| task_query_bad("cursor", "expected an offset cursor for this order"))?,
+        };
+        let has_more = offset + limit < all.len();
+        let page: Vec<TaskflowTask> = all.into_iter().skip(offset).take(limit).collect();
+        let next = if has_more { Some((offset + page.len()).to_string()) } else { None };
+        (page, has_more, next)
+    };
+
+    let mut out_counts: Option<serde_json::Value> = None;
+    if want_counts {
+        let all = build().fetch().await.map_err(|_| internal())?;
+        let mut counts: std::collections::BTreeMap<String, i64> = std::collections::BTreeMap::new();
+        for t in &all {
+            let key = t.status_column.clone().unwrap_or_else(|| status_word(&t.status));
+            *counts.entry(key).or_insert(0) += 1;
+        }
+        out_counts = Some(json!({ "status": counts }));
+    }
+
+    let want_attachments = wanted_fields.as_ref().is_some_and(|f| f.iter().any(|x| x == "attachments"));
+    let page_ids: Vec<i64> = page_rows.iter().map(|t| t.id).collect();
+    let attachments = if want_attachments && !page_ids.is_empty() {
+        TaskflowTaskAttachment::objects()
+            .filter(taskflow_task_attachment::PROJECT.eq(agent.project_id) & taskflow_task_attachment::TASK.in_(&page_ids))
+            .order_by(taskflow_task_attachment::ID.asc())
+            .fetch()
+            .await
+            .map_err(|_| internal())?
+    } else {
+        Vec::new()
+    };
+
+    let tasks: Vec<serde_json::Value> = page_rows
+        .iter()
+        .map(|t| {
+            let full = serde_json::to_value(t).unwrap_or_else(|_| json!({}));
+            let mut value = match &wanted_fields {
+                None => full,
+                Some(keys) => {
+                    let mut picked = json!({ "id": t.id });
+                    if let serde_json::Value::Object(map) = &full {
+                        if let serde_json::Value::Object(out) = &mut picked {
+                            for k in keys {
+                                if let Some(v) = map.get(k) {
+                                    out.insert(k.clone(), v.clone());
+                                }
+                            }
+                        }
+                    }
+                    picked
+                }
+            };
+            if want_attachments {
+                if let serde_json::Value::Object(map) = &mut value {
+                    map.insert(
+                        "attachments".to_string(),
+                        json!(attachments.iter().filter(|a| a.task.id() == t.id).map(task_attachment_json).collect::<Vec<_>>()),
+                    );
+                }
+            }
+            value
+        })
+        .collect();
+
+    let mut response = json!({ "tasks": tasks, "next_cursor": next_cursor, "has_more": has_more });
+    if let Some(counts) = out_counts {
+        response["counts"] = counts;
+    }
+    Ok((StatusCode::OK, Json(response)).into_response())
+}
+
 /// One comment projection for [`get_task_as_agent`]: the full activity row
 /// (the same shape `get_activity` returns) minus `metadata_json`, which on a
 /// comment row is tool-call journal nobody asked for and can be kilobytes.
