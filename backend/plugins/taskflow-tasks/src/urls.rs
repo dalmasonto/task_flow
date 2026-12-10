@@ -17,6 +17,8 @@ pub fn router() -> Router {
         .route("/api/taskflow/tasks/health", get(views::health))
         // #1138: a person's comment or timer event; the actor is the caller.
         .route("/api/taskflow/tasks/{task}/activity", post(crate::activity_write::create))
+        // #1129: the checked relation create (cycle-guarded blocks edges).
+        .route("/api/taskflow/tasks/{task}/relations", post(crate::relations::create_for_task))
         // #56: distinct action names, so the activity page's tool filter has a
         // stable option list that does not depend on the filter's own result.
         .route(

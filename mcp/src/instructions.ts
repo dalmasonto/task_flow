@@ -191,7 +191,11 @@ that for the rest of the session.
   the flat row plus its attachments and its **comments** (oldest first) in one
   call — what a human added in comments after creation rides along there, so
   you never have to hunt the activity journal for it. (\`list_tasks\` is the
-  paged board read and carries no comments.)
+  paged board read and carries no comments.) To find work you can actually
+  start, \`list_tasks\` with \`ready=true\`: not started, unassigned or yours,
+  and every blocking task done. Claiming a blocked task still works but the
+  reply carries \`warnings\` naming the open blockers — weigh them. Link tasks
+  with **create_task_relation** (\`blocks\` edges that would cycle are refused).
 - Typical lifecycle: pick a ready task → **claim_task** → set **in_progress** →
   do the work → set **partial_done** to request human review → a reviewer runs
   **report_review** (\`approved\` | \`changes_requested\`) → **done** on approval,

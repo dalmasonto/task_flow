@@ -18,7 +18,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 import { getTaskAttachments } from "@/lib/live-mappers"
-import { createTaskflowTaskRelation, deleteTaskflowTaskRelation } from "@/lib/taskflow-api"
+import { createTaskflowTaskRelationChecked, deleteTaskflowTaskRelation } from "@/lib/taskflow-api"
 import type { Task } from "@/lib/workspace-view"
 import { cn } from "@/lib/utils"
 
@@ -223,7 +223,7 @@ export function FilesSection({ task, live, offBoard, onUpload }: { task: Task; l
 
 const ADDABLE: RelationGroup[] = ["blocks", "blocked_by", "duplicates", "related", "parent", "children"]
 
-export function RelationsSection({ task, live, projectId, titleOf }: { task: Task; live: TaskflowWorkspace | null; projectId: number; titleOf: (id: number) => string | null }) {
+export function RelationsSection({ task, live, titleOf }: { task: Task; live: TaskflowWorkspace | null; projectId: number; titleOf: (id: number) => string | null }) {
   const id = Number(task.id)
   const groups = groupRelations(live?.taskRelations ?? [], id)
   const [kind, setKind] = useState<RelationGroup>("related")
@@ -241,7 +241,9 @@ export function RelationsSection({ task, live, projectId, titleOf }: { task: Tas
     setBusy(true)
     setError(null)
     try {
-      await createTaskflowTaskRelation({ project: projectId, ...relationToCreate(kind, id, other) })
+      // #1129: the checked create — a cycle-closing `blocks` edge returns the
+      // server's reason, shown verbatim below.
+      await createTaskflowTaskRelationChecked(id, relationToCreate(kind, id, other))
       setTarget("")
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't add the link.")

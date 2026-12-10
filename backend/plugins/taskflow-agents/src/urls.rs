@@ -325,6 +325,11 @@ pub fn router() -> Router {
             "/api/taskflow/agents/tasks/{task}",
             post(views::update_task_as_agent).get(views::get_task_as_agent),
         )
+        // #1129: the checked relation create (cycle-guarded blocks edges).
+        .route(
+            "/api/taskflow/agents/tasks/{task}/relations",
+            post(views::create_relation_as_agent),
+        )
         // Human-authed: send one key to an agent's terminal. Broadcast on the
         // project's terminal_inputs realtime group; the target agent's mirror
         // types it into its pane. Allowlisted keys only.

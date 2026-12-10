@@ -21,6 +21,8 @@
 // #1138: the one way a person writes task activity.
 pub mod activity_write;
 pub mod models;
+// #1129: the checked way to create a task relation (cycle guard).
+pub mod relations;
 pub mod session_timer;
 // #5907 1b: per-project board columns.
 pub mod statuses;

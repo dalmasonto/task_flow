@@ -12,8 +12,8 @@ use taskflow_projects::models::{
 };
 use taskflow_tasks::models::{
     TaskflowActorKind, TaskflowTask, TaskflowTaskActivity, TaskflowTaskAttachment,
-    TaskflowTaskPriority, TaskflowTaskStatus, taskflow_task, taskflow_task_activity,
-    taskflow_task_attachment,
+    TaskflowTaskPriority, TaskflowTaskRelation, TaskflowTaskRelationKind, TaskflowTaskStatus,
+    taskflow_task, taskflow_task_activity, taskflow_task_attachment, taskflow_task_relation,
 };
 use umbral::orm::{FileField, ForeignKey};
 use umbral::storage::storage_opt;
@@ -3562,7 +3562,8 @@ pub async fn claim_task_as_agent(
     agent.require(crate::scopes::TASKS_WRITE)?;
     let task = load_task_in_project(task_id, agent.project_id).await?;
     if task.assigned_agent_id == Some(agent.agent_id) {
-        return Ok((StatusCode::OK, Json(task)).into_response());
+        // #1129: even a re-claim reports open blockers — it is still claimed.
+        return Ok((StatusCode::OK, Json(task_with_warnings(&task, agent.project_id).await?)).into_response());
     }
 
     let mut v = serde_json::Map::new();
@@ -3586,7 +3587,7 @@ pub async fn claim_task_as_agent(
     if won == 0 {
         // Someone holds it. If it is us (we raced ourselves), that's a win.
         if fresh.assigned_agent_id == Some(agent.agent_id) {
-            return Ok((StatusCode::OK, Json(fresh)).into_response());
+            return Ok((StatusCode::OK, Json(task_with_warnings(&fresh, agent.project_id).await?)).into_response());
         }
         let holder = match (fresh.assigned_agent_id, fresh.assigned_user.as_ref().map(|u| u.id())) {
             (None, Some(user)) => json!({ "user_id": user, "display_name": fresh.assignee_label }),
@@ -3632,7 +3633,9 @@ pub async fn claim_task_as_agent(
     )
     .await?;
 
-    Ok((StatusCode::OK, Json(fresh)).into_response())
+    // #1129: claiming succeeds as a soft rule — open blockers ride along as
+    // `warnings` on the task, never a refusal. A human may know better.
+    Ok((StatusCode::OK, Json(task_with_warnings(&fresh, agent.project_id).await?)).into_response())
 }
 
 /// #1078 / v3 group 9: change an existing agent's capabilities without a new
@@ -4992,6 +4995,98 @@ pub struct ListTasksQuery {
     pub limit: Option<i64>,
     #[serde(default)]
     pub offset: Option<i64>,
+    /// #1129: `ready=true` — only work an agent can pick up right now:
+    /// not_started, unassigned or assigned to the caller, and every blocking
+    /// task done. Overrides `status`/`assigned` (they would contradict it).
+    #[serde(default)]
+    pub ready: Option<bool>,
+}
+
+/// #1129: a task is "complete" for dependency purposes only at `done`.
+/// `partial_done` is finished-work-awaiting-review — it still blocks.
+fn dependency_satisfied(status: &TaskflowTaskStatus) -> bool {
+    *status == TaskflowTaskStatus::Done
+}
+
+/// #1129: the open blockers of one task — sources of `blocks` edges into it
+/// whose own status is not done, ordered by id. Structure only: the board's
+/// `blocked` STATUS is a person's judgement and is never derived from this.
+async fn open_blocker_tasks(project: i64, task_id: i64) -> Result<Vec<TaskflowTask>, StatusCode> {
+    let relations = TaskflowTaskRelation::objects()
+        .filter(
+            taskflow_task_relation::PROJECT.eq(project)
+                & taskflow_task_relation::TARGET_TASK.eq(task_id)
+                & taskflow_task_relation::KIND.eq(TaskflowTaskRelationKind::Blocks),
+        )
+        .fetch()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if relations.is_empty() {
+        return Ok(Vec::new());
+    }
+    let source_ids: Vec<i64> = relations.iter().map(|r| r.source_task.id()).collect();
+    let mut blockers = TaskflowTask::objects()
+        .filter(taskflow_task::PROJECT.eq(project) & taskflow_task::ID.in_(&source_ids))
+        .fetch()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    blockers.retain(|t| !dependency_satisfied(&t.status));
+    blockers.sort_by_key(|t| t.id);
+    Ok(blockers)
+}
+
+/// #1129: every task id in the project with at least one open blocker.
+async fn blocked_target_ids(project: i64) -> Result<HashSet<i64>, StatusCode> {
+    let relations = TaskflowTaskRelation::objects()
+        .filter(
+            taskflow_task_relation::PROJECT.eq(project)
+                & taskflow_task_relation::KIND.eq(TaskflowTaskRelationKind::Blocks),
+        )
+        .fetch()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if relations.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let source_ids: Vec<i64> = relations.iter().map(|r| r.source_task.id()).collect();
+    let sources = TaskflowTask::objects()
+        .filter(taskflow_task::PROJECT.eq(project) & taskflow_task::ID.in_(&source_ids))
+        .fetch()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let open_sources: HashSet<i64> = sources
+        .iter()
+        .filter(|t| !dependency_satisfied(&t.status))
+        .map(|t| t.id)
+        .collect();
+    Ok(relations
+        .iter()
+        .filter(|r| open_sources.contains(&r.source_task.id()))
+        .map(|r| r.target_task.id())
+        .collect())
+}
+
+fn status_word(status: &TaskflowTaskStatus) -> String {
+    serde_json::to_value(status)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+/// #1129: the task row plus a `warnings` field naming its open blockers
+/// (`blocked_by #TSK12 (in_progress)`), empty when unblocked. Additive — the
+/// flat task shape every caller already reads is unchanged.
+async fn task_with_warnings(task: &TaskflowTask, project: i64) -> Result<serde_json::Value, StatusCode> {
+    let mut value = serde_json::to_value(task).unwrap_or_else(|_| json!({}));
+    let warnings: Vec<String> = open_blocker_tasks(project, task.id)
+        .await?
+        .iter()
+        .map(|b| format!("blocked_by #TSK{} ({})", b.id, status_word(&b.status)))
+        .collect();
+    if let serde_json::Value::Object(map) = &mut value {
+        map.insert("warnings".to_string(), json!(warnings));
+    }
+    Ok(value)
 }
 
 /// `GET /api/taskflow/agents/tasks` (agent-authed) — ONE PAGE of the board,
@@ -5007,31 +5102,58 @@ pub async fn list_tasks_as_agent(
     RequireAgent(agent): RequireAgent,
     Query(params): Query<ListTasksQuery>,
 ) -> Result<Response, StatusCode> {
-    let mut query =
-        TaskflowTask::objects().filter(taskflow_task::PROJECT.eq(agent.project_id));
+    let tasks = if params.ready.unwrap_or(false) {
+        // #1129 ready-to-start: not_started, free (or the caller's own), and no
+        // open blocker. Filtered in Rust over the matching open tasks so the
+        // page is exact; the kept set is the project's unstarted work, not the
+        // whole board. (#1031's cursor query is the eventual home for this.)
+        let blocked = blocked_target_ids(agent.project_id).await?;
+        let mut ready_tasks = TaskflowTask::objects()
+            .filter(taskflow_task::PROJECT.eq(agent.project_id))
+            .filter(taskflow_task::STATUS.eq("not_started"))
+            .filter(taskflow_task::ASSIGNED_USER.is_null())
+            .filter(
+                taskflow_task::ASSIGNED_AGENT_ID.is_null() | taskflow_task::ASSIGNED_AGENT_ID.eq(agent.agent_id),
+            )
+            .order_by(taskflow_task::SORT_ORDER.asc())
+            .order_by(taskflow_task::ID.asc())
+            .fetch()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        ready_tasks.retain(|t| !blocked.contains(&t.id));
+        let offset = params.offset.unwrap_or(0).max(0) as usize;
+        ready_tasks
+            .into_iter()
+            .skip(offset)
+            .take(effective_limit(params.limit) as usize)
+            .collect()
+    } else {
+        let mut query =
+            TaskflowTask::objects().filter(taskflow_task::PROJECT.eq(agent.project_id));
 
-    // The status column is a string at the DB layer (same convention as the
-    // credential/membership gates); filter on the trimmed value directly. An
-    // unknown status simply matches no rows.
-    if let Some(status) = params.status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        query = query.filter(taskflow_task::STATUS.eq(status));
-    }
+        // The status column is a string at the DB layer (same convention as the
+        // credential/membership gates); filter on the trimmed value directly. An
+        // unknown status simply matches no rows.
+        if let Some(status) = params.status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            query = query.filter(taskflow_task::STATUS.eq(status));
+        }
 
-    // `assigned=me` narrows to tasks this agent has claimed. Any other value is
-    // ignored (no assignee filter), matching the lenient query-param style
-    // elsewhere in this file.
-    if params.assigned.as_deref() == Some("me") {
-        query = query.filter(taskflow_task::ASSIGNED_AGENT_ID.eq(agent.agent_id));
-    }
+        // `assigned=me` narrows to tasks this agent has claimed. Any other value is
+        // ignored (no assignee filter), matching the lenient query-param style
+        // elsewhere in this file.
+        if params.assigned.as_deref() == Some("me") {
+            query = query.filter(taskflow_task::ASSIGNED_AGENT_ID.eq(agent.agent_id));
+        }
 
-    let tasks = query
-        .order_by(taskflow_task::SORT_ORDER.asc())
-        .order_by(taskflow_task::ID.asc())
-        .limit(effective_limit(params.limit))
-        .offset(params.offset.unwrap_or(0).max(0) as u64)
-        .fetch()
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        query
+            .order_by(taskflow_task::SORT_ORDER.asc())
+            .order_by(taskflow_task::ID.asc())
+            .limit(effective_limit(params.limit))
+            .offset(params.offset.unwrap_or(0).max(0) as u64)
+            .fetch()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    };
 
     // Merge the page's attachments so the agent knows about them and can pull
     // them with `download_attachment` (via the resolved `/media` url). Scoped to
@@ -5128,6 +5250,56 @@ pub async fn get_task_as_agent(
     }
 
     Ok((StatusCode::OK, Json(value)).into_response())
+}
+
+/// The body of `POST /api/taskflow/agents/tasks/{task}/relations` (#1129).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentCreateRelationInput {
+    pub source_task: i64,
+    pub target_task: i64,
+    pub kind: String,
+    #[serde(default)]
+    pub detail_markdown: Option<String>,
+}
+
+/// `POST /api/taskflow/agents/tasks/{task}/relations` (agent-authed,
+/// `tasks:write`) — the checked relation create for agents: the path task
+/// must be one of the ends, both tasks must be in the agent's project, and a
+/// `blocks` edge that would close a cycle is a 400 with nothing written
+/// (the shared check lives in `taskflow_tasks::relations`).
+pub async fn create_relation_as_agent(
+    RequireAgent(agent): RequireAgent,
+    Path(task_id): Path<i64>,
+    Json(input): Json<AgentCreateRelationInput>,
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    agent.require(crate::scopes::TASKS_WRITE).map_err(|e| e.into_status_json())?;
+    let task = load_task_in_project(task_id, agent.project_id)
+        .await
+        .map_err(|s| (s, Json(json!({}))))?;
+    if input.source_task != task.id && input.target_task != task.id {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "bad_relation", "detail": "The link must involve this task." })),
+        ));
+    }
+    let kind: TaskflowTaskRelationKind =
+        serde_json::from_value(json!(input.kind.trim().to_ascii_lowercase())).map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "bad_kind", "detail": "A link's kind is blocks, related_to, duplicates or parent_child." })),
+            )
+        })?;
+    let row = taskflow_tasks::relations::create_relation_checked(
+        agent.project_id,
+        input.source_task,
+        input.target_task,
+        kind,
+        input.detail_markdown,
+    )
+    .await
+    .map_err(|r| r.into_api_error())?;
+    Ok((StatusCode::CREATED, Json(row)).into_response())
 }
 
 /// `GET /api/taskflow/agents/channels` (agent-authed) — the channels the agent

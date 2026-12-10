@@ -28,6 +28,11 @@ describe("cardInfo", () => {
   it("leaves unknown fields off instead of inventing them", () => {
     const c = cardInfo(task("3"), undefined, [], 0, now)
     expect([c.assignee, c.gate, c.repo, c.due]).toEqual([null, null, null, null])
+    expect(c.blockedBy).toEqual([])
+  })
+  it("carries open blockers for the card chip (#1129)", () => {
+    const c = cardInfo(task("3"), raw(3), [], 0, now, null, [12, 30])
+    expect(c.blockedBy).toEqual([12, 30])
   })
 })
 

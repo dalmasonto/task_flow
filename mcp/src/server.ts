@@ -601,21 +601,48 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   );
 
   server.tool(
-    "list_tasks",
-    "List tasks in the agent's project, ONE PAGE at a time (default 50, max 200). Optional filters: status (e.g. not_started, in_progress, partial_done, done) and assigned='me' for tasks this agent has claimed. Page through the board with offset (offset=50 gets the next 50); a full page means there is likely more.",
+    "create_task_relation",
+    "Link two tasks (#1129). `task` is the task you are linking from (it must be one of the two ends). Kinds: `blocks` (source blocks target — target is blocked until source is done), `related_to`, `duplicates`, `parent_child`. A `blocks` edge that would close a dependency cycle is refused (400 `cycle`, nothing written); the same link twice is a 409. Both tasks must be in this project.",
     {
-      status: z.string().optional().describe("Filter by task status string."),
-      assigned: z.string().optional().describe("'me' to show only tasks claimed by this agent."),
-      limit: z.number().int().positive().max(200).optional().describe("Page size (default 50, max 200)."),
-      offset: z.number().int().nonnegative().optional().describe("Rows to skip (default 0). Page with offset=limit, then offset=2*limit, ..."),
+      task: z.number().int().describe("The path task — one end of the link."),
+      source_task: z.number().int().describe("For `blocks`: the task that blocks. For `parent_child`: the parent (per the dashboard's convention)."),
+      target_task: z.number().int().describe("For `blocks`: the task that is blocked. For `parent_child`: the child."),
+      kind: z.enum(["blocks", "related_to", "duplicates", "parent_child"]).describe("The link kind."),
+      detail_markdown: z.string().max(2000).optional().describe("Optional note on the link."),
       ...profileArg,
     },
-    async ({ status, assigned, limit, offset, profile }) => {
+    async ({ task, source_task, target_task, kind, detail_markdown, profile }) => {
       try {
         const picked = await clientFor(profile);
         if (!picked.ok) return picked.refusal;
         const { client } = picked;
-        return ok(await client.listTasks({ status, assigned, limit, offset }));
+        return ok(await client.createRelation(task, { source_task, target_task, kind, detail_markdown }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "list_tasks",
+    "List tasks in the agent's project, ONE PAGE at a time (default 50, max 200). Optional filters: status (e.g. not_started, in_progress, partial_done, done), assigned='me' for tasks this agent has claimed, and ready=true for only-work-that-can-start-now (not_started, unassigned or yours, and every blocking task done — #1129; overrides status/assigned). Page through the board with offset (offset=50 gets the next 50); a full page means there is likely more.",
+    {
+      status: z.string().optional().describe("Filter by task status string."),
+      assigned: z.string().optional().describe("'me' to show only tasks claimed by this agent."),
+      ready: z
+        .boolean()
+        .optional()
+        .describe("true: only ready-to-start tasks (not_started, unassigned or assigned to you, all blockers done)."),
+      limit: z.number().int().positive().max(200).optional().describe("Page size (default 50, max 200)."),
+      offset: z.number().int().nonnegative().optional().describe("Rows to skip (default 0). Page with offset=limit, then offset=2*limit, ..."),
+      ...profileArg,
+    },
+    async ({ status, assigned, ready, limit, offset, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.listTasks({ status, assigned, ready, limit, offset }));
       } catch (err) {
         return fail(err);
       }
@@ -1019,7 +1046,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "claim_task",
-    "Self-assign a task in this agent's project. Returns the updated task. A claim is exclusive: if another agent already holds the task you get a 409 `already_claimed` naming the `holder`. The holder may be another agent or a person. Then do NOT work on it: pick another task, or ask the holder or a human to reassign it. A claim is held while its agent is alive: if the holder goes silent (no heartbeat) for longer than the lease (30 minutes by default), TaskFlow releases it and tells the holder. If you get such a release notice, check the task before resuming: claim it again first. Claiming a task you already hold is a harmless no-op.",
+    "Self-assign a task in this agent's project. Returns the updated task. A claim is exclusive: if another agent already holds the task you get a 409 `already_claimed` naming the `holder`. The holder may be another agent or a person. Then do NOT work on it: pick another task, or ask the holder or a human to reassign it. A claim is held while its agent is alive: if the holder goes silent (no heartbeat) for longer than the lease (30 minutes by default), TaskFlow releases it and tells the holder. If you get such a release notice, check the task before resuming: claim it again first. Claiming a task you already hold is a harmless no-op. The returned task carries a `warnings` list (#1129): claiming a task whose blocking tasks are not done still succeeds (it is a soft rule — a human may know better) but warns, e.g. `blocked_by #TSK12 (in_progress)` — weigh that before starting.",
     { task: z.number().int().describe("Task id."), ...profileArg },
     async ({ task, profile }) => {
       try {

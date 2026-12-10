@@ -2,7 +2,7 @@
 /// no data (lease, live tool, decision) are simply absent until their backends
 /// exist, rather than shown empty.
 import type { DragEvent } from "react"
-import { CalendarIcon, ClockIcon, GitBranchIcon, PaperclipIcon, ShieldCheckIcon, TriangleAlertIcon, UserIcon } from "lucide-react"
+import { BanIcon, CalendarIcon, ClockIcon, GitBranchIcon, PaperclipIcon, ShieldCheckIcon, TriangleAlertIcon, UserIcon } from "lucide-react"
 
 import type { Priority } from "@/lib/workspace-view"
 import { cn } from "@/lib/utils"
@@ -95,6 +95,18 @@ export function TaskCard({
         <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
           <ShieldCheckIcon className="size-3.5 shrink-0 text-review" aria-hidden />
           <span className="truncate">Gate: {card.gate}</span>
+        </p>
+      ) : null}
+      {card.blockedBy.length ? (
+        <p
+          className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"
+          title={`Blocked by ${card.blockedBy.map((id) => `#${id}`).join(", ")}`}
+        >
+          <BanIcon className="size-3.5 shrink-0" aria-hidden />
+          <span className="truncate">
+            Blocked by #{card.blockedBy[0]}
+            {card.blockedBy.length > 1 ? ` +${card.blockedBy.length - 1}` : ""}
+          </span>
         </p>
       ) : null}
       {meta.length ? <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">{meta}</div> : null}

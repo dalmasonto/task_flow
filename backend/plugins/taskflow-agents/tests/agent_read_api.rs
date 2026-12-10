@@ -15,7 +15,8 @@ use taskflow_agents::models::{
     TaskflowAgentMessage, TaskflowChannelKind, TaskflowChannelMemberKind, TaskflowMessagePriority,
 };
 use taskflow_tasks::models::{
-    TaskflowActorKind, TaskflowTask, TaskflowTaskActivity, TaskflowTaskPriority, TaskflowTaskStatus,
+    TaskflowActorKind, TaskflowTask, TaskflowTaskActivity, TaskflowTaskPriority, TaskflowTaskRelation,
+    TaskflowTaskRelationKind, TaskflowTaskStatus,
 };
 use umbral::orm::ForeignKey;
 
@@ -523,4 +524,120 @@ async fn read_endpoints_require_agent_auth() {
         let garbage = app.get_as_agent("tfk_deadbeef_notarealsecret", path).await;
         assert_eq!(garbage.status(), 401, "garbage key is unauthorized for {path}");
     }
+}
+
+/// Seed one `blocks` edge: `source` blocks `target` (#1129 direction).
+async fn seed_blocks(project: i64, source: i64, target: i64) {
+    TaskflowTaskRelation::objects()
+        .create(TaskflowTaskRelation {
+            id: 0,
+            project: ForeignKey::new(project),
+            source_task: ForeignKey::new(source),
+            target_task: ForeignKey::new(target),
+            kind: TaskflowTaskRelationKind::Blocks,
+            detail_markdown: None,
+            created_at: None,
+        })
+        .await
+        .expect("create blocks relation");
+}
+
+// #1129: `ready=true` is only work that can start now — not_started, free or
+// the caller's own, every blocker done. Claiming a blocked task still works
+// (soft rule) and carries the blockers as `warnings`.
+#[tokio::test]
+async fn ready_filter_and_claim_warnings() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (key, me) = mint_agent(&app, user, project, "Builder", "main").await;
+    let (other_key, other) = mint_agent(&app, user, project, "Reviewer", "review").await;
+    let _ = other_key;
+
+    let blocker = seed_task(project, "Blocker", TaskflowTaskStatus::InProgress, 0, None).await;
+    let blocked = seed_task(project, "Blocked", TaskflowTaskStatus::NotStarted, 1, None).await;
+    seed_blocks(project, blocker, blocked).await;
+    let done_blocker = seed_task(project, "Done blocker", TaskflowTaskStatus::Done, 2, None).await;
+    let freed = seed_task(project, "Freed", TaskflowTaskStatus::NotStarted, 3, None).await;
+    seed_blocks(project, done_blocker, freed).await;
+    let review_blocker = seed_task(project, "Review blocker", TaskflowTaskStatus::PartialDone, 4, None).await;
+    let still_blocked = seed_task(project, "Still blocked", TaskflowTaskStatus::NotStarted, 5, None).await;
+    seed_blocks(project, review_blocker, still_blocked).await;
+    let free = seed_task(project, "Free", TaskflowTaskStatus::NotStarted, 6, None).await;
+    let mine = seed_task(project, "Mine already", TaskflowTaskStatus::NotStarted, 7, Some(me)).await;
+    let theirs = seed_task(project, "Theirs", TaskflowTaskStatus::NotStarted, 8, Some(other)).await;
+
+    let ready = app.get_as_agent(&key, "/api/taskflow/agents/tasks?ready=true").await;
+    assert_eq!(ready.status(), 200, "{}", ready.text());
+    let ready_ids: Vec<i64> = ready
+        .json()
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_i64().unwrap())
+        .collect();
+    assert!(ready_ids.contains(&free), "unassigned + unblocked is ready: {ready_ids:?}");
+    assert!(ready_ids.contains(&mine), "the caller's own not_started is ready");
+    assert!(ready_ids.contains(&freed), "a done blocker frees its target");
+    assert!(!ready_ids.contains(&blocked), "an in-progress blocker holds its target");
+    assert!(!ready_ids.contains(&still_blocked), "partial_done (awaiting review) still blocks");
+    assert!(!ready_ids.contains(&theirs), "another agent's task is not ready for the caller");
+    assert!(!ready_ids.contains(&blocker), "started work is not ready-to-start");
+
+    // Claiming the blocked task succeeds and names the blocker.
+    let claim = app.post_as_agent(&key, &format!("/api/taskflow/agents/tasks/{blocked}/claim"), json!({})).await;
+    assert_eq!(claim.status(), 200, "{}", claim.text());
+    let body = claim.json().await;
+    assert_eq!(body["id"], json!(blocked));
+    assert_eq!(body["warnings"], json!([format!("blocked_by #TSK{blocker} (in_progress)")]));
+
+    // Claiming a free task carries an empty warnings list (additive field).
+    let free_claim = app.post_as_agent(&key, &format!("/api/taskflow/agents/tasks/{free}/claim"), json!({})).await;
+    assert_eq!(free_claim.status(), 200, "{}", free_claim.text());
+    assert_eq!(free_claim.json().await["warnings"], json!([]));
+}
+
+// #1129: the agent relation endpoint runs the same cycle guard as the
+// person's — a closing edge is a 400, a duplicate a 409.
+#[tokio::test]
+async fn agent_relation_create_is_cycle_guarded() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (key, _me) = mint_agent(&app, user, project, "Builder", "main").await;
+    let x = seed_task(project, "X", TaskflowTaskStatus::NotStarted, 0, None).await;
+    let y = seed_task(project, "Y", TaskflowTaskStatus::NotStarted, 1, None).await;
+    let z = seed_task(project, "Z", TaskflowTaskStatus::NotStarted, 2, None).await;
+
+    let link = |path_task: i64, source: i64, target: i64| {
+        let key = key.clone();
+        let app = &app;
+        async move {
+            app.post_as_agent(
+                &key,
+                &format!("/api/taskflow/agents/tasks/{path_task}/relations"),
+                json!({ "source_task": source, "target_task": target, "kind": "blocks" }),
+            )
+            .await
+        }
+    };
+
+    assert_eq!(link(y, y, z).await.status(), 201, "Y blocks Z");
+    assert_eq!(link(z, z, x).await.status(), 201, "Z blocks X");
+    let cycle = link(x, x, y).await;
+    assert_eq!(cycle.status(), 400, "{}", cycle.text());
+    assert_eq!(cycle.json().await["error"], json!("cycle"));
+    assert_eq!(link(y, y, z).await.status(), 409, "the same edge twice");
+    // The path task must be an end of the link.
+    let stray = app
+        .post_as_agent(
+            &key,
+            &format!("/api/taskflow/agents/tasks/{x}/relations"),
+            json!({ "source_task": y, "target_task": z, "kind": "related_to" }),
+        )
+        .await;
+    assert_eq!(stray.status(), 400, "{}", stray.text());
 }

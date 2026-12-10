@@ -48,6 +48,8 @@ const harness = vi.hoisted(() => ({
   taskDetail: null as Record<string, unknown> | null,
   /** #721: the channel id the fake `openDirect` hands back. */
   dmChannelId: 55,
+  /** #1129: the `ready` flag the last fake `listTasks` call carried. */
+  listTasksReady: null as boolean | null,
   listAgentsFails: false,
   /** #766: the agent id this process is already connected as, if any. */
   connectedAgentId: null as number | null,
@@ -131,9 +133,14 @@ vi.mock("./client.js", async (importOriginal) => {
       harness.calls.push(`actOnWakeup:${rule}:${action}`);
       return { id: rule, status: action === "cancel" ? "cancelled" : action === "pause" ? "paused" : "armed" };
     }
-    async listTasks() {
+    async listTasks(params?: { ready?: boolean }) {
       harness.calls.push("listTasks");
+      harness.listTasksReady = params?.ready ?? null;
       return [];
+    }
+    async createRelation(task: number, input: { source_task: number; target_task: number; kind: string }) {
+      harness.calls.push(`createRelation:${task}:${input.source_task}->${input.target_task}:${input.kind}`);
+      return { id: 9, ...input };
     }
     async getTask(task: number) {
       harness.calls.push(`getTask:${task}`);
@@ -477,6 +484,7 @@ beforeEach(() => {
   harness.sentMessages = [];
   harness.taskDetail = null;
   harness.dmChannelId = 55;
+  harness.listTasksReady = null;
   harness.listAgentsFails = false;
   harness.connectedAgentId = null;
   harness.registered.length = 0;
@@ -1726,5 +1734,26 @@ describe("send_dm (end to end, #721)", () => {
     expect(parsed.channel).toBe(55);
     expect(harness.sentMessages).toHaveLength(1);
     expect(harness.sentMessages[0]).toMatchObject({ channel: 55, body_markdown: "privately, please" });
+  });
+});
+
+describe("task dependencies (end to end, #1129)", () => {
+  it("forwards ready=true on list_tasks", async () => {
+    const client = await connectedClient();
+    const result = await client.callTool({ name: "list_tasks", arguments: { ready: true, profile: "main" } });
+    expect(result.isError).toBeFalsy();
+    expect(harness.listTasksReady).toBe(true);
+  });
+
+  it("posts a relation through create_task_relation", async () => {
+    const client = await connectedClient();
+    const parsed = body(
+      await client.callTool({
+        name: "create_task_relation",
+        arguments: { task: 7, source_task: 9, target_task: 7, kind: "blocks", profile: "main" },
+      }),
+    );
+    expect(harness.calls).toContain("createRelation:7:9->7:blocks");
+    expect(parsed).toMatchObject({ id: 9, source_task: 9, target_task: 7, kind: "blocks" });
   });
 });

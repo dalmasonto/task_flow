@@ -526,7 +526,7 @@ export class TaskflowClient {
 
   /** `GET /agents/tasks?status=&assigned=&limit=&offset=` — one page of the agent's project board (default 50, max 200). */
   listTasks(
-    params: { status?: string; assigned?: string; limit?: number; offset?: number } = {},
+    params: { status?: string; assigned?: string; limit?: number; offset?: number; ready?: boolean } = {},
   ): Promise<unknown[]> {
     return this.request("GET", `${API_PREFIX}/agents/tasks`, {
       query: {
@@ -534,6 +534,7 @@ export class TaskflowClient {
         assigned: params.assigned,
         limit: params.limit,
         offset: params.offset,
+        ready: params.ready,
       },
       idempotent: true,
     });
@@ -542,6 +543,15 @@ export class TaskflowClient {
   /** `GET /agents/tasks/{task}` — one task whole: flat row + `attachments` + `comments` (#1477). */
   getTask(task: number): Promise<unknown> {
     return this.request("GET", `${API_PREFIX}/agents/tasks/${task}`, { idempotent: true });
+  }
+
+  /** #1129 `POST /agents/tasks/{task}/relations` — the checked relation create
+   *  (cycle-guarded `blocks` edges). The path task must be one of the ends. */
+  createRelation(
+    task: number,
+    input: { source_task: number; target_task: number; kind: string; detail_markdown?: string },
+  ): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/tasks/${task}/relations`, { body: input });
   }
 
   /** `GET /agents/channels` — channels the agent may see. */

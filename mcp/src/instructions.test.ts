@@ -15,6 +15,7 @@ describe("AGENT_INSTRUCTIONS", () => {
       "download_attachment",
       "list_tasks",
       "get_task",
+      "create_task_relation",
       "claim_task",
       "update_task_status",
       "report_review",

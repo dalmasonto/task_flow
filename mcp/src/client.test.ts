@@ -161,6 +161,14 @@ describe("listTasks", () => {
     expect(calls[0].url).toContain("offset=100");
   });
 
+  it("carries ready=true for the ready-to-start filter (#1129)", async () => {
+    const { calls, impl } = stubFetch();
+    await client(impl).listTasks({ ready: true });
+
+    expect(calls[0].url).toContain("/agents/tasks");
+    expect(calls[0].url).toContain("ready=true");
+  });
+
   it("omits paging when not asked, so the server's default page size applies", async () => {
     const { calls, impl } = stubFetch();
     await client(impl).listTasks();
@@ -188,6 +196,16 @@ describe("openDirect", () => {
 
     expect(calls[0].url).toContain("/agents/agent/channels/direct");
     expect(JSON.parse(calls[0].init.body)).toEqual({ recipient: { kind: "user", id: 7 } });
+  });
+});
+
+describe("createRelation", () => {
+  it("posts the checked relation create under the path task (#1129)", async () => {
+    const { calls, impl } = stubFetch();
+    await client(impl).createRelation(7, { source_task: 9, target_task: 7, kind: "blocks" });
+
+    expect(calls[0].url).toContain("/agents/tasks/7/relations");
+    expect(JSON.parse(calls[0].init.body)).toEqual({ source_task: 9, target_task: 7, kind: "blocks" });
   });
 });
 

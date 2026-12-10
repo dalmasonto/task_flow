@@ -1334,6 +1334,33 @@ export function createTaskflowTaskRelation(input: TaskflowTaskRelationCreate) {
   return taskflowApi.create(taskflowTables.taskRelations, input)
 }
 
+/// #1129: the CHECKED relation create the v3 task page uses —
+/// `POST /api/taskflow/tasks/{task}/relations`. A `blocks` edge that would
+/// close a dependency cycle comes back 400 with the reason in `detail`
+/// (surfaced verbatim), a duplicate link 409. The legacy auto-REST create
+/// above stays for the old task sheet, which v3 work does not touch.
+export async function createTaskflowTaskRelationChecked(
+  taskId: number,
+  input: { source_task: number; target_task: number; kind: TaskflowTaskRelationCreate["kind"]; detail_markdown?: string | null },
+): Promise<TaskflowTaskRelation> {
+  const response = await fetch(`${API_BASE_URL}/api/taskflow/tasks/${taskId}/relations`, {
+    method: "POST",
+    credentials: "include",
+    headers: bearerHeaders(),
+    body: JSON.stringify({
+      source_task: input.source_task,
+      target_task: input.target_task,
+      kind: input.kind,
+      detail_markdown: input.detail_markdown ?? null,
+    }),
+  })
+  if (!response.ok) {
+    const data = (await response.clone().json().catch(() => null)) as { error?: string; detail?: string } | null
+    throw new Error(data?.detail ?? (await readErrorDetail(response, `Could not add the link (${response.status}).`)))
+  }
+  return readJson(response)
+}
+
 /// #39: remove a task link by its row id.
 export function deleteTaskflowTaskRelation(relationId: number) {
   return taskflowApi.delete(taskflowTables.taskRelations, relationId)
