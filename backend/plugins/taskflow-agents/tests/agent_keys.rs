@@ -264,3 +264,31 @@ async fn re_linking_with_scopes_alone_keeps_denials() {
     assert_eq!(now[0].denied_scopes.as_deref(), Some(r#"["tasks:write"]"#), "scopes alone dropped the denials");
     assert!(now[0].scopes.as_deref().unwrap_or("").contains("agents:manage"), "the explicit scopes weren't applied");
 }
+
+// #932: an agents:manage key mints a peer WITH its saved start command;
+// the command is validated like the PATCH field and rides the new key's whoami.
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_mint_applies_a_validated_start_command() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let owner = app.create_user().await;
+    make_project_member_with_role(project, owner, TaskflowProjectRole::Owner).await;
+    let link = app
+        .post_as(owner, "/api/taskflow/agents/link", json!({ "project": project, "display_name": "Manager", "profile": "manager", "scopes": ["agents:manage"] }))
+        .await;
+    assert_eq!(link.status(), 200, "{}", link.text());
+    let manager_key = link.json().await["key"].as_str().unwrap().to_string();
+
+    let bad = app
+        .post_as_agent(&manager_key, "/api/taskflow/agents/agent/agents", json!({ "display_name": "W", "profile": "w", "start_command": "claude\nrm -rf x" }))
+        .await;
+    assert_eq!(bad.status(), 400, "{}", bad.text());
+
+    let minted = app
+        .post_as_agent(&manager_key, "/api/taskflow/agents/agent/agents", json!({ "display_name": "Worker", "profile": "worker", "start_command": "  claude --go  " }))
+        .await;
+    assert_eq!(minted.status(), 200, "{}", minted.text());
+    let new_key = minted.json().await["key"].as_str().expect("the mint returns the key once").to_string();
+    let who = app.get_as_agent(&new_key, "/api/taskflow/agents/whoami").await.json().await;
+    assert_eq!(who["start_command"], json!("claude --go"), "trimmed and saved at creation: {who}");
+}

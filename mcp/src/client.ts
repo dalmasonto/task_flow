@@ -211,6 +211,8 @@ export interface CreateAgentInput {
   runtime?: string;
   version?: string;
   instructions_markdown?: string;
+  /** #932: saved start command applied at creation (`launch_agent`). */
+  start_command?: string;
 }
 
 /** #605: the reply to a mint — the raw `key` is shown ONCE and never stored. */

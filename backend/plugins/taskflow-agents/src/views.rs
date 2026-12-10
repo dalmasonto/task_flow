@@ -1587,6 +1587,7 @@ pub async fn link_agent(
         created_by_label: Some(linked_user_label),
         provider,
         model,
+        start_command: None,
     })
     .await
 }
@@ -1643,6 +1644,9 @@ struct AgentMintSpec {
     /// what the identity already has (edit it through the PATCH instead).
     provider: Option<String>,
     model: Option<String>,
+    /// #1088/#932: saved start command, applied only when this call CREATES
+    /// the agent (like provider/model above).
+    start_command: Option<String>,
 }
 
 /// The shared body of both mint paths — see [`link_agent`] for the contract.
@@ -1661,6 +1665,7 @@ async fn mint_agent_core(spec: AgentMintSpec) -> Result<Response, StatusCode> {
         created_by_label,
         provider,
         model,
+        start_command,
     } = spec;
 
     // Stable identity: the same (project, display_name, profile) always maps to
@@ -1786,7 +1791,7 @@ async fn mint_agent_core(spec: AgentMintSpec) -> Result<Response, StatusCode> {
                             instructions_updated_at: stamped,
                             provider: tx_provider.clone(),
                             model: tx_model.clone(),
-                            start_command: None,
+                            start_command: start_command.clone(),
                             last_seen_at: None,
                             created_at: None,
                         })
@@ -1935,6 +1940,10 @@ pub struct AgentCreateAgentInput {
     pub provider: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    /// #932: saved start command for the minted agent (`taskflow start` /
+    /// `launch_agent` runs it). One line, at most 2000 chars.
+    #[serde(default)]
+    pub start_command: Option<String>,
 }
 
 /// `POST /api/taskflow/agents/agent/agents` (agent-authed) — #605: an agent that
@@ -1967,6 +1976,19 @@ pub async fn create_agent_as_agent(
         Ok(labels) => labels,
         Err(response) => return Ok(response),
     };
+    let start_command = match input.start_command {
+        Some(raw) => {
+            let v = raw.trim().to_string();
+            if v.is_empty() {
+                None
+            } else if v.chars().count() > 2000 || v.chars().any(|c| c.is_control() && c != '\t') {
+                return Err(StatusCode::BAD_REQUEST.into());
+            } else {
+                Some(v)
+            }
+        }
+        None => None,
+    };
 
     mint_agent_core(AgentMintSpec {
         project_id: identity.project_id,
@@ -1984,6 +2006,7 @@ pub async fn create_agent_as_agent(
         created_by_label: Some(identity.display_name.clone()),
         provider,
         model,
+        start_command,
     })
     .await
     .map_err(Into::into)

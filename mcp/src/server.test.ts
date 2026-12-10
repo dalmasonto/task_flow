@@ -1773,3 +1773,11 @@ describe("task dependencies (end to end, #1129)", () => {
     expect(parsed.keywords).toEqual(["alpha", "beta"]);
   });
 });
+
+describe("launch_agent registration (#932)", () => {
+  it("is a core tool, visible without enable_tools", async () => {
+    const client = await connectedClient();
+    const listed = await client.listTools();
+    expect(listed.tools.map((t) => t.name)).toContain("launch_agent");
+  });
+});

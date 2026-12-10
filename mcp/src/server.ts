@@ -28,6 +28,7 @@ import { TaskflowClient, TaskflowApiError, type AgentSummary, type DesignLayoutO
 import { renderInstructions, renderScopeNotice } from "./agent-instructions.js";
 import { agentsManageFailure, capabilityFailure } from "./agents-manage.js";
 import { resolveAttachments } from "./attachments.js";
+import { launchAgent } from "./launch.js";
 import { getMirrorStatus } from "./mirror.js";
 import { downloadAttachment, downloadAttachments } from "./attachment-download.js";
 import { collectChannelDump, dumpAttachment, dumpFilename, formatChannelDump, writeChannelDump } from "./channel-dump.js";
@@ -815,6 +816,40 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
           next:
             "The key is shown once — save it in the new agent's .taskflow.json now. It is an ordinary key: it cannot mint agents.",
         });
+      } catch (err) {
+        return failAgentsManage(err);
+      }
+    },
+  );
+
+  server.tool(
+    "launch_agent",
+    "Start an agent in tmux and bring it online (#932) — the calling agent never sees its key. With an existing `agent_profile` (already in .taskflow.json) it runs that profile's saved start command; with a new profile it mints the agent server-side (your key needs `agents:manage`), writes the profile into .taskflow.json itself, saves `start_command` if you pass one, then starts it detached in tmux. The result carries only the identifier and display name — never the key. Without a saved start command (or without tmux) the agent is still minted/configured and the result says `started: false` with the reason; `taskflow start <profile>` finishes the job in a terminal.",
+    {
+      agent_profile: z
+        .string()
+        .optional()
+        .describe("Profile name in .taskflow.json: an existing one to reuse, or a new one (lowercase letters, digits, - or _)."),
+      display_name: z.string().min(1).optional().describe("For a NEW agent: how it appears in chat, tasks and activity."),
+      provider: z.string().optional().describe("For a NEW agent: its runtime, e.g. claude-code or codex (stored as the agent's runtime)."),
+      instructions_markdown: z.string().optional().describe("For a NEW agent: role instructions applied at creation."),
+      start_command: z
+        .string()
+        .max(2000)
+        .optional()
+        .describe("For a NEW agent: the saved start command `taskflow start` will run, e.g. \"claude --dangerously-skip-permissions\"."),
+      ...profileArg,
+    },
+    async ({ agent_profile, display_name, provider, instructions_markdown, start_command, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        const result = await launchAgent(
+          { profile: agent_profile, display_name, provider, instructions_markdown, start_command },
+          { configPath, mintAgent: (input) => client.createAgent(input) },
+        );
+        return ok(result);
       } catch (err) {
         return failAgentsManage(err);
       }

@@ -33,18 +33,18 @@ export function tmuxSessionName(profile: string, projectId: number): string {
 
 /** The full one-liner as the dashboard's Run dialog builds it, with the
  *  agent's saved command in place of the composed CLI part. */
-export function startTmuxLine(opts: { profile: string; projectId: number; cwd?: string | null; startCommand: string }): string {
-  const parts = ["tmux", "new", "-A", "-s", tmuxSessionName(opts.profile, opts.projectId), "-e", `TASKFLOW_PROFILE=${opts.profile}`];
+export function startTmuxLine(opts: { profile: string; projectId: number; cwd?: string | null; startCommand: string; detached?: boolean }): string {
+  const parts = ["tmux", "new", opts.detached ? "-d" : "-A", "-s", tmuxSessionName(opts.profile, opts.projectId), "-e", `TASKFLOW_PROFILE=${opts.profile}`];
   if (opts.cwd?.trim()) parts.push("-c", shellQuote(opts.cwd.trim()));
   parts.push(shellQuote(`${opts.startCommand}; exec $SHELL`));
   return parts.join(" ");
 }
 
 /** The argv form `spawn` actually runs (no shell quoting needed). */
-export function startTmuxArgs(opts: { profile: string; projectId: number; cwd: string; startCommand: string }): string[] {
+export function startTmuxArgs(opts: { profile: string; projectId: number; cwd: string; startCommand: string; detached?: boolean }): string[] {
   return [
     "new",
-    "-A",
+    opts.detached ? "-d" : "-A",
     "-s",
     tmuxSessionName(opts.profile, opts.projectId),
     "-e",
