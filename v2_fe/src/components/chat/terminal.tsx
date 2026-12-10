@@ -4,6 +4,7 @@ import { MessageSquareIcon, TerminalIcon, XIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { sendTerminalKey, sendTerminalText } from "@/lib/taskflow-api"
 import { type AgentTerminalSessionView } from "@/lib/workspace-view"
+import { AnsiText } from "./ansi-text"
 import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type UIEvent } from "react"
 
 
@@ -237,13 +238,13 @@ export function TerminalTranscript({ session }: { session: AgentTerminalSessionV
         // A live mirror, not a transcript: no per-line stream colouring, and the
         // screen is kept intact rather than wrapped, so box-drawing TUIs line up.
         <div className="overflow-x-auto">
-          <pre className="whitespace-pre font-mono text-xs leading-6">{latestSnapshot.content}</pre>
+          <pre className="whitespace-pre font-mono text-xs leading-6"><AnsiText text={latestSnapshot.content} /></pre>
         </div>
       ) : (
         session.frames.map((frame, index) => (
           <div key={index} className={cn("whitespace-pre-wrap break-words", terminalStreamClass(frame.stream))}>
             {frame.stream === "stdin" ? <span className="text-emerald-400">$ </span> : null}
-            {frame.content || " "}
+            <AnsiText text={frame.content || " "} />
           </div>
         ))
       )}

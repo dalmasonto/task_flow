@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { normalizeSnapshot, sanitizeForPane, buildNotice, detectTmuxPane, choosePane } from "./tmux.js";
+import { capturePaneArgs, normalizeSnapshot, sanitizeForPane, buildNotice, detectTmuxPane, choosePane } from "./tmux.js";
 
 describe("normalizeSnapshot", () => {
   // A TUI pads the screen to its full height. Keeping that padding would make
@@ -25,6 +25,44 @@ describe("normalizeSnapshot", () => {
 
   it("leaves a normal screen untouched", () => {
     expect(normalizeSnapshot("bash-5.1$ echo hi\nhi", 1000)).toBe("bash-5.1$ echo hi\nhi");
+  });
+
+  // With `-e`, tmux pads lines with spaces before a trailing reset and emits
+  // reset-only blank lines. If those survived, an idle coloured screen would
+  // never compare equal to itself and would re-send every tick.
+  it("is escape-aware: trims padding before trailing resets and drops reset-only tail lines", () => {
+    const a = normalizeSnapshot("$ ls   \u001b[0m\nfile.txt\u001b[0m\n\u001b[0m  \n\n");
+    const b = normalizeSnapshot("$ ls\u001b[0m\nfile.txt\u001b[0m\n\n\n");
+    expect(a).toBe("$ ls\u001b[0m\nfile.txt\u001b[0m");
+    expect(a).toBe(b);
+  });
+
+  it("keeps the escapes themselves — colours must survive to the web terminal", () => {
+    const out = normalizeSnapshot("\u001b[32m$ ls\u001b[0m\nok");
+    expect(out).toContain("\u001b[32m");
+    expect(out).toContain("\u001b[0m");
+  });
+
+  it("does not start an oversized tail mid-escape", () => {
+    const out = normalizeSnapshot("x".repeat(30) + "\u001b[32mNEWEST", 10);
+    expect(out.endsWith("NEWEST")).toBe(true);
+    expect(out.startsWith("\u001b")).toBe(false);
+    expect(out.startsWith("[")).toBe(false);
+  });
+});
+
+describe("capturePaneArgs", () => {
+  // The mirror MUST capture with -e or terminal colours are lost at the
+  // source; every pane renderer downstream depends on the escapes arriving.
+  it("captures escapes (-e) so the web terminal keeps pane colours", () => {
+    const args = capturePaneArgs();
+    expect(args).toContain("capture-pane");
+    expect(args).toContain("-p");
+    expect(args).toContain("-e");
+  });
+
+  it("targets the pane when one is given", () => {
+    expect(capturePaneArgs("work:0.0")).toEqual(["capture-pane", "-p", "-e", "-t", "work:0.0"]);
   });
 });
 

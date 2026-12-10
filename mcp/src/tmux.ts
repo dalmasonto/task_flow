@@ -249,18 +249,39 @@ export async function tmuxAvailable(): Promise<boolean> {
 }
 
 /**
- * Capture a pane's visible screen as plain text. Deliberately WITHOUT `-e`, so
- * tmux resolves colour/cursor escapes into rendered text — the transcript stores
- * readable content instead of raw ANSI the UI would have to interpret.
+ * Argv for a mirror capture. `-e` keeps the pane's SGR colour/attribute escapes
+ * in the output so the web terminal renders the screen the way the real
+ * terminal shows it (colours, bold, backgrounds) instead of flat text. The
+ * frontend parses SGR only — every other escape (cursor moves, OSC, …) is
+ * dropped there, so nothing executable or link-like reaches the page. The
+ * prompt-detection capture in the send path stays plain text on purpose: it
+ * matches against screen text, and escapes would only get in the way.
+ */
+export function capturePaneArgs(target?: string): string[] {
+  const args = ["capture-pane", "-p", "-e"];
+  if (target) args.push("-t", target);
+  return args;
+}
+
+/**
+ * Capture a pane's visible screen, escapes included (`-e` — see
+ * {@link capturePaneArgs}).
  *
  * Trailing blank lines are dropped: a TUI pads the screen to its full height, and
  * keeping that padding would make every snapshot differ on cursor movement alone.
  */
 export async function capturePane(target?: string): Promise<string> {
-  const args = ["capture-pane", "-p"];
-  if (target) args.push("-t", target);
-  const { stdout } = await run("tmux", args, { maxBuffer: 4 * 1024 * 1024 });
+  const { stdout } = await run("tmux", capturePaneArgs(target), { maxBuffer: 4 * 1024 * 1024 });
   return normalizeSnapshot(stdout);
+}
+
+/** The visible text of a capture with every escape sequence removed. */
+export function stripAnsi(raw: string): string {
+  return raw
+    .replace(/\x1b\[[0-9;:.]*[A-Za-z]/g, "")
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
+    .replace(/\x1b[()][0-9A-B]/g, "")
+    .replace(/\x1b./g, "");
 }
 
 /**
@@ -268,10 +289,22 @@ export async function capturePane(target?: string): Promise<string> {
  * the TAIL kept when oversized (the bottom of a screen is where current output
  * is; truncating the head loses scrolled-away context, truncating the tail would
  * lose the live part).
+ *
+ * Escape-aware: a line holding only resets/spaces counts as blank, and padding
+ * spaces before a trailing reset are trimmed — otherwise `-e` output would make
+ * an idle screen "change" on every capture and defeat change-detection.
  */
 export function normalizeSnapshot(raw: string, max = MAX_SNAPSHOT_CHARS): string {
-  const trimmed = raw.replace(/\s+$/u, "");
-  return trimmed.length > max ? trimmed.slice(trimmed.length - max) : trimmed;
+  const lines = raw
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+((?:\x1b\[[0-9;]*m)*)$/u, "$1"));
+  while (lines.length > 0 && stripAnsi(lines[lines.length - 1]!).trim() === "") lines.pop();
+  const joined = lines.join("\n");
+  if (joined.length <= max) return joined;
+  const tail = joined.slice(joined.length - max);
+  // The cut can land mid-escape; drop a leading partial sequence so the stored
+  // frame never starts with orphaned parameter bytes.
+  return tail.replace(/^\[[0-9;]*[A-Za-z]/u, "");
 }
 
 /**

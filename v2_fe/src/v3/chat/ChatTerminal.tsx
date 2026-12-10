@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { sendTerminalKey, sendTerminalText } from "@/lib/taskflow-api"
 import { cn } from "@/lib/utils"
 import type { AgentTerminalSessionView } from "@/lib/workspace-view"
+import { AnsiText } from "@/components/chat/ansi-text"
 
 /// #180: the longest line the server accepts.
 const MAX_LINE = 1000
@@ -171,12 +172,12 @@ export function ChatTerminal({
             aria-label={`${session.agent}'s terminal`}
           >
             {snapshot ? (
-              <pre className="font-mono whitespace-pre">{snapshot.content}</pre>
+              <pre className="font-mono whitespace-pre"><AnsiText text={snapshot.content} /></pre>
             ) : session.frames.length ? (
               session.frames.map((f, i) => (
                 <div key={i} className={cn("break-words whitespace-pre-wrap", f.stream === "stderr" && "text-rose-400", f.stream === "system" && "text-zinc-500 italic", f.stream === "stdin" && "text-emerald-300")}>
                   {f.stream === "stdin" ? <span className="text-emerald-500">❯ </span> : null}
-                  {f.content || " "}
+                  <AnsiText text={f.content || " "} />
                 </div>
               ))
             ) : (
