@@ -3,7 +3,7 @@
 /// total and agents online come from the workspace summary, never invented.
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { CheckCheckIcon, CheckIcon, ChevronsUpDownIcon, HomeIcon, KeyRoundIcon, PlusIcon } from "lucide-react"
+import { CheckCheckIcon, CheckIcon, ChevronsUpDownIcon, HomeIcon, KeyRoundIcon, PinIcon, PlusIcon } from "lucide-react"
 
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -11,6 +11,7 @@ import { SidebarMenuButton } from "@/components/ui/sidebar"
 import { cn } from "@/lib/utils"
 
 import { useWorkspace, type V3Project } from "../workspace"
+import { orderPinnedFirst, usePinnedProjects } from "./project-pins"
 
 function projectLine(p: V3Project): string {
   const tasks = `${p.taskCount} ${p.taskCount === 1 ? "task" : "tasks"}`
@@ -33,8 +34,11 @@ function ProjectIcon({ project, active }: { project: Pick<V3Project, "name">; ac
 
 export function ProjectSwitcher() {
   const { projects, activeProject, chooseProject, counts } = useWorkspace()
+  const { pinnedIds, isPinned, togglePin } = usePinnedProjects()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
+  // #1190: pinned projects always surface at the top of the switcher.
+  const ordered = orderPinnedFirst(projects, pinnedIds)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -71,10 +75,11 @@ export function ProjectSwitcher() {
           <CommandInput placeholder="Find a project" aria-label="Find a project" />
           <CommandList className="max-h-80">
             <CommandEmpty>No project by that name.</CommandEmpty>
-            {projects.length > 0 ? (
+            {ordered.length > 0 ? (
               <CommandGroup heading="Projects">
-                {projects.map((p) => {
+                {ordered.map((p) => {
                   const active = p.id === activeProject?.id
+                  const pinned = isPinned(p.id)
                   return (
                     <CommandItem
                       key={p.id}
@@ -96,7 +101,23 @@ export function ProjectSwitcher() {
                           {p.agentsOnline}
                         </span>
                       ) : null}
-                      <CheckIcon className={cn("size-4", active ? "opacity-100" : "opacity-0")} aria-hidden />
+                      <button
+                        type="button"
+                        aria-pressed={pinned}
+                        aria-label={pinned ? `Unpin ${p.name}` : `Pin ${p.name}`}
+                        title={pinned ? `Unpin ${p.name}` : `Pin ${p.name} for quick switching`}
+                        className={cn(
+                          "inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent",
+                          pinned ? "text-primary" : "text-muted-foreground opacity-60 hover:opacity-100",
+                        )}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          togglePin(p.id)
+                        }}
+                      >
+                        <PinIcon className={cn("size-4", pinned && "fill-primary")} aria-hidden />
+                      </button>
+                      <CheckIcon className={cn("size-4 shrink-0", active ? "opacity-100" : "opacity-0")} aria-hidden />
                     </CommandItem>
                   )
                 })}

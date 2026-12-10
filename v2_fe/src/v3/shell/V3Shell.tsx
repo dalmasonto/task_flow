@@ -3,7 +3,7 @@
 /// workspace data, never a placeholder.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
-import { BotIcon, ChevronDownIcon, GlobeIcon, MoonIcon, SunIcon, PanelLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon } from "lucide-react"
+import { BotIcon, ChevronDownIcon, GlobeIcon, MoonIcon, PinIcon, SunIcon, PanelLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon } from "lucide-react"
 import { RoomIcon, type RoomLook } from "../chat/room-icon"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -48,6 +48,7 @@ import { useWorkspace, type V3Workspace } from "../workspace"
 import { CommandPalette } from "./CommandPalette"
 import { activeNavId, V3_NAV, type NavItem } from "./nav"
 import { ProjectSwitcher } from "./ProjectSwitcher"
+import { usePinnedProjects } from "./project-pins"
 import { badgeText, type LiveAgent, type SidebarChat } from "./sidebar-logic"
 import { useSidebarData } from "./use-sidebar-data"
 import { OfflineBanner } from "../system/OfflineBanner"
@@ -253,6 +254,63 @@ function ThemeToggle() {
     <Button variant="ghost" size="icon-sm" aria-label={dark ? "Switch to light" : "Switch to dark"} title={dark ? "Light theme" : "Dark theme"} onClick={() => void toggleTheme()}>
       {dark ? <SunIcon /> : <MoonIcon />}
     </Button>
+  )
+}
+
+/// #1190: pin/unpin the ACTIVE project, top right of the top bar. Pinning is
+/// additive only — the sidebar's arrangement is the code's, per dalmas; this
+/// button and the switcher toggles are the whole surface.
+function PinActiveButton() {
+  const { activeProject } = useWorkspace()
+  const { isPinned, togglePin } = usePinnedProjects()
+  if (!activeProject) return null
+  const pinned = isPinned(activeProject.id)
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-pressed={pinned}
+      aria-label={pinned ? `Unpin ${activeProject.name}` : `Pin ${activeProject.name}`}
+      title={pinned ? `Unpin ${activeProject.name}` : `Pin ${activeProject.name} for quick switching`}
+      onClick={() => togglePin(activeProject.id)}
+      className={pinned ? "text-primary" : undefined}
+    >
+      <PinIcon className={pinned ? "fill-primary" : undefined} />
+    </Button>
+  )
+}
+
+/// #1190: pinned projects float bottom-left of the content area, stacked, for
+/// one-click switching (the active project is excluded — you are in it).
+/// Wider screens only: on small screens the top-bar pin + the switcher
+/// (pinned first) are the quick way, per the task.
+function PinnedProjectStack() {
+  const { projects, activeProject, chooseProject } = useWorkspace()
+  const { pinnedIds } = usePinnedProjects()
+  const byId = new Map(projects.map((p) => [p.id, p]))
+  const shown = pinnedIds.flatMap((id) => {
+    const p = byId.get(id)
+    return p && p.id !== activeProject?.id ? [p] : []
+  })
+  if (!shown.length) return null
+  return (
+    <div className="absolute bottom-4 left-4 z-30 hidden flex-col items-start gap-1.5 md:flex" aria-label="Pinned projects">
+      {shown.map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          onClick={() => chooseProject(p.id)}
+          title={`Switch to ${p.name}`}
+          className="inline-flex max-w-56 items-center gap-2 rounded-full border border-border bg-popover py-1 pr-3 pl-1.5 text-sm font-medium shadow-md transition-colors hover:bg-accent"
+        >
+          <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground" aria-hidden>
+            {p.name.trim().charAt(0).toUpperCase() || "?"}
+          </span>
+          <span className="truncate">{p.name}</span>
+          <PinIcon className="size-3.5 shrink-0 fill-primary text-primary" aria-hidden />
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -503,7 +561,7 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset className="h-svh min-w-0 overflow-hidden">
+      <SidebarInset className="relative h-svh min-w-0 overflow-hidden">
         {/* One static header on every page: search on the left, the app's
             standing actions on the right. Page titles and page actions live
             in the page (PageHeading), not here. */}
@@ -523,6 +581,7 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
             <LiveStatus />
             <LiveChip agents={side.agents} />
             <HeaderActions />
+            <PinActiveButton />
             <ThemeToggle />
           </div>
         </header>
@@ -551,6 +610,7 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
             </div>
           </div>
         </main>
+        <PinnedProjectStack />
       </SidebarInset>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <DetailSheetHost />
