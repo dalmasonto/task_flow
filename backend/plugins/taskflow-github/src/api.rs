@@ -24,6 +24,19 @@ pub enum GithubError {
     Other(String),
 }
 
+/// #1128: the summarised CI verdict for a PR (by number) or a branch ref.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrChecks {
+    /// `passing` | `failing` | `pending`.
+    pub state: String,
+    /// PR/check URL to link to (may be empty when GitHub gives none).
+    pub url: String,
+    /// Names of failing checks/statuses.
+    pub failing: Vec<String>,
+    /// Names of checks still running/queued.
+    pub pending: Vec<String>,
+}
+
 #[async_trait]
 pub trait GithubApi: Send + Sync {
     async fn create_issue(
@@ -47,6 +60,10 @@ pub trait GithubApi: Send + Sync {
     /// #1135: revoke this token at GitHub (best effort; a no-op when the app
     /// credentials aren't configured).
     async fn revoke_token(&self, token: &str) -> Result<(), GithubError>;
+
+    /// #1128: check runs (and legacy combined status) for a PR number (as a
+    /// string) or a branch ref, summarised for caching on the task.
+    async fn pr_checks(&self, token: &str, repo: &str, reference: &str) -> Result<PrChecks, GithubError>;
 }
 
 /// In-memory test double: records every call, returns a scripted issue ref.
@@ -59,6 +76,9 @@ pub struct FakeGithubApi {
     pub login: Mutex<Option<String>>,
     pub login_calls: Mutex<usize>,
     pub revoked: Mutex<Vec<String>>,
+    /// #1128: scripted `pr_checks` answer (None: a passing, check-free verdict).
+    pub pr_checks_result: Mutex<Option<PrChecks>>,
+    pub pr_checks_calls: Mutex<Vec<(String, String, String)>>,
 }
 
 impl FakeGithubApi {
@@ -71,6 +91,8 @@ impl FakeGithubApi {
             login: Mutex::new(Some("octocat".into())),
             login_calls: Mutex::new(0),
             revoked: Mutex::new(Vec::new()),
+            pr_checks_result: Mutex::new(None),
+            pr_checks_calls: Mutex::new(Vec::new()),
         }
     }
     pub fn created_issues(&self) -> Vec<(String, String, NewIssue)> {
@@ -120,5 +142,18 @@ impl GithubApi for FakeGithubApi {
     async fn revoke_token(&self, token: &str) -> Result<(), GithubError> {
         self.revoked.lock().unwrap().push(token.to_string());
         Ok(())
+    }
+
+    async fn pr_checks(&self, token: &str, repo: &str, reference: &str) -> Result<PrChecks, GithubError> {
+        self.pr_checks_calls
+            .lock()
+            .unwrap()
+            .push((token.to_string(), repo.to_string(), reference.to_string()));
+        Ok(self.pr_checks_result.lock().unwrap().clone().unwrap_or(PrChecks {
+            state: "passing".into(),
+            url: String::new(),
+            failing: Vec::new(),
+            pending: Vec::new(),
+        }))
     }
 }

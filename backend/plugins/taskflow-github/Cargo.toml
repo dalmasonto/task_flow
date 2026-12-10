@@ -20,6 +20,8 @@ async-trait = "0.1"
 axum = "0.8"
 umbral-oauth = "0.0.13"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# #1128: the CI sweep spawns and ticks on the runtime.
+tokio = { version = "1", features = ["rt", "time"] }
 
 [dev-dependencies]
 umbral-testing = "0.0.13"

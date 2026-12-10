@@ -16,6 +16,8 @@
 pub mod repos;
 pub mod adapters;
 pub mod api;
+// #1128: cached CI verdicts, refreshed by sweep — never on a read path.
+pub mod ci;
 pub mod mirror;
 pub mod models;
 pub mod tokens;
@@ -66,6 +68,8 @@ impl Plugin for TaskflowGithubPlugin {
     }
 
     fn on_ready(&self, _ctx: &AppContext) -> Result<(), PluginError> {
+        // #1128: refresh cached CI verdicts in the background (60s sweep).
+        ci::start();
         Ok(())
     }
 }

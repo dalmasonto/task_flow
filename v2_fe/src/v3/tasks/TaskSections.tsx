@@ -2,7 +2,7 @@
 /// plainly when it has none; sections whose backend isn't built yet (approval
 /// gate, handoff, code/CI, lease) are not drawn at all.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
-import { CircleCheckIcon, CircleXIcon, FileTextIcon, GitPullRequestIcon, LinkIcon, PencilIcon, PlusIcon, StickyNoteIcon, Trash2Icon, UploadIcon } from "lucide-react"
+import { CircleCheckIcon, CircleXIcon, ClockIcon, FileTextIcon, GitPullRequestIcon, LinkIcon, PencilIcon, PlusIcon, StickyNoteIcon, Trash2Icon, UploadIcon } from "lucide-react"
 
 import type { TaskflowWorkspace } from "@/lib/taskflow-api"
 import { MarkdownRenderer } from "@/components/markdown-renderer"
@@ -27,7 +27,8 @@ import { guessModel } from "../components/actor-models"
 import { timeAgo } from "../lib/time"
 import { fetchTaskEvidence, type Evidence } from "./task-api"
 import { bucketCostLabel, fetchTaskUsage, tokens, totalTokens, type TaskUsageResponse } from "../usage/usage-api"
-import { groupRelations, parseTaskNumber, RELATION_LABEL, relationToCreate, taskTimeline, type RelationGroup } from "./task-logic"
+import type { TaskflowTask } from "@/api/client"
+import { ciSummary, groupRelations, parseTaskNumber, RELATION_LABEL, relationToCreate, taskTimeline, type RelationGroup } from "./task-logic"
 import { TaskLink } from "../components/task-link"
 
 export function Section({ title, count, action, children, className }: { title: string; count?: number; action?: ReactNode; children: ReactNode; className?: string }) {
@@ -235,6 +236,48 @@ export function UsageSection({ taskId, live }: { taskId: number; live: TaskflowW
             </p>
           ) : null}
         </>
+      ) : null}
+    </Section>
+  )
+}
+
+/// #1128: the server-verified CI verdict for this task's branch/PR, cached by
+/// the github plugin's sweep. Kept visibly separate from Evidence above,
+/// which is self-reported. Hidden until a branch/PR is attached.
+export function CiSection({ raw }: { raw: TaskflowTask | undefined }) {
+  const now = useLivenessNow()
+  const ci = ciSummary(raw)
+  const ref = raw?.github_pr_number ? `PR #${raw.github_pr_number}` : raw?.github_branch ? `branch ${raw.github_branch}` : null
+  if (!ci && !ref) return null
+  const icon =
+    ci?.state === "failing" ? (
+      <CircleXIcon className="size-4 text-failed" aria-hidden />
+    ) : ci?.state === "pending" ? (
+      <ClockIcon className="size-4 text-muted-foreground" aria-hidden />
+    ) : (
+      <CircleCheckIcon className="size-4 text-done" aria-hidden />
+    )
+  return (
+    <Section title="CI" action={<Badge variant="outline" title="Fetched from GitHub by the server and cached — unlike self-reported evidence">From GitHub</Badge>}>
+      {ci ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          {icon}
+          <span className="font-medium">{ci.label}</span>
+          {ci.checkedAt ? <span className="text-xs text-muted-foreground">checked {timeAgo(ci.checkedAt, now) ?? "just now"}</span> : null}
+          {ci.url ? (
+            <a href={ci.url} target="_blank" rel="noreferrer" className="text-xs font-medium underline underline-offset-2 hover:text-foreground">
+              View
+            </a>
+          ) : null}
+        </p>
+      ) : (
+        <p className="text-sm text-muted-foreground">No CI result yet — the background sweep checks every few minutes.</p>
+      )}
+      {ref ? (
+        <p className="mt-1 text-xs text-muted-foreground">
+          {ref}
+          {raw?.github_repo ? ` · ${raw.github_repo}` : ""}
+        </p>
       ) : null}
     </Section>
   )

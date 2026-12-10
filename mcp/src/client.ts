@@ -323,6 +323,9 @@ export interface CreateTaskInput {
   /// #606: the project repo this task belongs to (`owner/name`). Omit for the
   /// project's default repo.
   repo?: string;
+  /// #1128: branch/PR this task's work lives on (validated against linked repos).
+  branch?: string;
+  pr_number?: number;
 }
 
 /**
@@ -341,6 +344,9 @@ export interface UpdateTaskInput {
   /// #606: move the task to one of the project's linked repos, or pass `null`
   /// to put it back on the project default.
   repo?: string | null;
+  /// #1128: branch/PR for review CI; null clears.
+  branch?: string | null;
+  pr_number?: number | null;
 }
 
 /** #1113: the body of `POST /agents/wakeups`, exactly as the server reads it. */

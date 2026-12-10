@@ -47,6 +47,13 @@ async fn seed_task(project: i64) -> i64 {
             github_issue_url: None,
             created_at: None,
             github_repo: None,
+            github_branch: None,
+            github_pr_number: None,
+            github_pr_url: None,
+            ci_state: None,
+            ci_url: None,
+            ci_checked_at: None,
+            ci_failing_json: None,
             updated_at: None,
             status_column: None,
         })

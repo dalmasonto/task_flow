@@ -78,6 +78,13 @@ async fn seed_task(
             github_issue_url: None,
             created_at: None,
             github_repo: None,
+            github_branch: None,
+            github_pr_number: None,
+            github_pr_url: None,
+            ci_state: None,
+            ci_url: None,
+            ci_checked_at: None,
+            ci_failing_json: None,
             updated_at: None,
             status_column: None,
         })
@@ -669,6 +676,13 @@ async fn seed_task_text(project: i64, title: &str, description: Option<&str>) ->
             github_issue_url: None,
             created_at: None,
             github_repo: None,
+            github_branch: None,
+            github_pr_number: None,
+            github_pr_url: None,
+            ci_state: None,
+            ci_url: None,
+            ci_checked_at: None,
+            ci_failing_json: None,
             updated_at: None,
             status_column: None,
         })
@@ -785,4 +799,50 @@ async fn start_command_rides_whoami_and_own_row_only() {
     let peer_list = app.get_as_agent(&peer_key, "/api/taskflow/agents/agents").await.json().await;
     let builder_row = peer_list.as_array().unwrap().iter().find(|r| r["id"] == json!(me)).unwrap();
     assert_eq!(builder_row["start_command"], serde_json::Value::Null, "nor the other way round");
+}
+
+// #1128: an agent attaches branch/PR only against a repo the project links;
+// shapes are validated and null clears on update.
+#[tokio::test]
+async fn agents_set_branch_and_pr_only_for_linked_repos() {
+    use taskflow_projects::models::{TaskflowProject, taskflow_project};
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (key, _me) = mint_agent(&app, user, project, "Builder", "main").await;
+    let mut proj = TaskflowProject::objects()
+        .filter(taskflow_project::ID.eq(project))
+        .first()
+        .await
+        .unwrap()
+        .expect("project");
+    proj.github_repo = Some("acme/widgets".to_string());
+    TaskflowProject::objects().save(proj).await.unwrap();
+
+    let created = app
+        .post_as_agent(&key, "/api/taskflow/agents/tasks", json!({ "title": "Work", "branch": "feat/work", "pr_number": 12 }))
+        .await;
+    assert_eq!(created.status(), 200, "{}", created.text());
+    let created = created.json().await;
+    assert_eq!(created["github_branch"], json!("feat/work"));
+    assert_eq!(created["github_pr_number"], json!(12));
+    let task = created["id"].as_i64().unwrap();
+
+    for body in [
+        json!({ "title": "Bad", "branch": "bad branch" }),
+        json!({ "title": "Bad PR", "pr_number": 0 }),
+        json!({ "title": "Unlinked", "repo": "acme/nope", "pr_number": 1 }),
+    ] {
+        let resp = app.post_as_agent(&key, "/api/taskflow/agents/tasks", body).await;
+        assert_eq!(resp.status(), 400, "must be refused: {}", resp.text());
+    }
+
+    let cleared = app
+        .post_as_agent(&key, &format!("/api/taskflow/agents/tasks/{task}"), json!({ "branch": null, "pr_number": null }))
+        .await;
+    assert_eq!(cleared.status(), 200, "{}", cleared.text());
+    let cleared = cleared.json().await;
+    assert_eq!(cleared["github_branch"], serde_json::Value::Null);
+    assert_eq!(cleared["github_pr_number"], serde_json::Value::Null);
 }

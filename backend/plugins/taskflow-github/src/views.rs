@@ -857,3 +857,119 @@ pub async fn set_default_repo(
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "db"))?;
     Ok(Json(json!({ "ok": true, "repo": repo })))
 }
+
+fn present_str<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
+fn present_i64<'de, D>(deserializer: D) -> Result<Option<Option<i64>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<i64>::deserialize(deserializer).map(Some)
+}
+
+/// #1128 body: set/clear the branch and PR a task's CI is checked against.
+/// Absent = leave alone, null/blank = clear (the `double_option` pattern).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkPrBody {
+    #[serde(default, deserialize_with = "present_str")]
+    pub branch: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present_i64")]
+    pub pr_number: Option<Option<i64>>,
+}
+
+/// `POST /api/taskflow/github/projects/{project}/tasks/{task}/pull-request`
+///
+/// A person's checked way to attach a branch/PR to a task (the auto-REST
+/// columns are privileged, so this handler is the write path): the caller
+/// must reach the project, the resulting branch/PR must validate against a
+/// repo the project still links, and the CI cache refreshes best-effort.
+pub async fn link_pull_request(
+    State(deps): State<GithubDeps>,
+    CurrentIdentity(identity): CurrentIdentity,
+    Path((project_id, task_id)): Path<(i64, i64)>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let user_id: i64 = identity.pk().map_err(|_| err(StatusCode::BAD_REQUEST, "identity"))?;
+    if !taskflow_projects::scope::can_access_project(user_id, project_id).await {
+        return Err(err(StatusCode::NOT_FOUND, "project"));
+    }
+    let input: LinkPrBody = serde_json::from_value(body).map_err(|_| err(StatusCode::BAD_REQUEST, "bad_body"))?;
+    let project = TaskflowProject::objects()
+        .filter(taskflow_project::ID.eq(project_id))
+        .first()
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "db"))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "project"))?;
+    let mut task = TaskflowTask::objects()
+        .filter(taskflow_task::ID.eq(task_id) & taskflow_task::PROJECT.eq(project_id))
+        .first()
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "db"))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "task"))?;
+
+    let resulting_branch = match &input.branch {
+        Some(Some(b)) => {
+            let b = b.trim().to_string();
+            if b.is_empty() { None } else { Some(b) }
+        }
+        Some(None) => None,
+        None => task.github_branch.clone(),
+    };
+    let resulting_pr = match input.pr_number {
+        Some(pr) => pr,
+        None => task.github_pr_number,
+    };
+    if let Some(branch) = resulting_branch.as_deref() {
+        if !repos::valid_branch(branch) {
+            return Err(err(StatusCode::BAD_REQUEST, "bad_branch"));
+        }
+    }
+    if let Some(n) = resulting_pr {
+        if !repos::valid_pr_number(n) {
+            return Err(err(StatusCode::BAD_REQUEST, "bad_pr_number"));
+        }
+    }
+    if resulting_branch.is_some() || resulting_pr.is_some() {
+        let repo = repos::for_task(task.github_repo.as_deref(), &project)
+            .ok_or_else(|| err(StatusCode::BAD_REQUEST, "not_linked"))?;
+        if !repos::is_linked(&project, &repo).await {
+            return Err(err(StatusCode::BAD_REQUEST, "not_linked"));
+        }
+    }
+
+    let mut values = serde_json::Map::new();
+    if input.branch.is_some() {
+        values.insert("github_branch".into(), json!(resulting_branch));
+        task.github_branch = resulting_branch;
+    }
+    if input.pr_number.is_some() {
+        values.insert("github_pr_number".into(), json!(resulting_pr));
+        task.github_pr_number = resulting_pr;
+    }
+    if !values.is_empty() {
+        TaskflowTask::objects()
+            .filter(taskflow_task::ID.eq(task_id))
+            .update_values(values)
+            .await
+            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "db"))?;
+        task = TaskflowTask::objects()
+            .filter(taskflow_task::ID.eq(task_id))
+            .first()
+            .await
+            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "db"))?
+            .ok_or_else(|| err(StatusCode::NOT_FOUND, "task"))?;
+        // Best-effort first verdict; the sweep keeps it fresh after this.
+        if let crate::ci::RefreshOutcome::Updated(fresh) =
+            crate::ci::refresh_task_with(deps.api.as_ref(), deps.tokens.as_ref(), &task).await
+        {
+            task = fresh;
+        }
+    }
+    Ok(Json(serde_json::to_value(&task).unwrap_or_else(|_| json!({}))))
+}

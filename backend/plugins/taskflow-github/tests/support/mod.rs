@@ -400,6 +400,13 @@ async fn seed_task_inner(project: i64, title: &str, issue_number: Option<i64>) -
             github_issue_url: issue_number.map(|n| format!("https://github.com/acme/widgets/issues/{n}")),
             created_at: None,
             github_repo: None,
+            github_branch: None,
+            github_pr_number: None,
+            github_pr_url: None,
+            ci_state: None,
+            ci_url: None,
+            ci_checked_at: None,
+            ci_failing_json: None,
             updated_at: None,
             status_column: None,
         })

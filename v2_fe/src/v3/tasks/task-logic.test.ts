@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { TaskflowTaskActivity, TaskflowTaskRelation } from "@/api/client"
 
-import { activityLine, groupRelations, parseTaskNumber, relationToCreate, taskTimeline } from "./task-logic"
+import { activityLine, ciSummary, groupRelations, parseTaskNumber, relationToCreate, taskTimeline } from "./task-logic"
 
 const act = (id: number, action: string, extra: Partial<TaskflowTaskActivity> = {}) =>
   ({ id, task: 7, action, actor_label: "Claude (main)", actor_kind: "agent", body_markdown: null, created_at: `2026-11-08T10:0${id}:00Z`, ...extra }) as TaskflowTaskActivity
@@ -36,5 +36,34 @@ describe("relations", () => {
   })
   it("parses a task number however it's typed", () => {
     expect([parseTaskNumber("#721"), parseTaskNumber("721"), parseTaskNumber(" TSK721 "), parseTaskNumber("seven")]).toEqual([721, 721, 721, null])
+  })
+})
+
+describe("ciSummary (#1128)", () => {
+  const raw = (over: Record<string, unknown> = {}) =>
+    ({
+      ci_state: null,
+      ci_failing_json: null,
+      ci_checked_at: null,
+      ci_url: null,
+      github_pr_url: null,
+      ...over,
+    }) as Parameters<typeof ciSummary>[0]
+
+  it("is null until GitHub has answered", () => {
+    expect(ciSummary(undefined)).toBeNull()
+    expect(ciSummary(raw())).toBeNull()
+    expect(ciSummary(raw({ ci_state: "weird" }))).toBeNull()
+  })
+  it("names the failing checks, capped at three shown", () => {
+    const s = ciSummary(raw({ ci_state: "failing", ci_failing_json: JSON.stringify(["lint", "test", "build", "types"]), ci_checked_at: "2026-11-08T10:00:00Z", ci_url: "https://github.com/o/r/pull/3" }))
+    expect(s).toMatchObject({ state: "failing", checkedAt: "2026-11-08T10:00:00Z", url: "https://github.com/o/r/pull/3" })
+    expect(s?.label).toBe("CI failing: lint, test, build +1 more")
+    expect(s?.failing).toEqual(["lint", "test", "build", "types"])
+  })
+  it("labels passing/pending and survives a malformed failing list", () => {
+    expect(ciSummary(raw({ ci_state: "passing" }))?.label).toBe("CI passing")
+    expect(ciSummary(raw({ ci_state: "pending", ci_failing_json: "not json" }))?.label).toBe("CI pending")
+    expect(ciSummary(raw({ ci_state: "failing", ci_failing_json: "not json" }))?.label).toBe("CI failing")
   })
 })

@@ -3266,6 +3266,14 @@ where
     Option::<String>::deserialize(deserializer).map(Some)
 }
 
+/// #1128: the `i64` twin of [`present_option`] (absent vs explicit null).
+fn present_option_i64<'de, D>(deserializer: D) -> Result<Option<Option<i64>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<i64>::deserialize(deserializer).map(Some)
+}
+
 /// #606: validate a task's repo. `owner/name`, and one the project actually
 /// links — the same rule publish enforces, applied where the value is written
 /// so a typo is refused at the call that made it. Empty/absent means "the
@@ -3286,6 +3294,49 @@ async fn validate_task_repo(project_id: i64, repo: &str) -> Result<(), StatusCod
     Ok(())
 }
 
+/// #1128: validate a branch/PR pair being attached to a task. The branch/PR
+/// only mean anything against a repo the project links (the task's repo, else
+/// the project default) — the same rule publish enforces.
+async fn validate_task_ci_ref(
+    project_id: i64,
+    repo: Option<&str>,
+    branch: Option<&str>,
+    pr_number: Option<i64>,
+) -> Result<(), StatusCode> {
+    if let Some(branch) = branch {
+        if !taskflow_github::repos::valid_branch(branch) {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+    }
+    if let Some(n) = pr_number {
+        if !taskflow_github::repos::valid_pr_number(n) {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+    }
+    if branch.is_some() || pr_number.is_some() {
+        let project = TaskflowProject::objects()
+            .filter(taskflow_project::ID.eq(project_id))
+            .first()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .ok_or(StatusCode::NOT_FOUND)?;
+        let resolved = taskflow_github::repos::for_task(repo, &project).ok_or(StatusCode::BAD_REQUEST)?;
+        validate_task_repo(project_id, &resolved).await?;
+    }
+    Ok(())
+}
+
+/// #1128: best-effort CI refresh right after a branch/PR is set — a write
+/// path, never a read. Any outcome is fine; the sweep retries later.
+async fn refresh_task_ci_best_effort(task: &TaskflowTask) {
+    if task.github_pr_number.is_none() && task.github_branch.is_none() {
+        return;
+    }
+    let api = taskflow_github::adapters::ReqwestGithubApi::new();
+    let tokens = taskflow_github::adapters::OauthTokenSource;
+    let _ = taskflow_github::ci::refresh_task_with(&api, &tokens, task).await;
+}
+
 /// The body of `POST /api/taskflow/agents/tasks` (agent-authed). Only content
 /// fields — `project` (the agent's own), `created_by`, and the assignee trio are
 /// all derived server-side, so there is nothing to forge. `claim` self-assigns
@@ -3304,6 +3355,12 @@ pub struct AgentCreateTaskInput {
     /// #606: the project repo this task belongs to. Omitted = the default.
     #[serde(default)]
     pub repo: Option<String>,
+    /// #1128: branch/PR this task's work lives on (validated against the
+    /// project's linked repos).
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub pr_number: Option<i64>,
 }
 
 /// `POST /api/taskflow/agents/tasks` (agent-authed) — an agent authors a task in
@@ -3318,6 +3375,8 @@ pub async fn create_task_as_agent(
     if let Some(repo) = input.repo.as_deref().map(str::trim).filter(|repo| !repo.is_empty()) {
         validate_task_repo(agent.project_id, repo).await?;
     }
+    let branch = input.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());
+    validate_task_ci_ref(agent.project_id, input.repo.as_deref(), branch, input.pr_number).await?;
     let title = input.title.trim().to_string();
     if title.is_empty() || title.chars().count() > MAX_TASK_TITLE_CHARS {
         return Err(StatusCode::BAD_REQUEST.into());
@@ -3365,11 +3424,22 @@ pub async fn create_task_as_agent(
             github_issue_url: None,
             created_at: None,
             github_repo: input.repo.as_deref().map(str::trim).filter(|repo| !repo.is_empty()).map(str::to_string),
+            github_branch: branch.map(str::to_string),
+            github_pr_number: input.pr_number,
+            github_pr_url: None,
+            ci_state: None,
+            ci_url: None,
+            ci_checked_at: None,
+            ci_failing_json: None,
             updated_at: None,
             status_column: None,
         })
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    // #1128: a branch/PR set at creation gets its first CI verdict cached now.
+    refresh_task_ci_best_effort(&task).await;
+    let task = load_task_in_project(task.id, agent.project_id).await?;
 
     emit_task_activity(
         agent.project_id,
@@ -3421,6 +3491,11 @@ pub struct AgentUpdateTaskInput {
     /// `Option`, which would make "clear" indistinguishable from "absent".
     #[serde(default, deserialize_with = "present_option")]
     pub repo: Option<Option<String>>,
+    /// #1128: branch/PR for review CI; null clears.
+    #[serde(default, deserialize_with = "present_option")]
+    pub branch: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present_option_i64")]
+    pub pr_number: Option<Option<i64>>,
 }
 
 /// `POST /api/taskflow/agents/tasks/{task}` (agent-authed) — an agent corrects a
@@ -3459,6 +3534,32 @@ pub async fn update_task_as_agent(
     if let Some(priority) = input.priority {
         task.priority = priority;
     }
+    // #1128: branch/PR (validated as the resulting pair against the repo this
+    // task will belong to after this same edit).
+    if input.branch.is_some() || input.pr_number.is_some() {
+        let branch_present = input.branch.is_some();
+        let new_branch = input.branch.flatten().map(|b| b.trim().to_string()).filter(|b| !b.is_empty());
+        let resulting_branch = if branch_present { new_branch.clone() } else { task.github_branch.clone() };
+        let resulting_pr = if let Some(pr) = input.pr_number { pr } else { task.github_pr_number };
+        let effective_repo: Option<String> = match &input.repo {
+            Some(Some(r)) => Some(r.trim().to_string()),
+            Some(None) => None,
+            None => task.github_repo.clone(),
+        };
+        validate_task_ci_ref(
+            agent.project_id,
+            effective_repo.as_deref(),
+            resulting_branch.as_deref(),
+            resulting_pr,
+        )
+        .await?;
+        if branch_present {
+            task.github_branch = new_branch;
+        }
+        if let Some(pr) = input.pr_number {
+            task.github_pr_number = pr;
+        }
+    }
     // #606: `Some(None)` clears the repo (back to the project default);
     // `Some(Some(name))` moves it, validated like the create path.
     if let Some(repo) = input.repo {
@@ -3474,6 +3575,10 @@ pub async fn update_task_as_agent(
         .save(task)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    // #1128: refresh the CI cache when the branch/PR changed (write path).
+    refresh_task_ci_best_effort(&task).await;
+    let task = load_task_in_project(task.id, agent.project_id).await?;
 
     emit_task_activity(
         agent.project_id,

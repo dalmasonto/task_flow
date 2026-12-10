@@ -1,5 +1,5 @@
 /// Pure rules for the v3 task page (tested in task-logic.test.ts).
-import type { TaskflowTaskActivity, TaskflowTaskRelation } from "@/api/client"
+import type { TaskflowTask, TaskflowTaskActivity, TaskflowTaskRelation } from "@/api/client"
 
 export type ActivityLine = { id: number; comment: boolean; who: string; agent: boolean; verb: string; body: string | null; at: string | null }
 
@@ -88,4 +88,39 @@ export function relationToCreate(group: RelationGroup, taskId: number, other: nu
 export function parseTaskNumber(input: string): number | null {
   const m = input.trim().match(/^(?:#|tsk)?(\d+)$/i)
   return m ? Number(m[1]) : null
+}
+
+/// #1128: the cached, server-verified CI verdict on a task row, summarised
+/// for the task page and review gate. Null when GitHub has never answered
+/// for this task (no state cached) — self-reported evidence stays separate.
+export type CiSummary = {
+  state: "passing" | "failing" | "pending"
+  label: string
+  failing: string[]
+  checkedAt: string | null
+  url: string | null
+}
+
+export function ciSummary(
+  raw: Pick<TaskflowTask, "ci_state" | "ci_failing_json" | "ci_checked_at" | "ci_url" | "github_pr_url"> | undefined | null,
+): CiSummary | null {
+  if (!raw) return null
+  const state = raw.ci_state
+  if (state !== "passing" && state !== "failing" && state !== "pending") return null
+  let failing: string[] = []
+  try {
+    const parsed: unknown = raw.ci_failing_json ? JSON.parse(raw.ci_failing_json) : []
+    if (Array.isArray(parsed)) failing = parsed.filter((v): v is string => typeof v === "string")
+  } catch {
+    failing = []
+  }
+  const label =
+    state === "passing"
+      ? "CI passing"
+      : state === "pending"
+        ? "CI pending"
+        : failing.length
+          ? `CI failing: ${failing.slice(0, 3).join(", ")}${failing.length > 3 ? ` +${failing.length - 3} more` : ""}`
+          : "CI failing"
+  return { state, label, failing, checkedAt: raw.ci_checked_at ?? null, url: raw.ci_url || raw.github_pr_url || null }
 }

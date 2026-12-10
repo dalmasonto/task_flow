@@ -14,6 +14,21 @@ use taskflow_projects::models::{TaskflowProject, taskflow_project};
 
 use crate::models::{TaskflowProjectRepo, taskflow_project_repo};
 
+/// #1128: a usable branch name for a task's CI ref — non-empty, bounded, and
+/// free of whitespace/control characters (a branch is one path segment here,
+/// percent-encoded by the API adapter).
+pub fn valid_branch(branch: &str) -> bool {
+    let branch = branch.trim();
+    !branch.is_empty()
+        && branch.chars().count() <= 120
+        && branch.chars().all(|c| !c.is_whitespace() && !c.is_control())
+}
+
+/// #1128: a pull-request number is a positive integer.
+pub fn valid_pr_number(number: i64) -> bool {
+    number > 0
+}
+
 /// `owner/name`, GitHub's own spelling. Refused here rather than at GitHub, so
 /// a typo is a 400 with a reason instead of a 502 from the API.
 pub fn valid_repo(repo: &str) -> bool {

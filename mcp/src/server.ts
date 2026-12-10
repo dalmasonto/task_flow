@@ -881,6 +881,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         .describe(
           "Which of the project's linked GitHub repos this task belongs to (owner/name). Omit for the project's default. Publish uses this repo, and an issue number is only meaningful with it.",
         ),
+      branch: z.string().optional().describe("Git branch this task's work lives on (#1128; validated against the project's linked repos)."),
+      pr_number: z.number().int().positive().optional().describe("Pull request number for this task's branch (#1128)."),
       files: z
         .array(z.string())
         .optional()
@@ -889,7 +891,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         ),
       ...profileArg,
     },
-    async ({ title, description, notes, priority, claim, files, repo, profile }) => {
+    async ({ title, description, notes, priority, claim, files, repo, branch, pr_number, profile }) => {
       try {
         const picked = await clientFor(profile);
         if (!picked.ok) return picked.refusal;
@@ -901,6 +903,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
           priority,
           claim,
           repo,
+          branch,
+          pr_number,
         })) as { id?: number };
 
         if (!files?.length) return ok(task);
@@ -966,9 +970,11 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         .describe(
           "Move the task to one of the project's linked GitHub repos (owner/name), or pass null to put it back on the project default. Omit to leave it as it is.",
         ),
+      branch: z.string().nullable().optional().describe("Branch this task's work lives on (#1128), or null to clear."),
+      pr_number: z.number().int().positive().nullable().optional().describe("Pull request number (#1128), or null to clear."),
       ...profileArg,
     },
-    async ({ task, title, description, notes, priority, files, repo, profile }) => {
+    async ({ task, title, description, notes, priority, files, repo, branch, pr_number, profile }) => {
       try {
         const picked = await clientFor(profile);
         if (!picked.ok) return picked.refusal;
@@ -981,11 +987,13 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
           description !== undefined ||
           notes !== undefined ||
           priority !== undefined ||
-          repo !== undefined;
+          repo !== undefined ||
+          branch !== undefined ||
+          pr_number !== undefined;
         if (!hasFields && !files?.length) {
           return fail(
             new Error(
-              "Nothing to update: pass at least one of title, description, notes, priority, repo or files.",
+              "Nothing to update: pass at least one of title, description, notes, priority, repo, branch, pr_number or files.",
             ),
           );
         }
@@ -998,6 +1006,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
             notes_markdown: notes,
             priority,
             repo,
+            branch,
+            pr_number,
           });
         }
 

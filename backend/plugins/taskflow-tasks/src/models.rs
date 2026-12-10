@@ -123,6 +123,30 @@ pub struct TaskflowTask {
     /// and both live where each is authored.
     #[umbral(string, max_length = 200)]
     pub github_repo: Option<String>,
+    /// #1128: the branch this task's work lives on. Set by an agent
+    /// (create/update task) or a person (the github plugin's link endpoint),
+    /// validated against the project's linked repos. `privileged`:
+    /// auto-REST strips it, so it cannot be forged cross-project.
+    #[umbral(privileged, string, max_length = 120)]
+    pub github_branch: Option<String>,
+    /// #1128: the pull request for this task's work, when there is one.
+    #[umbral(privileged)]
+    pub github_pr_number: Option<i64>,
+    /// #1128: the PR's URL as last seen from GitHub (server-written).
+    #[umbral(privileged, string, max_length = 400)]
+    pub github_pr_url: Option<String>,
+    /// #1128: cached CI verdict for the branch/PR — `passing` | `failing` |
+    /// `pending`, refreshed by the github plugin's sweep (never on a read).
+    /// Server-verified, unlike self-reported evidence rows.
+    #[umbral(privileged, string, max_length = 20)]
+    pub ci_state: Option<String>,
+    #[umbral(privileged, string, max_length = 400)]
+    pub ci_url: Option<String>,
+    #[umbral(privileged)]
+    pub ci_checked_at: Option<DateTime<Utc>>,
+    /// #1128: JSON array of failing check names (display only).
+    #[umbral(privileged, widget = "textarea")]
+    pub ci_failing_json: Option<String>,
     /// #5907 1b: the board column (a `TaskflowProjectStatus.key`, or a kind
     /// name while the project uses the default columns). `status` stays the
     /// truth: `crate::statuses` keeps this pointing at a column of the task's

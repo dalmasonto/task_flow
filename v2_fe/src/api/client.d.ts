@@ -662,6 +662,15 @@ export interface TaskflowTask {
   github_issue_number: number | null;
   github_issue_url: string | null;
   github_repo: string | null;
+  /** #1128: branch/PR this task's work lives on (privileged server-side). Hand-added until the client is regenerated. */
+  github_branch?: string | null;
+  github_pr_number?: number | null;
+  github_pr_url?: string | null;
+  /** #1128: cached CI verdict (passing|failing|pending), server-refreshed. */
+  ci_state?: string | null;
+  ci_url?: string | null;
+  ci_checked_at?: string | null;
+  ci_failing_json?: string | null;
   created_at: string | null;
   updated_at: string | null;
 }

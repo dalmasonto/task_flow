@@ -20,6 +20,11 @@ pub fn router(deps: GithubDeps) -> Router {
             "/api/taskflow/github/projects/{project}/tasks/{task}/comment",
             post(views::comment_on_issue),
         )
+        // #1128: attach/clear the branch+PR a task's CI is checked against.
+        .route(
+            "/api/taskflow/github/projects/{project}/tasks/{task}/pull-request",
+            post(views::link_pull_request),
+        )
         // Per-project opt-in: may the agent post to GitHub as this user here?
         .route(
             "/api/taskflow/github/projects/{project}/pref",
