@@ -1601,11 +1601,17 @@ export function AgentsConversationView({
                     <span className="mx-1 text-border" aria-hidden>·</span>
                     <Kbd>Shift</Kbd>+<Kbd>Enter</Kbd> new line
                   </span>
-                  {/* Icon-only in a narrow column (the design rail) so it stays on
-                      the toolbar row instead of wrapping under it. */}
-                  <Button type="submit" className="size-8 rounded-full p-0 @sm:size-auto @sm:px-4" disabled={!canSendMessage} aria-label="Send">
-                    <span className="hidden @sm:inline">Send</span>
-                    <SendIcon />
+                  {/* One round button at every width: a touch larger than the
+                      toolbar icons so it reads as the primary action. */}
+                  <Button
+                    type="submit"
+                    size="icon"
+                    className="size-9 rounded-full shadow-sm transition-transform active:scale-95 disabled:shadow-none [&_svg]:size-4"
+                    disabled={!canSendMessage}
+                    aria-label="Send"
+                    title="Send (Enter)"
+                  >
+                    <SendIcon className="-translate-x-px translate-y-px" />
                   </Button>
                 </div>
               ) : (
