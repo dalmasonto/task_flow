@@ -9,6 +9,7 @@ import { SettingsLayout } from "./settings/SettingsLayout";
 import { useIsDark } from "./shell/theme-action";
 import { useV3Document } from "./use-v3-document";
 import { PageLoading } from "./components/page-loading";
+import { sectionOf } from "./routes";
 import { NotFoundPage } from "./system/NotFoundPage";
 import { PageErrorBoundary } from "./system/PageErrorBoundary";
 
@@ -141,12 +142,17 @@ export function V3App() {
     <>
       {/* One toaster for all of v3; its theme follows the app's own dark class. */}
       <Toaster theme={dark ? "dark" : "light"} position="bottom-right" />
+      {/* Suspense sits OUTSIDE the keyed boundary so it is never remounted:
+          navigations run in a transition, so while the next page's lazy chunk
+          loads React keeps the current screen up. A fresh boundary per section
+          instead blanked the whole app (sidebar included) to the loader on
+          every sidebar click, which read as a full page reload. */}
+      <Suspense fallback={<PageLoading />}>
       {/* Keyed by the SECTION (/chat), so moving to another page clears an
           error, but moving between rooms or tasks inside one section doesn't
           remount the whole page (that refetched the sidebar, avatars, pins…
           on every room switch). */}
-      <PageErrorBoundary key={pathname.split("/").slice(0, 3).join("/")}>
-        <Suspense fallback={<PageLoading />}>
+      <PageErrorBoundary key={sectionOf(pathname)}>
           <Routes>
             <Route path="/home" element={<HomePage />} />
             {/* Onboarding (group 2): full-screen, no app shell, as in the design. */}
@@ -233,8 +239,8 @@ export function V3App() {
             <Route path="/daily-update/*" element={<Navigate to="/dashboard" replace />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
-        </Suspense>
       </PageErrorBoundary>
+      </Suspense>
     </>
   );
 }

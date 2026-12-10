@@ -17,6 +17,13 @@ export function v3RouteKind(path: string): V3RouteKind {
   return "app"
 }
 
+/// The SECTION a path belongs to, its first segment: `/chat/channel-7` →
+/// `/chat`. Keys that must survive moving between rooms or tasks inside one
+/// page (error boundary, sidebar summary refetch, the content fade) use this.
+export function sectionOf(pathname: string): string {
+  return `/${pathname.split("/")[1] ?? ""}`
+}
+
 /// v2's dashboard pages and where each lives now (keyed by the segment after
 /// /dashboard/). v2's conversations became chat; its API page, API keys.
 const V2_DASHBOARD: Record<string, string> = {

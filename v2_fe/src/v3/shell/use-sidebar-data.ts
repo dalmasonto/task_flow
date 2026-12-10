@@ -8,6 +8,7 @@
 /// decision happens on a page, and leaving it should settle the badge).
 import { useEffect, useMemo, useState } from "react"
 import { useLocation } from "react-router-dom"
+import { sectionOf } from "@/v3/routes"
 
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 import { CHANNEL_MARKS_EVENT, fetchMyUnread, fetchRoomSummaries, unreadTitle, type RoomSummary } from "@/lib/chat-summary-api"
@@ -52,7 +53,7 @@ export function useSidebarData() {
   // The SECTION, not the full path: moving between rooms inside Chat must not
   // refetch the summary, inbox and decisions (the read cursor already moves
   // the signal when a room is read).
-  const section = pathname.split("/").slice(0, 3).join("/")
+  const section = sectionOf(pathname)
 
   // Two reads with their own triggers, so opening a room (which moves my read
   // cursor) refetches only the room summary, not the inbox and decisions.

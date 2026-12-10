@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { legacyRedirect, safeNextPath, v3GatePath, v3RouteKind } from "./routes"
+import { legacyRedirect, safeNextPath, sectionOf, v3GatePath, v3RouteKind } from "./routes"
 
 describe("v3RouteKind", () => {
   it("treats the landing, auth and docs as public", () => {
@@ -67,5 +67,14 @@ describe("legacyRedirect", () => {
   })
   it("leaves current paths alone", () => {
     for (const p of ["/", "/board", "/dashboard", "/dashboard/usage", "/v3x", "/account/profile"]) expect(legacyRedirect(p)).toBeNull()
+  })
+})
+
+describe("sectionOf", () => {
+  it("is the first segment, so rooms and tasks inside a page share it", () => {
+    expect(sectionOf("/chat/channel-7")).toBe("/chat")
+    expect(sectionOf("/chat")).toBe("/chat")
+    expect(sectionOf("/tasks/12")).toBe("/tasks")
+    expect(sectionOf("/")).toBe("/")
   })
 })

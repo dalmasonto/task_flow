@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { BotIcon, ChevronDownIcon, GlobeIcon, MoonIcon, PinIcon, SunIcon, PanelLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, HashIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SearchIcon, ServerIcon, SettingsIcon, TerminalIcon, UserIcon } from "lucide-react"
 import { RoomIcon, type RoomLook } from "../chat/room-icon"
+import { sectionOf } from "@/v3/routes"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -598,7 +599,7 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
               /<section>, so switching a chat or a task inside one section
               keeps its state), skipped under prefers-reduced-motion. Opacity
               only: no layout shift. */}
-          <div key={pathname.split("/").slice(0, 3).join("/")} className={cn("motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150", flush && "h-full")}>
+          <div key={sectionOf(pathname)} className={cn("motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150", flush && "h-full")}>
             <div className={cn(width && "mx-auto", width, flush && "h-full")}>
             {!flush ? (
               <div className="mb-5 flex flex-wrap items-center gap-3">
