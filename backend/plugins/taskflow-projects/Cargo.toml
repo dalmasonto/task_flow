@@ -18,6 +18,8 @@ uuid = { version = "1", features = ["v4"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 axum = "0.8"
 tokio = { version = "1", features = ["rt"] }
+# #1491: the start proxy calls the machine agent over HTTP.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 [dev-dependencies]
 umbral-testing = "0.0.13"

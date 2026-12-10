@@ -145,6 +145,7 @@ const DashboardPage = lazyNamed(() => import("./dashboard/DashboardPage"), "Dash
 const UsagePage = lazyNamed(() => import("./usage/UsagePage"), "UsagePage");
 const MediaPage = lazyNamed(() => import("./files/MediaPage"), "MediaPage");
 const ToolboxPage = lazyNamed(() => import("./toolbox/ToolboxPage"), "ToolboxPage");
+const RemoteMachinesPage = lazyNamed(() => import("./remote/RemoteMachinesPage"), "RemoteMachinesPage");
 const ApiKeysPage = lazyNamed(() => import("./api-keys/ApiKeysPage"), "ApiKeysPage");
 const ProjectSettingsPage = lazyNamed(() => import("./project/ProjectSettingsPage"), "ProjectSettingsPage");
 const ProjectInstructionsPage = lazyNamed(() => import("./project/ProjectInstructionsPage"), "ProjectInstructionsPage");
@@ -262,6 +263,7 @@ export function V3App() {
             <Route path="/v3/org-audit" element={<OrgAuditPage />} />
             <Route path="/v3/org-settings" element={<OrgSettingsPage />} />
             <Route path="/v3/toolbox" element={<ToolboxPage />} />
+            <Route path="/v3/remote" element={<RemoteMachinesPage />} />
             <Route path="/v3/api-keys" element={<ApiKeysPage />} />
             <Route path="/v3/project" element={<Navigate to="/v3/project/settings" replace />} />
             <Route path="/v3/account" element={<Navigate to="/v3/account/profile" replace />} />

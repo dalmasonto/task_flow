@@ -41,6 +41,19 @@ pub fn router() -> Router {
             umbral::web::patch(crate::environments::patch).delete(crate::environments::delete),
         )
         .route("/api/taskflow/projects/{project}/environments/{id}/default", umbral::web::post(crate::environments::make_default))
+        // #1491: remote machines agents can be started on (secret write-only).
+        .route(
+            "/api/taskflow/projects/{project}/remote-machines",
+            get(crate::remote_machines::list_machines).post(crate::remote_machines::create_machine),
+        )
+        .route(
+            "/api/taskflow/projects/{project}/remote-machines/{id}",
+            umbral::web::patch(crate::remote_machines::patch_machine).delete(crate::remote_machines::delete_machine),
+        )
+        .route(
+            "/api/taskflow/projects/{project}/remote-machines/{id}/start",
+            umbral::web::post(crate::remote_machines::start_machine),
+        )
         // #616: the instructions every agent in the project reads via whoami.
         // Owner/admin (or superuser) only; auto-REST cannot write the column.
         .route(

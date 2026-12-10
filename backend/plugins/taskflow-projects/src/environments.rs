@@ -53,7 +53,7 @@ fn tx_failed(e: TxError) -> ApiError {
 }
 
 /// Owner/admin of `project`, or a superuser. 404 for outsiders.
-async fn require_manager(user: i64, project: i64) -> Result<(), ApiError> {
+pub(crate) async fn require_manager(user: i64, project: i64) -> Result<(), ApiError> {
     let me = TaskflowProjectMember::objects()
         .filter(
             taskflow_project_member::PROJECT.eq(project)

@@ -30,6 +30,8 @@ pub mod emit;
 pub mod project_edit;
 // #1139: a project's API environments (owner/admin).
 pub mod environments;
+// #1491: remote machines agents can be started on.
+pub mod remote_machines;
 pub mod urls;
 pub mod views;
 
@@ -54,6 +56,7 @@ impl Plugin for TaskflowProjectsPlugin {
             umbral::migrate::ModelMeta::for_::<models::TaskflowProjectMember>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowProjectInvite>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowProjectApiEndpoint>(),
+            umbral::migrate::ModelMeta::for_::<models::TaskflowRemoteMachine>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowUserSettings>(),
         ]
     }

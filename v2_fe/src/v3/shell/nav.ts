@@ -13,6 +13,7 @@ import {
   MessagesSquareIcon,
   PaletteIcon,
   ScaleIcon,
+  ServerIcon,
   SettingsIcon,
   UserPlusIcon,
   WrenchIcon,
@@ -63,6 +64,8 @@ export const V3_NAV: NavGroup[] = [
       { id: "database", label: "Database", icon: DatabaseIcon, href: "/v3/database" },
       // Agents are added and keyed here (the old Agents page is gone).
       { id: "api", label: "Agents & keys", icon: KeyRoundIcon, href: "/v3/api-keys" },
+      // #1491: one added link in the existing group; arrangement unchanged.
+      { id: "remote", label: "Remote machines", icon: ServerIcon, href: "/v3/remote" },
     ],
   },
   // Organisation (#1111) is on hold (Dalmas, 2026-12-06): agents join projects

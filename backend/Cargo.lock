@@ -3888,6 +3888,7 @@ dependencies = [
  "chrono-tz",
  "http",
  "image",
+ "reqwest",
  "serde",
  "serde_json",
  "sqlx",

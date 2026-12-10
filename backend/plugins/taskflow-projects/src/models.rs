@@ -203,6 +203,28 @@ pub struct TaskflowProjectApiEndpoint {
     pub created_at: Option<DateTime<Utc>>,
 }
 
+/// #1491: a machine a project can start agents on remotely (a VPS running
+/// the `taskflow-machine` agent). The secret is write-only: `privileged`
+/// (auto-REST strips it) and every read masks it to `has_secret`.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+pub struct TaskflowRemoteMachine {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    #[umbral(string, max_length = 120)]
+    pub name: String,
+    #[umbral(string, max_length = 400)]
+    pub base_url: String,
+    #[umbral(string, max_length = 60, default = "X-Taskflow-Machine-Token")]
+    pub auth_header: String,
+    #[umbral(privileged, string, max_length = 4000)]
+    pub auth_secret: Option<String>,
+    #[umbral(on_delete = "set_null")]
+    pub created_by: Option<ForeignKey<AuthUser>>,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
+}
+
 /// Per-user application preferences. Exactly one row per user (`user` is
 /// unique), created lazily on first read. Kept as its own small model so app
 /// prefs stay out of the framework's `admin_user_pref` table.
