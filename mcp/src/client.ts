@@ -938,6 +938,11 @@ export class TaskflowClient {
     });
   }
 
+  /** #886 §2.5 `GET /agents/sessions` — this agent's OWN sessions, newest first. */
+  listSessions(): Promise<SessionRow[]> {
+    return this.request("GET", `${API_PREFIX}/agents/sessions`, { idempotent: true });
+  }
+
   /** `POST /agents/sessions/{id}/close` — disconnect a session.
    *  Idempotent: closing an already-closed session is a no-op, so a retry is safe. */
   closeSession(session: number): Promise<SessionRow> {

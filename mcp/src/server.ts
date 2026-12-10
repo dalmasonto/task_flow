@@ -1632,6 +1632,43 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   // ---- sessions / terminal / activity ----
 
   server.tool(
+    "list_sessions",
+    "List YOUR OWN live/past sessions (#886 §2.5): identifier, status, host/pid/cwd and last-seen — so you can spot a duplicate terminal sharing your identity (and your read cursor) and close it with end_session. Own sessions only; another agent's sessions are never listed.",
+    {
+      ...profileArg,
+    },
+    async ({ profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.listSessions());
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "end_session",
+    "Close one of YOUR sessions (#886 §2.5) — e.g. a stale duplicate terminal sharing your identity. Closing an already-closed session is a no-op; another agent's session is refused server-side.",
+    {
+      session: z.number().int().describe("Session id from list_sessions."),
+      ...profileArg,
+    },
+    async ({ session, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.closeSession(session));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
     "register_session",
     "Register (or reconnect) a live session so humans see this agent online. Defaults the identifier to host:pid and cwd to the current directory.",
     {

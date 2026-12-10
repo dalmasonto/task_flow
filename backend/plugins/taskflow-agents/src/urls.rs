@@ -271,7 +271,7 @@ pub fn router() -> Router {
         // Every op after register verifies the session belongs to the caller.
         .route(
             "/api/taskflow/agents/sessions",
-            post(views::register_session),
+            post(views::register_session).get(views::list_sessions_as_agent),
         )
         .route(
             "/api/taskflow/agents/sessions/{session}/heartbeat",

@@ -158,6 +158,14 @@ vi.mock("./client.js", async (importOriginal) => {
       harness.calls.push(`setTaskHandoff:${task}`);
       return { current: { task, body_markdown: body } };
     }
+    async listSessions() {
+      harness.calls.push("listSessions");
+      return [{ id: 11, session_identifier: "sess-a", status: "connected" }];
+    }
+    async closeSession(session: number) {
+      harness.calls.push(`closeSession:${session}`);
+      return { id: session, status: "disconnected" };
+    }
     async releaseMessageClaim(message: number) {
       harness.calls.push(`releaseMessageClaim:${message}`);
       return { released: true };
@@ -1835,5 +1843,15 @@ describe("channel state + task handoff (#1498)", () => {
     );
     expect(harness.calls).toContain("setTaskHandoff:42");
     expect(handoff.current.body_markdown).toBe("State: done. Next: review.");
+  });
+
+  it("lists own sessions and ends one by id", async () => {
+    const client = await connectedClient();
+    const listed = body(await client.callTool({ name: "list_sessions", arguments: { profile: "main" } }));
+    expect(harness.calls).toContain("listSessions");
+    expect((listed as unknown[]).length).toBe(1);
+    const ended = body(await client.callTool({ name: "end_session", arguments: { session: 11, profile: "main" } }));
+    expect(harness.calls).toContain("closeSession:11");
+    expect(ended.status).toBe("disconnected");
   });
 });

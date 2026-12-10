@@ -2855,6 +2855,25 @@ async fn create_session(
 ///
 /// Either way the AGENT row is marked `status=connected`, `last_seen_at=now`, so
 /// registering a session is what brings an agent online.
+/// #886 §2.5: this agent's OWN sessions, newest activity first — so a terminal
+/// can see (and close, via the close route) its duplicate/stale sessions
+/// instead of two terminals silently sharing one read cursor.
+pub async fn list_sessions_as_agent(
+    RequireAgent(agent): RequireAgent,
+) -> Result<Response, StatusCode> {
+    let sessions = TaskflowAgentSession::objects()
+        .filter(
+            taskflow_agent_session::AGENT.eq(agent.agent_id)
+                & taskflow_agent_session::PROJECT.eq(agent.project_id),
+        )
+        .order_by(taskflow_agent_session::LAST_SEEN_AT.desc())
+        .limit(50)
+        .fetch()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok((StatusCode::OK, Json(json!(sessions))).into_response())
+}
+
 pub async fn register_session(
     RequireAgent(agent): RequireAgent,
     Json(input): Json<RegisterSessionInput>,

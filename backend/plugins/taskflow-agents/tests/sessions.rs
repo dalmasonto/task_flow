@@ -635,3 +635,25 @@ async fn reclaiming_an_identifier_leaves_the_dead_owners_history_alone() {
     assert_ne!(old.session_identifier, "sess-contested");
     assert_eq!(old.status, TaskflowAgentSessionStatus::Disconnected);
 }
+
+// #886 §2.5: an agent lists its OWN sessions (to spot duplicate terminals
+// sharing its identity); another agent's sessions never appear.
+#[tokio::test(flavor = "multi_thread")]
+async fn list_sessions_returns_only_own() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (key, _me) = mint_agent(&app, user, project, "Builder", "main").await;
+    let (peer_key, _peer) = mint_agent(&app, user, project, "Reviewer", "review").await;
+
+    let a = register(&app, &key, "sess-a").await.json().await;
+    let b = register(&app, &peer_key, "sess-b").await.json().await;
+
+    let mine = app.get_as_agent(&key, "/api/taskflow/agents/sessions").await;
+    assert_eq!(mine.status(), 200, "{}", mine.text());
+    let mine = mine.json().await;
+    let ids: Vec<i64> = mine.as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect();
+    assert!(ids.contains(&a["id"].as_i64().unwrap()), "own session listed: {ids:?}");
+    assert!(!ids.contains(&b["id"].as_i64().unwrap()), "the peer's session is not listed: {ids:?}");
+}
