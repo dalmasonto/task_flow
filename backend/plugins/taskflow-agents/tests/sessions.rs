@@ -13,7 +13,6 @@ use taskflow_agents::models::{
     TaskflowAgentSessionStatus, TaskflowAgentStatus, TaskflowAgentTerminalFrame,
     taskflow_agent_terminal_frame,
 };
-use umbral::orm::Model;
 
 /// Mint a fresh agent key for `(project, display_name, profile)` as `user`,
 /// returning `(key, agent_id)`. Distinct `(display_name, profile)` pairs map to
@@ -473,11 +472,15 @@ async fn list_agents_reports_derived_liveness() {
     let (key_a, _) = mint_agent(&app, user, project, "Builder", "main").await;
     let (key_b, agent_b) = mint_agent(&app, user, project, "Reviewer", "reviewer").await;
 
-    // B registers then goes away without closing; A stays live.
-    let b_session = register(&app, &key_b, "sess-b").await.json().await["id"]
+    // B registers then goes away without closing; A stays live. Identifiers
+    // are unique per run: the suite shares one DB and this test names its
+    // sessions the same way `list_sessions_returns_only_own` does — fixed
+    // names raced into a 409 for whoever registered second.
+    let uniq = umbral_testing::seq();
+    let b_session = register(&app, &key_b, &format!("sess-b-{uniq}")).await.json().await["id"]
         .as_i64()
         .unwrap();
-    register(&app, &key_a, "sess-a").await;
+    register(&app, &key_a, &format!("sess-a-{uniq}")).await;
     app.backdate_session_heartbeat(b_session, 600).await;
 
     let resp = app.get_as_agent(&key_a, "/api/taskflow/agents/agents").await;
@@ -647,8 +650,10 @@ async fn list_sessions_returns_only_own() {
     let (key, _me) = mint_agent(&app, user, project, "Builder", "main").await;
     let (peer_key, _peer) = mint_agent(&app, user, project, "Reviewer", "review").await;
 
-    let a = register(&app, &key, "sess-a").await.json().await;
-    let b = register(&app, &peer_key, "sess-b").await.json().await;
+    // Unique identifiers per run (shared-DB suite; see the liveness test).
+    let uniq = umbral_testing::seq();
+    let a = register(&app, &key, &format!("sess-a-{uniq}")).await.json().await;
+    let b = register(&app, &peer_key, &format!("sess-b-{uniq}")).await.json().await;
 
     let mine = app.get_as_agent(&key, "/api/taskflow/agents/sessions").await;
     assert_eq!(mine.status(), 200, "{}", mine.text());
@@ -658,11 +663,13 @@ async fn list_sessions_returns_only_own() {
     assert!(!ids.contains(&b["id"].as_i64().unwrap()), "the peer's session is not listed: {ids:?}");
 }
 
-// #1192: registering a SECOND live session for the same agent names the
-// first in `other_live_sessions`, and whoami lists every live session
-// carrying the identity (own only).
+// #1192 (Dalmas's enforced policy): ONE live session per identity. A second
+// registration disconnects the first (named in `disconnected_sessions` and,
+// compatibly, `other_live_sessions`); whoami then lists only the survivor.
+// A heartbeat from the kicked terminal does not resurrect it — only an
+// explicit re-register does, and that kicks the other one in turn.
 #[tokio::test(flavor = "multi_thread")]
-async fn duplicate_terminal_is_named_on_register_and_whoami() {
+async fn second_registration_disconnects_the_first_live_session() {
     let app = TestApp::new().await;
     let project = seed_project().await;
     let user = app.create_user().await;
@@ -671,16 +678,33 @@ async fn duplicate_terminal_is_named_on_register_and_whoami() {
     let (peer_key, _peer) = mint_agent(&app, user, project, "Reviewer", "review").await;
 
     let first = register(&app, &key, "term-one").await.json().await;
-    assert_eq!(first["other_live_sessions"], json!([]), "the first terminal is alone: {first}");
+    assert_eq!(first["disconnected_sessions"], json!([]), "the first terminal is alone: {first}");
+    assert_eq!(first["other_live_sessions"], json!([]), "compat key also empty: {first}");
 
     let second = register(&app, &key, "term-two").await.json().await;
-    let others = second["other_live_sessions"].as_array().expect("others listed");
-    assert_eq!(others.len(), 1, "the second terminal is warned about the first: {second}");
-    assert_eq!(others[0]["session_identifier"], json!("term-one"));
+    let kicked = second["disconnected_sessions"].as_array().expect("kicked listed");
+    assert_eq!(kicked.len(), 1, "the second terminal disconnects the first: {second}");
+    assert_eq!(kicked[0]["session_identifier"], json!("term-one"));
+    assert_eq!(second["other_live_sessions"], second["disconnected_sessions"], "compat key mirrors the enforced list");
 
     let who = app.get_as_agent(&key, "/api/taskflow/agents/whoami").await.json().await;
     let live_ids: Vec<i64> = who["live_sessions"].as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect();
-    assert_eq!(live_ids.len(), 2, "both terminals are live under this identity: {who}");
+    assert_eq!(live_ids, vec![second["id"].as_i64().unwrap()], "only the survivor is live: {who}");
+
+    // The kicked terminal's heartbeat does not bring it back.
+    let beat = app
+        .post_as_agent(&key, &format!("/api/taskflow/agents/sessions/{}/heartbeat", first["id"]), json!({}))
+        .await;
+    assert_eq!(beat.status(), 200, "body: {:?}", beat.json().await);
+    let who = app.get_as_agent(&key, "/api/taskflow/agents/whoami").await.json().await;
+    let live_ids: Vec<i64> = who["live_sessions"].as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect();
+    assert_eq!(live_ids, vec![second["id"].as_i64().unwrap()], "a heartbeat alone does not resurrect the kicked session: {who}");
+
+    // An explicit re-register of the first terminal flips the kick.
+    let back = register(&app, &key, "term-one").await.json().await;
+    let kicked2 = back["disconnected_sessions"].as_array().expect("kicked listed");
+    assert_eq!(kicked2.len(), 1, "term-one's return disconnects term-two: {back}");
+    assert_eq!(kicked2[0]["session_identifier"], json!("term-two"));
 
     register(&app, &peer_key, "term-peer").await;
     let peer_who = app.get_as_agent(&peer_key, "/api/taskflow/agents/whoami").await.json().await;

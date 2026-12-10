@@ -38,9 +38,11 @@ describe("AGENT_INSTRUCTIONS", () => {
     // whoami's server_time, named where agents learn whoami.
     expect(AGENT_INSTRUCTIONS).toContain("server_time");
     expect(AGENT_INSTRUCTIONS).toMatch(/weekdays are never guessed/);
-    // #1192: duplicate terminals sharing one identity are named in whoami.
+    // #1192: one live session per identity is ENFORCED — registering a
+    // session disconnects any other live one, and the instructions say so.
     expect(AGENT_INSTRUCTIONS).toContain("live_sessions");
-    expect(AGENT_INSTRUCTIONS).toMatch(/duplicate terminal/);
+    expect(AGENT_INSTRUCTIONS).toMatch(/One identity, enforced/);
+    expect(AGENT_INSTRUCTIONS).toMatch(/disconnects any other live session/);
   });
 
   it("explains what TaskFlow is and its multi-agent nature", () => {

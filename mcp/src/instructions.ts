@@ -42,11 +42,12 @@ that for the rest of the session.
   means there is no tmux pane to stream; you are still connected. **Dates and
   weekdays are never guessed:** \`whoami\` carries \`server_time\` (date, weekday,
   time, zone) — quote a day or date in a message, update or handover from it,
-  not from memory. **One identity, checked:** \`whoami\` also lists
-  \`live_sessions\` — every live terminal carrying this agent. More than one
-  means a duplicate terminal shares your identity and read cursor: close the
-  stale one with \`end_session\` (see list_sessions) instead of both working
-  blind. Your profile pick survives /clear (it lives in the MCP process and
+  not from memory. **One identity, enforced:** \`whoami\` also lists
+  \`live_sessions\` — the live terminal(s) carrying this agent. There is only
+  ever one: registering a session disconnects any other live session for
+  this identity, so if another terminal of yours goes quiet or stops
+  receiving, a newer one took over — reconnecting here re-registers and
+  takes it back. Your profile pick survives /clear (it lives in the MCP process and
   its on-disk sticky store, not in the conversation) — if whoami ever shows
   the wrong profile, say so rather than silently becoming the default.
 - **If a tool returns \`profile_ambiguous\`**, this repo defines several

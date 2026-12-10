@@ -2978,21 +2978,38 @@ pub async fn register_session(
     // Registering a session brings the agent online.
     touch_agent(agent.agent_id, TaskflowAgentStatus::Connected, now).await?;
 
-    // #1192: warn (additively, on the row) when ANOTHER live session already
-    // carries this identity — two terminals sharing one agent silently share
-    // one read cursor until somebody notices. The MCP surfaces this via
-    // whoami's live_sessions; closing the duplicate is `end_session`.
+    // #1192 (Dalmas's policy, 2026-12-10): ONE live session per identity,
+    // enforced. Registering brings this session up and disconnects every
+    // OTHER live session of the same agent, so two terminals can never
+    // silently share one read cursor. Kicked rows keep their identifier and
+    // history (they show as past sessions); a heartbeat alone does not
+    // resurrect them — only an explicit re-register does, which then kicks
+    // this one. The register response names the disconnected sessions both
+    // as `disconnected_sessions` and, for wire compatibility with clients
+    // built against the warn-only slice, `other_live_sessions`.
     let mut value = serde_json::to_value(&session).unwrap_or_else(|_| json!({}));
-    // Advisory only: a failed lookup here must never fail the registration.
-    let others: Vec<TaskflowAgentSession> = match own_live_sessions(agent.agent_id, agent.project_id, now).await {
-        Ok(rows) => rows.into_iter().filter(|s| s.id != session.id).collect(),
-        Err(e) => {
-            tracing::warn!(agent = agent.agent_id, error = %e, "other-live-sessions lookup failed; registering without the warning");
-            Vec::new()
+    // Best-effort per row: a failed disconnect must never fail the
+    // registration that already succeeded above.
+    let mut disconnected: Vec<TaskflowAgentSession> = Vec::new();
+    match own_live_sessions(agent.agent_id, agent.project_id, now).await {
+        Ok(rows) => {
+            for mut row in rows.into_iter().filter(|s| s.id != session.id) {
+                row.status = TaskflowAgentSessionStatus::Disconnected;
+                row.disconnected_at = Some(now);
+                match TaskflowAgentSession::objects().save(row.clone()).await {
+                    Ok(_) => disconnected.push(row),
+                    Err(e) => tracing::warn!(agent = agent.agent_id, session = row.id, error = %e, "failed to disconnect duplicate live session on register"),
+                }
+            }
         }
-    };
+        Err(e) => {
+            tracing::warn!(agent = agent.agent_id, error = %e, "other-live-sessions lookup failed; registering without enforcing one-live-session");
+        }
+    }
     if let serde_json::Value::Object(map) = &mut value {
-        map.insert("other_live_sessions".to_string(), json!(live_session_refs(&others)));
+        let refs = live_session_refs(&disconnected);
+        map.insert("disconnected_sessions".to_string(), json!(refs));
+        map.insert("other_live_sessions".to_string(), json!(refs));
     }
 
     Ok((StatusCode::OK, Json(value)).into_response())
