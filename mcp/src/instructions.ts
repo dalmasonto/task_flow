@@ -181,7 +181,11 @@ that for the rest of the session.
   \`assigned='me'\`; one page at a time — \`limit\`/\`offset\`, default 50),
   **create_task**, **claim_task**, **update_task_status**,
   **report_review**. Search/list before creating so you don't duplicate an
-  existing task.
+  existing task. When you pick a task up, read it whole with **get_task**:
+  the flat row plus its attachments and its **comments** (oldest first) in one
+  call — what a human added in comments after creation rides along there, so
+  you never have to hunt the activity journal for it. (\`list_tasks\` is the
+  paged board read and carries no comments.)
 - Typical lifecycle: pick a ready task → **claim_task** → set **in_progress** →
   do the work → set **partial_done** to request human review → a reviewer runs
   **report_review** (\`approved\` | \`changes_requested\`) → **done** on approval,

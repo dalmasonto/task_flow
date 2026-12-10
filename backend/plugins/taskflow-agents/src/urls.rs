@@ -317,10 +317,11 @@ pub fn router() -> Router {
             post(views::update_task_status_as_agent),
         )
         // Edit a task's content (title/description/notes/priority). Partial:
-        // only the fields present in the body are written.
+        // only the fields present in the body are written. GET reads one task
+        // whole — flat row + attachments + comments (#1477).
         .route(
             "/api/taskflow/agents/tasks/{task}",
-            post(views::update_task_as_agent),
+            post(views::update_task_as_agent).get(views::get_task_as_agent),
         )
         // Human-authed: send one key to an agent's terminal. Broadcast on the
         // project's terminal_inputs realtime group; the target agent's mirror

@@ -44,6 +44,8 @@ const harness = vi.hoisted(() => ({
   /** #1211: the rows `dump_channel` pages over, and what `send_message` sent. */
   dumpRows: [] as unknown[],
   sentMessages: [] as Array<Record<string, unknown>>,
+  /** #1477: what the fake `getTask` returns. */
+  taskDetail: null as Record<string, unknown> | null,
   listAgentsFails: false,
   /** #766: the agent id this process is already connected as, if any. */
   connectedAgentId: null as number | null,
@@ -131,8 +133,13 @@ vi.mock("./client.js", async (importOriginal) => {
       harness.calls.push("listTasks");
       return [];
     }
-    async listMessages(params: { channel: number; since?: number; limit?: number; unread?: boolean }) {
-      harness.calls.push(`listMessages:${params.channel}:${params.since ?? 0}:${params.unread ?? "?"}`);
+    async getTask(task: number) {
+      harness.calls.push(`getTask:${task}`);
+      return harness.taskDetail ?? { id: task, title: "T", attachments: [], comments: [] };
+    }
+    async listMessages(params: { channel: number; since?: number; limit?: number; unread?: boolean; from?: string; until?: string }) {
+      const range = params.from || params.until ? `:from=${params.from ?? ""}until=${params.until ?? ""}` : "";
+      harness.calls.push(`listMessages:${params.channel}:${params.since ?? 0}:${params.unread ?? "?"}${range}`);
       const after = harness.dumpRows.filter((r) => {
         const id = (r as { id?: unknown }).id;
         return typeof id === "number" && (params.since === undefined || id > params.since);
@@ -462,6 +469,7 @@ beforeEach(() => {
   harness.agents = [];
   harness.dumpRows = [];
   harness.sentMessages = [];
+  harness.taskDetail = null;
   harness.listAgentsFails = false;
   harness.connectedAgentId = null;
   harness.registered.length = 0;
@@ -1661,5 +1669,26 @@ describe("dump_channel (end to end, #1211)", () => {
     });
     expect(result.isError).toBe(true);
     expect(harness.calls.filter((c) => c.startsWith("listMessages"))).toEqual([]);
+  });
+});
+
+describe("get_task (end to end, #1477)", () => {
+  it("returns the task whole — row, attachments and comments ride along", async () => {
+    harness.taskDetail = {
+      id: 42,
+      title: "Ship it",
+      status: "not_started",
+      attachments: [{ id: 1, name: "spec.pdf" }],
+      comments: [
+        { id: 7, actor_label: "dalmasonto", body_markdown: "first note" },
+        { id: 9, actor_label: "Claude (main)", body_markdown: "second note" },
+      ],
+    };
+    const client = await connectedClient();
+    const parsed = body(await client.callTool({ name: "get_task", arguments: { task: 42, profile: "main" } }));
+    expect(harness.calls).toContain("getTask:42");
+    expect(parsed.title).toBe("Ship it");
+    expect(parsed.comments).toHaveLength(2);
+    expect((parsed.attachments as unknown[])).toHaveLength(1);
   });
 });

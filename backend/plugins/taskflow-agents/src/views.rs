@@ -5069,6 +5069,67 @@ pub async fn list_tasks_as_agent(
     Ok((StatusCode::OK, Json(json!(out))).into_response())
 }
 
+/// One comment projection for [`get_task_as_agent`]: the full activity row
+/// (the same shape `get_activity` returns) minus `metadata_json`, which on a
+/// comment row is tool-call journal nobody asked for and can be kilobytes.
+fn task_comment_json(row: &TaskflowTaskActivity) -> serde_json::Value {
+    let mut value = serde_json::to_value(row).unwrap_or_else(|_| json!({}));
+    if let serde_json::Value::Object(map) = &mut value {
+        map.remove("metadata_json");
+    }
+    value
+}
+
+/// `GET /api/taskflow/agents/tasks/{task}` (agent-authed) — ONE task, whole:
+/// the flat task row plus its `attachments` and its `comments` (#1477).
+///
+/// This is the read an agent makes when picking a task up. Comments are
+/// `TaskflowTaskActivity` rows with action `commented` (human) or `comment`
+/// (agent) — there is no separate comment model — filtered at the DB (a busy
+/// task's journal rows must not crowd them out), newest 200 kept and returned
+/// oldest-first to match the dashboard timeline. Read-only, like
+/// `list_tasks_as_agent`: no capability gate. Unknown task → 404, a task in
+/// another project → 403 (via [`load_task_in_project`]).
+pub async fn get_task_as_agent(
+    RequireAgent(agent): RequireAgent,
+    Path(task_id): Path<i64>,
+) -> Result<Response, StatusCode> {
+    let task = load_task_in_project(task_id, agent.project_id).await?;
+
+    let attachments = TaskflowTaskAttachment::objects()
+        .filter(taskflow_task_attachment::PROJECT.eq(agent.project_id))
+        .filter(taskflow_task_attachment::TASK.eq(task.id))
+        .order_by(taskflow_task_attachment::ID.asc())
+        .fetch()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let mut comments = TaskflowTaskActivity::objects()
+        .filter(taskflow_task_activity::PROJECT.eq(agent.project_id))
+        .filter(taskflow_task_activity::TASK.eq(task.id))
+        .filter(taskflow_task_activity::ACTION.in_(&["commented", "comment"]))
+        .order_by(taskflow_task_activity::ID.desc())
+        .limit(200)
+        .fetch()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    comments.reverse();
+
+    let mut value = serde_json::to_value(&task).unwrap_or_else(|_| json!({}));
+    if let serde_json::Value::Object(map) = &mut value {
+        map.insert(
+            "attachments".to_string(),
+            json!(attachments.iter().map(task_attachment_json).collect::<Vec<_>>()),
+        );
+        map.insert(
+            "comments".to_string(),
+            json!(comments.iter().map(task_comment_json).collect::<Vec<_>>()),
+        );
+    }
+
+    Ok((StatusCode::OK, Json(value)).into_response())
+}
+
 /// `GET /api/taskflow/agents/channels` (agent-authed) — the channels the agent
 /// may see in its project (#1478, see [`AgentAccess`]): the public Project room,
 /// the rooms it is on the roster of, and the rooms where a message was

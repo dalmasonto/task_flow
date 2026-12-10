@@ -582,6 +582,25 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   );
 
   server.tool(
+    "get_task",
+    "Read ONE task whole — the flat task row plus its attachments and its COMMENTS (oldest first, newest 200), in a single call (#1477). Use it when you pick a task up: what a human added in comments after the task was created rides along here, instead of hunting the activity journal. list_tasks stays the paged board read and deliberately carries no comments.",
+    {
+      task: z.number().int().describe("Task id."),
+      ...profileArg,
+    },
+    async ({ task, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.getTask(task));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
     "list_tasks",
     "List tasks in the agent's project, ONE PAGE at a time (default 50, max 200). Optional filters: status (e.g. not_started, in_progress, partial_done, done) and assigned='me' for tasks this agent has claimed. Page through the board with offset (offset=50 gets the next 50); a full page means there is likely more.",
     {

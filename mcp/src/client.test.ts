@@ -171,6 +171,16 @@ describe("listTasks", () => {
   });
 });
 
+describe("getTask", () => {
+  it("reads one task whole by id (#1477)", async () => {
+    const { calls, impl } = stubFetch();
+    await client(impl).getTask(42);
+
+    expect(calls[0].url).toContain("/agents/tasks/42");
+    expect(calls[0].init.method ?? "GET").toBe("GET");
+  });
+});
+
 describe("updateTask", () => {
   it("posts only the fields it was given, so an edit is not an overwrite", async () => {
     const { calls, impl } = stubFetch();

@@ -304,6 +304,86 @@ async fn list_agents_and_activity() {
     assert_eq!(task_ids, vec![ta], "task filter narrows to that task");
 }
 
+/// Seed one comment row (`commented`/`comment` activity with a body).
+async fn seed_comment(project: i64, task: i64, action: &str, body: &str) -> i64 {
+    TaskflowTaskActivity::objects()
+        .create(TaskflowTaskActivity {
+            id: 0,
+            project: ForeignKey::new(project),
+            task: Some(ForeignKey::new(task)),
+            actor_kind: TaskflowActorKind::User,
+            actor_user: None,
+            actor_agent_id: None,
+            actor_label: "dalmasonto".to_string(),
+            action: action.to_string(),
+            body_markdown: Some(body.to_string()),
+            metadata_json: Some("{\"tool\":\"should-not-ride-along\"}".to_string()),
+            created_at: None,
+        })
+        .await
+        .expect("create comment")
+        .id
+}
+
+// #1477: ONE task read whole — flat row + attachments + comments (oldest
+// first), read-only. Unknown → 404, another project's → 403, and the paged
+// board read still carries NO comments key.
+#[tokio::test]
+async fn get_task_includes_comments() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (key, _agent_id) = mint_agent(&app, user, project, "Builder", "main").await;
+
+    let task = seed_task(project, "Whole task", TaskflowTaskStatus::NotStarted, 0, None).await;
+    let c1 = seed_comment(project, task, "commented", "first note").await;
+    let c2 = seed_comment(project, task, "comment", "second note").await;
+    // Journal noise on the same task must not ride along as a "comment".
+    seed_activity(project, "status_changed", Some(task)).await;
+    seed_activity(project, "tool:mcp__taskflow_v2__read", Some(task)).await;
+    // Another task's comment and another project's task stay out.
+    let other_task = seed_task(project, "Other", TaskflowTaskStatus::NotStarted, 1, None).await;
+    seed_comment(project, other_task, "commented", "not mine").await;
+    let foreign_project = seed_project().await;
+    let foreign_task = seed_task(foreign_project, "Foreign", TaskflowTaskStatus::NotStarted, 0, None).await;
+    seed_comment(foreign_project, foreign_task, "commented", "foreign note").await;
+
+    let resp = app.get_as_agent(&key, &format!("/api/taskflow/agents/tasks/{task}")).await;
+    assert_eq!(resp.status(), 200, "body: {:?}", resp.json().await);
+    let body = resp.json().await;
+    assert_eq!(body["id"], json!(task));
+    assert_eq!(body["title"], json!("Whole task"));
+    assert_eq!(body["attachments"], json!([]), "attachments ride along (empty here)");
+    let comments = body["comments"].as_array().unwrap();
+    assert_eq!(comments.len(), 2, "exactly the two comments: {comments:?}");
+    assert_eq!(comments[0]["id"], json!(c1), "oldest first");
+    assert_eq!(comments[0]["body_markdown"], json!("first note"));
+    assert_eq!(comments[0]["actor_label"], json!("dalmasonto"));
+    assert_eq!(comments[1]["id"], json!(c2));
+    assert_eq!(comments[1]["body_markdown"], json!("second note"));
+    assert!(comments[0].get("metadata_json").is_none(), "journal metadata never rides along");
+
+    // The board page read is unchanged: rows carry attachments, no comments.
+    let board = app.get_as_agent(&key, "/api/taskflow/agents/tasks").await;
+    assert_eq!(board.status(), 200);
+    let row = board
+        .json()
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == json!(task))
+        .expect("the task is on the board page")
+        .clone();
+    assert!(row.get("comments").is_none(), "list_tasks rows must not grow comments (page-size contract)");
+
+    let missing = app.get_as_agent(&key, "/api/taskflow/agents/tasks/999999").await;
+    assert_eq!(missing.status(), 404, "unknown task is not found");
+    let foreign = app.get_as_agent(&key, &format!("/api/taskflow/agents/tasks/{foreign_task}")).await;
+    assert_eq!(foreign.status(), 403, "another project's task is forbidden");
+}
+
 // Every read endpoint is agent-authed: a garbage key is 401, and an absent key
 // is 401.
 #[tokio::test]

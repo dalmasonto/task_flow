@@ -539,6 +539,11 @@ export class TaskflowClient {
     });
   }
 
+  /** `GET /agents/tasks/{task}` — one task whole: flat row + `attachments` + `comments` (#1477). */
+  getTask(task: number): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/tasks/${task}`, { idempotent: true });
+  }
+
   /** `GET /agents/channels` — channels the agent may see. */
   listChannels(): Promise<ChannelSummary[]> {
     return this.request("GET", `${API_PREFIX}/agents/channels`, { idempotent: true });
