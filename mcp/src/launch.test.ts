@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { launchAgent } from "./launch.js";
+import { defaultDisplayName, launchAgent } from "./launch.js";
 import type { CreateAgentInput, MintedAgent, Whoami } from "./client.js";
 
 const SECRET = "SECRET-KEY-DO-NOT-LEAK";
@@ -49,6 +49,24 @@ const who = (over: Partial<Whoami>): Whoami => ({
 });
 
 describe("launchAgent (#932)", () => {
+  it("derives the default display name from the runtime, not always Claude (#51)", async () => {
+    expect(defaultDisplayName("codex", "bot1")).toBe("Codex (bot1)");
+    expect(defaultDisplayName(undefined, "bot2")).toBe("Agent (bot2)");
+
+    const dir = repoDir();
+    const mintCalls: CreateAgentInput[] = [];
+    await launchAgent(
+      { profile: "bot1", provider: "codex" },
+      {
+        configPath: join(dir, ".taskflow.json"),
+        mintAgent: fakeMint(mintCalls),
+        tmuxInstalled: () => false,
+      },
+    );
+    expect(mintCalls[0]?.display_name).toBe("Codex (bot1)");
+    expect(mintCalls[0]?.runtime).toBe("codex");
+  });
+
   it("mints a new agent, writes only its profile to .taskflow.json, starts it detached — and never surfaces the key", async () => {
     const dir = repoDir();
     const mintCalls: CreateAgentInput[] = [];

@@ -59,6 +59,22 @@ function ensureGitignored(dir: string): void {
   }
 }
 
+/** Display-name prefix per runtime, for agents minted without an explicit name. */
+const RUNTIME_LABEL: Record<string, string> = {
+  claude: "Claude",
+  "claude-code": "Claude",
+  codex: "Codex",
+  gemini: "Gemini",
+  opencode: "OpenCode",
+  cursor: "Cursor",
+  copilot: "Copilot",
+};
+
+export function defaultDisplayName(provider: string | undefined, profile: string): string {
+  const label = RUNTIME_LABEL[(provider ?? "").trim().toLowerCase()] ?? "Agent";
+  return `${label} (${profile})`;
+}
+
 const PROFILE_RE = /^[a-z0-9][a-z0-9_-]*$/;
 
 export async function launchAgent(
@@ -112,7 +128,7 @@ export async function launchAgent(
     if (!PROFILE_RE.test(profileName)) {
       throw new Error("Pass `profile` (lowercase letters, digits, - or _), or an existing profile name to reuse.");
     }
-    const display = args.display_name?.trim() || `Claude (${profileName})`;
+    const display = args.display_name?.trim() || defaultDisplayName(args.provider, profileName);
     const minted = await deps.mintAgent({
       display_name: display,
       profile: profileName,

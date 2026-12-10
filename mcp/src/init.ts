@@ -52,7 +52,7 @@ export const DEFAULT_APP_URL = "https://taskflow.supercodehive.com";
 /** The hosted API — what `.taskflow.json`'s `server` points at. */
 export const DEFAULT_SERVER_URL = "https://api.taskflow.supercodehive.com";
 
-export const HARNESSES = ["claude", "codex", "gemini", "cursor", "opencode"] as const;
+export const HARNESSES = ["claude", "codex", "gemini", "cursor", "opencode", "copilot"] as const;
 export type Harness = (typeof HARNESSES)[number];
 export type Scope = "user" | "project";
 
@@ -62,6 +62,7 @@ export const HARNESS_LABEL: Record<Harness, string> = {
   gemini: "Gemini CLI",
   cursor: "Cursor",
   opencode: "opencode",
+  copilot: "GitHub Copilot",
 };
 
 /** Accepted spellings on the command line. */
@@ -75,6 +76,9 @@ const HARNESS_ALIASES: Record<string, Harness> = {
   cursor: "cursor",
   opencode: "opencode",
   "open-code": "opencode",
+  copilot: "copilot",
+  "github-copilot": "copilot",
+  "copilot-cli": "copilot",
 };
 
 /** A clear, user-facing failure. */
@@ -114,7 +118,7 @@ export const INIT_USAGE = `taskflow init — connect your coding agent to TaskFl
                                      Non-interactive (scripts / CI).
 
 Options:
-  --harness <names>   claude, codex, gemini, cursor, opencode (comma-separated,
+  --harness <names>   claude, codex, gemini, cursor, opencode, copilot (comma-separated,
                       repeatable, or "all").
   --scope <s>         user (global, every project) or project (this repo only).
   --dir <path>        Project root for --scope project and .taskflow.json
@@ -328,6 +332,10 @@ export function harnessConfigPath(h: Harness, scope: Scope, p: PlanEnv): string 
       return scope === "user"
         ? join(p.env.XDG_CONFIG_HOME || join(p.home, ".config"), "opencode", "opencode.json")
         : join(p.dir, "opencode.json");
+    case "copilot":
+      // The Copilot CLI reads ~/.copilot/mcp-config.json; in a repo, Copilot
+      // reads .github/mcp.json. Both are the mcpServers shape (docs page).
+      return scope === "user" ? join(p.home, ".copilot", "mcp-config.json") : join(p.dir, ".github", "mcp.json");
   }
 }
 
@@ -352,6 +360,7 @@ export function manualInstructions(h: Harness, scope: Scope, p: PlanEnv): string
       ];
     case "gemini":
     case "cursor":
+    case "copilot":
       return [`Add to ${path}:`, `  {"mcpServers":{"${SERVER_NAME}":{"command":"${MCP_COMMAND}","args":[]}}}`];
     case "opencode":
       return [
@@ -446,6 +455,7 @@ export function planRegistration(h: Harness, requested: Scope, p: PlanEnv): Acti
     }
     case "gemini":
     case "cursor":
+    case "copilot":
       out.push(writeOrManual(h, path, current, (t) => mergeMcpServersJson(t, path), label, manual));
       return out;
     case "opencode": {
@@ -692,6 +702,7 @@ export function detectHarnesses(p: PlanEnv): Harness[] {
   if (p.which("gemini")) found.push("gemini");
   if (p.which("cursor") || p.which("cursor-agent") || p.exists(join(p.home, ".cursor"))) found.push("cursor");
   if (p.which("opencode")) found.push("opencode");
+  if (p.which("copilot")) found.push("copilot");
   return found;
 }
 
@@ -723,7 +734,7 @@ export async function runInit(argv: string[], deps: InitDeps): Promise<number> {
   if (harnesses.length === 0) {
     const detected = detectHarnesses(p);
     if (!pr) {
-      log("taskflow init: pass --harness (claude, codex, gemini, cursor, opencode) when not running interactively.");
+      log("taskflow init: pass --harness (claude, codex, gemini, cursor, opencode, copilot) when not running interactively.");
       if (detected.length) log(`               detected on this machine: ${detected.join(", ")}`);
       return 1;
     }

@@ -42,7 +42,7 @@ describe("parseInitArgs", () => {
 
   it("accepts = values, repeats, aliases and 'all'", () => {
     expect(parseInitArgs(["--harness=claude-code", "--harness", "gemini"]).harnesses).toEqual(["claude", "gemini"]);
-    expect(parseInitArgs(["--harness", "all"]).harnesses).toEqual(["claude", "codex", "gemini", "cursor", "opencode"]);
+    expect(parseInitArgs(["--harness", "all"]).harnesses).toEqual(["claude", "codex", "gemini", "cursor", "opencode", "copilot"]);
     expect(parseInitArgs(["--scope=global"]).scope).toBe("user");
     expect(parseInitArgs(["--scope", "project"]).scope).toBe("project");
   });
@@ -127,6 +127,13 @@ describe("buildPlan", () => {
       `${HOME}/.config/opencode/opencode.json`,
     ]);
     expect(paths("project")).toEqual([`${DIR}/.gemini/settings.json`, `${DIR}/.cursor/mcp.json`, `${DIR}/opencode.json`]);
+  });
+
+  it("writes copilot to the CLI config (user) and .github/mcp.json (project) (#51)", () => {
+    const paths = (scope: "user" | "project") =>
+      buildPlan({ harnesses: ["copilot"], scope, hooks: false }, planEnv()).map((a) => (a.kind === "write" ? a.path : a.kind));
+    expect(paths("user")).toEqual([`${HOME}/.copilot/mcp-config.json`]);
+    expect(paths("project")).toEqual([`${DIR}/.github/mcp.json`]);
   });
 
   it("falls back to manual instructions for a file it cannot parse", () => {
