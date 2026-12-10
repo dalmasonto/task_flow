@@ -289,6 +289,13 @@ async fn withdraw(id: i64, author: Author, project: Option<i64>) -> Reply {
     if author.kind == TaskflowChannelMemberKind::User && active_member(e.project.id(), author.id).await?.is_none() {
         return Err(err(StatusCode::FORBIDDEN, "forbidden"));
     }
+    // #1497: an AGENT withdrawing its own evidence needs a spent human
+    // approval — checked here, after the author/project checks above, so
+    // non-authors still get their 403/404 and only the legitimate author is
+    // asked to go through the approval flow.
+    if author.kind == TaskflowChannelMemberKind::Agent {
+        crate::approvals::require_approval(author.id, e.project.id(), "evidence.delete", &format!("evidence:{id}")).await?;
+    }
     // delete_instance fires per-row post_delete, which realtime listens to.
     TaskflowTaskEvidence::objects().delete_instance(&e).await.map_err(internal)?;
     Ok(StatusCode::NO_CONTENT.into_response())

@@ -89,6 +89,15 @@ that for the rest of the session.
   find another way.
 - Reading is never restricted — a key that cannot write the design surface can
   still read it.
+- **Destructive/outward actions need a human approval first (#1497).**
+  Deleting an agent or evidence, and explicit external posts (e.g.
+  \`post_to_github\`), refuse 409 \`approval_required\` until a project
+  owner/admin approves your request. When one refuses, call
+  **request_approval** with the SAME action + target the error names
+  (\`evidence.delete\`/\`evidence:<id>\`, \`agent.delete\`/\`agent:<id>\`,
+  \`message.external\`/\`github:task:<id>\`), tell your human what you are
+  asking, and poll **list_approvals** — the gated call spends the approval
+  itself once approved. Pushes to main are not gated.
 
 ## Setting up other agents — only with the agents:manage scope
 - \`whoami\` reports \`scopes\`: what YOUR KEY may do beyond ordinary agent access.

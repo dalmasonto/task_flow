@@ -292,6 +292,28 @@ export interface SessionRow {
   [key: string]: unknown;
 }
 
+/** #1497: one approval request row (the backend's `approvals::request_json`). */
+export interface ApprovalRow {
+  id: number;
+  project: number;
+  agent: number;
+  agent_label: string | null;
+  action: string;
+  target_ref: string;
+  summary: string | null;
+  status: "pending" | "approved" | "denied" | "consumed";
+  decided_by: number | null;
+  decided_at: string | null;
+  created_at: string | null;
+  [key: string]: unknown;
+}
+
+export interface ApprovalRequestInput {
+  action: string;
+  target_ref: string;
+  summary?: string;
+}
+
 export interface SendMessageInput {
   channel: number;
   body_markdown: string;
@@ -1005,6 +1027,22 @@ export class TaskflowClient {
   /** #886 §2.5 `GET /agents/sessions` — this agent's OWN sessions, newest first. */
   listSessions(): Promise<SessionRow[]> {
     return this.request("GET", `${API_PREFIX}/agents/sessions`, { idempotent: true });
+  }
+
+  /** #1497 `POST /agents/approvals` — request a human approval for one exact
+   *  action on one exact target. Re-requesting while pending returns the
+   *  existing request. */
+  createApproval(input: ApprovalRequestInput): Promise<ApprovalRow> {
+    return this.request("POST", `${API_PREFIX}/agents/approvals`, { body: input });
+  }
+
+  /** #1497 `GET /agents/approvals` — MY requests and their decisions (the
+   *  poll while waiting on a human). */
+  listApprovals(status?: string): Promise<{ results: ApprovalRow[] }> {
+    return this.request("GET", `${API_PREFIX}/agents/approvals`, {
+      query: status ? { status } : {},
+      idempotent: true,
+    });
   }
 
   /** `POST /agents/sessions/{id}/close` — disconnect a session.

@@ -6,7 +6,8 @@
 mod support;
 
 use serde_json::json;
-use support::{TestApp, make_active_project_member, seed_project};
+use support::{TestApp, make_active_project_member, make_project_member_with_role, seed_project};
+use taskflow_projects::models::TaskflowProjectRole;
 use taskflow_tasks::models::{
     TaskflowTask, TaskflowTaskActivity, TaskflowTaskAttachment, TaskflowTaskPriority, TaskflowTaskStatus,
     taskflow_task_activity,
@@ -112,9 +113,23 @@ async fn evidence_is_added_listed_quoted_on_handover_and_withdrawn_by_its_author
     let body = acts.iter().filter(|a| a.action == "status_changed").filter_map(|a| a.body_markdown.clone()).last().unwrap();
     assert!(body.contains("evidence: pane capture, cargo test, 218 passed"), "{body}");
 
-    // Only the author withdraws.
+    // Only the author withdraws — and #1497: an agent withdrawal first needs
+    // a spent human approval. The gate sits after the author check, so the
+    // non-author still gets 403; the author gets 409 until an owner approves.
     let id = run["id"].as_i64().unwrap();
     assert_eq!(app.delete_as_agent(&other_key, &format!("/api/taskflow/agents/evidence/{id}")).await.status(), 403);
+    assert_eq!(app.delete_as_agent(&key, &format!("/api/taskflow/agents/evidence/{id}")).await.status(), 409);
+    let owner = app.create_user().await;
+    make_project_member_with_role(project, owner, TaskflowProjectRole::Owner).await;
+    let req = app
+        .post_as_agent(&key, "/api/taskflow/agents/approvals", json!({ "action": "evidence.delete", "target_ref": format!("evidence:{id}") }))
+        .await;
+    assert_eq!(req.status(), 201, "{}", req.text());
+    let req_id = req.json().await["id"].as_i64().unwrap();
+    assert_eq!(
+        app.post_as(owner, &format!("/api/taskflow/projects/{project}/approvals/{req_id}/approve"), json!({})).await.status(),
+        200
+    );
     assert_eq!(app.delete_as_agent(&key, &format!("/api/taskflow/agents/evidence/{id}")).await.status(), 204);
     let list = app.get_as_agent(&key, &path).await.json().await;
     assert_eq!(list["evidence"].as_array().unwrap().len(), 1);

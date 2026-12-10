@@ -437,4 +437,22 @@ pub fn router() -> Router {
             "/api/taskflow/agents/activity",
             post(views::post_activity_as_agent).get(views::list_activity_as_agent),
         )
+        // #1497: human approval gates — agents request, owner/admins decide,
+        // the gated handlers spend (see approvals.rs).
+        .route(
+            "/api/taskflow/agents/approvals",
+            get(crate::approvals::list_as_agent).post(crate::approvals::create_as_agent),
+        )
+        .route(
+            "/api/taskflow/projects/{project}/approvals",
+            get(crate::approvals::list_for_project),
+        )
+        .route(
+            "/api/taskflow/projects/{project}/approvals/{id}/approve",
+            post(crate::approvals::approve),
+        )
+        .route(
+            "/api/taskflow/projects/{project}/approvals/{id}/deny",
+            post(crate::approvals::deny),
+        )
 }

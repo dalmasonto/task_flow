@@ -9,7 +9,8 @@
 use serde_json::json;
 
 mod support;
-use support::{TestApp, make_active_project_member, seed_project};
+use support::{TestApp, make_active_project_member, make_project_member_with_role, seed_project};
+use taskflow_projects::models::TaskflowProjectRole;
 use taskflow_tasks::models::{
     TaskflowActorKind, TaskflowTask, TaskflowTaskActivity, TaskflowTaskPriority, TaskflowTaskStatus,
     taskflow_task_activity,
@@ -264,31 +265,49 @@ async fn activity_requires_agent_auth() {
     assert_eq!(garbage.status(), 401, "garbage key is unauthorized");
 }
 
-/// #25 follow-up: an agent may set `post_to_github: true` to mirror an activity
-/// to the task's linked GitHub issue. Here the project isn't linked, so the
-/// mirror is a silent no-op — the flag must still be ACCEPTED and the activity
-/// recorded. (The mirror gating itself is unit-tested in taskflow-github.)
+/// #25 follow-up + #1497: an agent may set `post_to_github: true` to mirror
+/// an activity to the task's linked GitHub issue — but an EXPLICIT external
+/// post now needs a spent human approval first. Without one the ingest is
+/// refused whole (409 `approval_required`, nothing recorded); with one it is
+/// accepted and recorded (here the project isn't linked, so the mirror
+/// itself is a silent no-op — mirror gating is unit-tested in taskflow-github).
 #[tokio::test]
 async fn post_to_github_flag_is_accepted_and_ingest_succeeds() {
     let app = TestApp::new().await;
     let project = seed_project().await;
     let user = app.create_user().await;
-    make_active_project_member(project, user).await;
+    make_project_member_with_role(project, user, TaskflowProjectRole::Owner).await;
     let (key, agent_id) = mint_agent(&app, user, project, "Builder", "main").await;
     let task = seed_task(project).await;
+    let event = json!({
+        "action": "comment",
+        "body_markdown": "done — see the fix",
+        "task": task,
+        "post_to_github": true
+    });
 
-    let resp = app
+    // No approval: refused whole, nothing recorded.
+    let refused = app.post_as_agent(&key, "/api/taskflow/agents/activity", event.clone()).await;
+    assert_eq!(refused.status(), 409, "body: {:?}", refused.json().await);
+    assert_eq!(refused.json().await["error"], json!("approval_required"));
+    assert_eq!(agent_activity(agent_id).await.len(), 0);
+
+    // Request + owner approval, and the same post lands.
+    let req = app
         .post_as_agent(
             &key,
-            "/api/taskflow/agents/activity",
-            json!({
-                "action": "comment",
-                "body_markdown": "done — see the fix",
-                "task": task,
-                "post_to_github": true
-            }),
+            "/api/taskflow/agents/approvals",
+            json!({ "action": "message.external", "target_ref": format!("github:task:{task}") }),
         )
         .await;
+    assert_eq!(req.status(), 201, "{}", req.text());
+    let req_id = req.json().await["id"].as_i64().unwrap();
+    assert_eq!(
+        app.post_as(user, &format!("/api/taskflow/projects/{project}/approvals/{req_id}/approve"), json!({})).await.status(),
+        200
+    );
+
+    let resp = app.post_as_agent(&key, "/api/taskflow/agents/activity", event).await;
     assert_eq!(resp.status(), 200, "body: {:?}", resp.json().await);
     assert_eq!(resp.json().await["created"], json!(1));
 

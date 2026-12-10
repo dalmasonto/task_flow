@@ -45,9 +45,66 @@ import { useLoad } from "../lib/use-load"
 import { bucketCostLabel, fetchUsage, tokens, totalTokens } from "../usage/usage-api"
 import { useDetail } from "../lib/use-detail"
 import { AgentTerminal } from "./AgentTerminal"
+import { approvalHeadline, decideApproval, fetchPendingApprovals, type ApprovalRequest } from "./approvals-api"
 import { agentRows } from "./agents-logic"
 import { useAgentSlices } from "./use-agent-slices"
 import { TaskLink } from "../components/task-link"
+
+/// #1497: what the project's agents are waiting on — pending approval
+/// requests a human owner/admin can decide. A non-decider's fetch 403s and
+/// the section simply doesn't render.
+function ApprovalsSection({ projectId }: { projectId: number }) {
+  const approvals = useLoad(`approvals|${projectId}`, (s) => fetchPendingApprovals(projectId, s))
+  const [busyId, setBusyId] = useState<number | null>(null)
+  const now = useLivenessNow()
+  if (approvals.error) return null
+
+  const decide = async (r: ApprovalRequest, approve: boolean) => {
+    setBusyId(r.id)
+    try {
+      await decideApproval(projectId, r.id, approve)
+      toast.success(approve ? "Approved — the agent can proceed" : "Denied", {
+        description: approvalHeadline(r),
+      })
+      approvals.reload()
+    } catch (e) {
+      toast.error(approve ? "Couldn't approve the request" : "Couldn't deny the request", {
+        description: e instanceof Error ? e.message : undefined,
+      })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <Section title="Approvals" count={approvals.data?.length ?? 0}>
+      {approvals.loading ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : approvals.data?.length ? (
+        <ul className="space-y-3 text-sm">
+          {approvals.data.map((r) => (
+            <li key={r.id} className="rounded-lg border border-border px-3 py-2">
+              <p className="font-medium">{approvalHeadline(r)}</p>
+              {r.summary ? <p className="mt-0.5 text-muted-foreground">{r.summary}</p> : null}
+              {r.created_at ? <p className="mt-0.5 text-xs text-muted-foreground">Asked {timeAgo(r.created_at, now)}</p> : null}
+              <div className="mt-2 flex gap-2">
+                <Button size="sm" disabled={busyId !== null} onClick={() => void decide(r, true)}>
+                  {busyId === r.id ? <Spinner /> : null}
+                  Approve
+                </Button>
+                <Button size="sm" variant="outline" disabled={busyId !== null} onClick={() => void decide(r, false)}>
+                  Deny
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No pending requests. Agents ask here before deletes and external posts.</p>
+      )}
+    </Section>
+  )
+}
 
 export function AgentPage() {
   useAgentSlices()
@@ -279,6 +336,7 @@ export function AgentPage() {
               <p className="text-sm text-muted-foreground">Never connected.</p>
             )}
           </Section>
+          <ApprovalsSection projectId={Number(live!.project.id)} />
           <Section title="Start command">
             {agent.start_command ? (
               <p className="mb-3 text-sm text-muted-foreground">

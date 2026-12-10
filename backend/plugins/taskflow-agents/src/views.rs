@@ -2055,6 +2055,12 @@ pub async fn delete_agent_as_agent(
             .into_response());
     }
     let agent = load_agent_in_project(agent_id, identity.project_id).await?;
+    // #1497: deleting another agent is destructive — a human decides first.
+    if let Err((status, body)) =
+        crate::approvals::require_approval(identity.agent_id, identity.project_id, "agent.delete", &format!("agent:{agent_id}")).await
+    {
+        return Ok((status, body).into_response());
+    }
     delete_agent_row(agent.id).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -4951,6 +4957,23 @@ pub async fn post_activity_as_agent(
     // bad action in event 3 must not leave events 1–2 already written.
     for event in &events {
         validate_activity_event(event)?;
+    }
+    // #1497: an EXPLICIT `post_to_github` is an agent-initiated external
+    // message and needs a spent human approval per target task. Checked
+    // up front with validation so a refusal writes nothing (approvals spent
+    // on earlier events in the batch stay spent — re-requesting is cheap).
+    // Auto-mirror below is not gated here: the project owner's per-project
+    // opt-in is the standing approval for comment mirroring.
+    for event in &events {
+        if event.post_to_github {
+            let task_link = scoped_task_link(event.task, agent.project_id).await?;
+            let target = task_link.map(|t| format!("github:task:{t}")).unwrap_or_else(|| "github:activity".to_string());
+            if let Err((status, body)) =
+                crate::approvals::require_approval(agent.agent_id, agent.project_id, "message.external", &target).await
+            {
+                return Ok((status, body).into_response());
+            }
+        }
     }
 
     // #3 auto-mirror: if the agent's project has it on, comment-type activity is

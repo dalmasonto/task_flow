@@ -1761,6 +1761,48 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     },
   );
 
+  // ---- approvals (#1497) ----
+
+  server.tool(
+    "request_approval",
+    "Request a human approval for a destructive or outward action (#1497): deletes, deploys, repo creation and external messages are gated — the gated call itself refuses 409 approval_required until a project owner/admin approves YOUR request for that exact action+target. Actions: 'agent.delete' (target 'agent:<id>'), 'evidence.delete' (target 'evidence:<id>'), 'message.external' (target 'github:task:<id>'), plus 'repo.create'/'deploy.run' for those flows when they land. Re-requesting while pending returns the same request. Pushes to main are NOT gated. Poll list_approvals for the decision; the approval is spent by the gated call itself.",
+    {
+      action: z.string().min(1).describe("Exact gated action, e.g. 'evidence.delete', 'agent.delete', 'message.external'."),
+      target_ref: z.string().min(1).describe("Exact subject, e.g. 'evidence:41', 'agent:12', 'github:task:99'. Must match what the gated call will use."),
+      summary: z.string().optional().describe("One line for the human deciding: why, and what happens if approved."),
+      ...profileArg,
+    },
+    async ({ action, target_ref, summary, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.createApproval({ action, target_ref, ...(summary ? { summary } : {}) }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "list_approvals",
+    "List YOUR approval requests and their decisions (#1497) — pending/approved/denied/consumed, newest first. This is the poll while waiting for a human to decide; an approved request is spent automatically by the gated action itself.",
+    {
+      status: z.enum(["pending", "approved", "denied", "consumed"]).optional().describe("Filter to one status; omit for all of yours."),
+      ...profileArg,
+    },
+    async ({ status, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.listApprovals(status));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
   server.tool(
     "register_session",
     "Register (or reconnect) a live session so humans see this agent online. Defaults the identifier to host:pid and cwd to the current directory.",

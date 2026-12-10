@@ -1161,3 +1161,45 @@ pub struct TaskflowChannelUserMark {
     #[umbral(noedit, auto_now_add)]
     pub created_at: Option<DateTime<Utc>>,
 }
+
+/// #1497: where an approval request sits. `consumed` is terminal alongside
+/// `denied` — an approval is single-use, spent by the gated action itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
+#[choices(rename_all = "snake_case")]
+pub enum TaskflowApprovalStatus {
+    Pending,
+    Approved,
+    Denied,
+    Consumed,
+}
+
+/// #1497: an agent's request for a human to approve a destructive or outward
+/// action (Dalmas's policy, 2026-12-10: gate deletes, deploys, repo creation
+/// and external messages; pushes to main stay ungated). The BARE action
+/// strings an agent names — `"agent.delete"`, `"evidence.delete"`,
+/// `"message.external"`, `"repo.create"`, `"deploy.run"` — are matched
+/// exactly, with the intended subject as `target_ref` (`"agent:12"`,
+/// `"evidence:7"`, `"github:task:99"`). Deciding is owner/admin-only (see
+/// `approvals.rs`); spending an approval happens inside the gated handler
+/// via `require_approval`, never by the agent presenting an id.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+pub struct TaskflowApprovalRequest {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    #[umbral(on_delete = "cascade")]
+    pub agent: ForeignKey<TaskflowAgent>,
+    #[umbral(string, max_length = 80)]
+    pub action: String,
+    #[umbral(string, max_length = 300)]
+    pub target_ref: String,
+    #[umbral(string, max_length = 500, widget = "textarea")]
+    pub summary: Option<String>,
+    #[umbral(choices, default = "pending")]
+    pub status: TaskflowApprovalStatus,
+    #[umbral(on_delete = "set_null")]
+    pub decided_by: Option<ForeignKey<AuthUser>>,
+    pub decided_at: Option<DateTime<Utc>>,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
+}

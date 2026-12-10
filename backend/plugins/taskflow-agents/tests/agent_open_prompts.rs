@@ -145,15 +145,17 @@ async fn a_pending_prompt_on_a_dead_session_is_not_open() {
     make_active_project_member(project, user).await;
     let (_agent, key) = mint(&app, user, project, "claude").await;
 
-    // The LIVE session — the agent as it is now.
-    let live = register_session(&app, &key).await;
-    let live_prompt = report(&app, &key, live).await;
-
     // An older session of the SAME agent whose process died without closing, and
-    // the prompt it was showing when it died.
+    // the prompt it was showing when it died. (#1192 enforcement registers one
+    // live session at a time, so the old session is made stale BEFORE the live
+    // one registers — its prompt is then not open on either ground.)
     let dead = register_session(&app, &key).await;
     let dead_prompt = report(&app, &key, dead).await;
     app.backdate_session_heartbeat(dead, 600).await;
+
+    // The LIVE session — the agent as it is now.
+    let live = register_session(&app, &key).await;
+    let live_prompt = report(&app, &key, live).await;
 
     let ids = open_ids(&app, &key).await;
     assert!(
@@ -179,15 +181,18 @@ async fn a_pending_prompt_on_a_closed_session_is_not_open() {
     make_active_project_member(project, user).await;
     let (_agent, key) = mint(&app, user, project, "claude").await;
 
-    let live = register_session(&app, &key).await;
-    let live_prompt = report(&app, &key, live).await;
-
+    // #1192 enforcement: only one live session per agent at a time, so the
+    // old session is registered (and open) FIRST, then replaced.
     let old = register_session(&app, &key).await;
     let old_prompt = report(&app, &key, old).await;
 
-    // Precondition: while it is open the prompt IS listed (so the assertion
-    // below is about the close, not about the prompt never being seen).
-    assert_eq!(open_ids(&app, &key).await, vec![live_prompt, old_prompt]);
+    // Precondition: while it is the live session the prompt IS listed (so the
+    // assertions below are about the session going away, not about the prompt
+    // never being seen).
+    assert_eq!(open_ids(&app, &key).await, vec![old_prompt]);
+
+    let live = register_session(&app, &key).await;
+    let live_prompt = report(&app, &key, live).await;
 
     let closed = app
         .post_as_agent(&key, &format!("/api/taskflow/agents/sessions/{old}/close"), json!({}))

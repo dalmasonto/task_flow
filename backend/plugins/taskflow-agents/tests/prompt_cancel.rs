@@ -188,9 +188,13 @@ async fn cancelling_an_answered_prompt_is_a_quiet_no_op() {
     assert!(open_prompt_ids(&app, &key).await.is_empty());
 }
 
-/// Ruling 1's per-prompt half: the user is dismissing ONE card. Another question
-/// the same agent still has open must keep its own gate closed — a session-wide
+/// Ruling 1's per-prompt half: the user is dismissing ONE card. Another open
+/// question must keep its own gate closed — a session-wide (or project-wide)
 /// clear here would un-gate an agent that is genuinely still waiting.
+///
+/// #1192 enforcement means one agent has one live session, so the second
+/// open prompt now stands on a SECOND agent; the isolation being proven —
+/// cancel is per-prompt, never a blanket clear — is unchanged.
 #[tokio::test]
 async fn cancelling_one_prompt_leaves_another_open() {
     let app = TestApp::new().await;
@@ -198,24 +202,25 @@ async fn cancelling_one_prompt_leaves_another_open() {
     let user = app.create_user().await;
     make_active_project_member(project, user).await;
     let (_agent, key) = mint(&app, user, project, "claude").await;
+    let (_peer, peer_key) = mint(&app, user, project, "peer").await;
 
-    // Two sessions, so the second report does NOT supersede the first (a
-    // supersede is per session).
     let first_session = register_session(&app, &key).await;
-    let second_session = register_session(&app, &key).await;
     let first = report(&app, &key, first_session).await;
-    let second = report(&app, &key, second_session).await;
-    assert_eq!(open_prompt_ids(&app, &key).await, vec![first, second]);
+    let second_session = register_session(&app, &peer_key).await;
+    let second = report(&app, &peer_key, second_session).await;
+    assert_eq!(open_prompt_ids(&app, &key).await, vec![first]);
+    assert_eq!(open_prompt_ids(&app, &peer_key).await, vec![second]);
 
     let resp = app
         .post_as(user, &format!("/api/taskflow/prompts/{first}/cancel"), json!({}))
         .await;
     assert_eq!(resp.status(), 200, "cancel failed");
 
+    assert!(open_prompt_ids(&app, &key).await.is_empty(), "the cancelled prompt's gate opens");
     assert_eq!(
-        open_prompt_ids(&app, &key).await,
+        open_prompt_ids(&app, &peer_key).await,
         vec![second],
-        "cancelling one card must not touch the agent's other open question"
+        "cancelling one card must not touch another open question"
     );
 }
 

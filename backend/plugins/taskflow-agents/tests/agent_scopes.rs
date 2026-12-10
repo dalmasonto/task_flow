@@ -249,7 +249,17 @@ async fn a_scoped_key_sets_a_peers_instructions_and_revokes_it_but_not_itself() 
     let who = app.get_as_agent(&worker_key, "/api/taskflow/agents/whoami").await.json().await;
     assert_eq!(who["instructions"]["markdown"], json!("You review PRs. Run `cargo test --workspace`."));
 
-    // Revoking the peer kills its key at once…
+    // Revoking the peer needs a spent human approval first (#1497)…
+    let appr = app
+        .post_as_agent(&orch_key, "/api/taskflow/agents/approvals", json!({ "action": "agent.delete", "target_ref": format!("agent:{worker_id}") }))
+        .await;
+    assert_eq!(appr.status(), 201, "request approval: {}", appr.text());
+    let appr_id = appr.json().await["id"].as_i64().unwrap();
+    assert_eq!(
+        app.post_as(owner, &format!("/api/taskflow/projects/{project}/approvals/{appr_id}/approve"), json!({})).await.status(),
+        200
+    );
+    // …and then kills its key at once.
     let bye = app
         .delete_as_agent(&orch_key, &format!("/api/taskflow/agents/agent/agents/{worker_id}"))
         .await;
