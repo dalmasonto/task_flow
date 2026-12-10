@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils"
 import { sendTerminalKey, sendTerminalText } from "@/lib/taskflow-api"
 import { type AgentTerminalSessionView } from "@/lib/workspace-view"
 import { AnsiText } from "./ansi-text"
+import { transcriptAfterSnapshot } from "@/lib/terminal-frames"
 import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type UIEvent } from "react"
 
 
@@ -202,17 +203,12 @@ export function TerminalTranscript({ session }: { session: AgentTerminalSessionV
   const pinnedRef = useRef(true)
   const frameCount = session.frames.length
 
-  // A `snapshot` frame is a whole screen that REPLACES the view — a full-screen
+  // A `snapshot` frame is a keyframe that REPLACES the view — a full-screen
   // TUI on tmux's alternate screen has no scrollback to append, so its mirror
-  // arrives as repeated complete captures. Rendering those as a log would stack
-  // near-identical screens; only the newest one is meaningful.
-  const latestSnapshot = useMemo(() => {
-    for (let index = session.frames.length - 1; index >= 0; index -= 1) {
-      const frame = session.frames[index]
-      if (frame && frame.stream === "snapshot") return frame
-    }
-    return null
-  }, [session.frames])
+  // arrives as repeated complete captures and only the newest one is
+  // meaningful. #1493: on normal panes the keyframe is a scrollback window
+  // and the frames after it are diff appends continuing it.
+  const transcript = useMemo(() => transcriptAfterSnapshot(session.frames), [session.frames])
 
   useLayoutEffect(() => {
     const el = scrollRef.current
@@ -234,20 +230,20 @@ export function TerminalTranscript({ session }: { session: AgentTerminalSessionV
         <span>{session.task}</span>
         <span>{session.updated}</span>
       </div>
-      {latestSnapshot ? (
-        // A live mirror, not a transcript: no per-line stream colouring, and the
-        // screen is kept intact rather than wrapped, so box-drawing TUIs line up.
+      {transcript.snapshot ? (
+        // A live mirror keyframe, not a transcript line: kept intact rather
+        // than wrapped, so box-drawing TUIs line up. Diff appends from a
+        // normal pane follow it below.
         <div className="overflow-x-auto">
-          <pre className="whitespace-pre font-mono text-xs leading-6"><AnsiText text={latestSnapshot.content} /></pre>
+          <pre className="whitespace-pre font-mono text-xs leading-6"><AnsiText text={transcript.snapshot.content} /></pre>
         </div>
-      ) : (
-        session.frames.map((frame, index) => (
-          <div key={index} className={cn("whitespace-pre-wrap break-words", terminalStreamClass(frame.stream))}>
-            {frame.stream === "stdin" ? <span className="text-emerald-400">$ </span> : null}
-            <AnsiText text={frame.content || " "} />
-          </div>
-        ))
-      )}
+      ) : null}
+      {transcript.after.map((frame, index) => (
+        <div key={index} className={cn("whitespace-pre-wrap break-words", terminalStreamClass(frame.stream))}>
+          {frame.stream === "stdin" ? <span className="text-emerald-400">$ </span> : null}
+          <AnsiText text={frame.content || " "} />
+        </div>
+      ))}
     </div>
   )
 }

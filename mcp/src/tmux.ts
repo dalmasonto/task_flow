@@ -294,10 +294,13 @@ export function stripAnsi(raw: string): string {
  * spaces before a trailing reset are trimmed — otherwise `-e` output would make
  * an idle screen "change" on every capture and defeat change-detection.
  */
+/** Trim padding spaces that precede trailing SGR resets on one captured line. */
+function trimLinePadding(line: string): string {
+  return line.replace(/[ \t]+((?:\x1b\[[0-9;]*m)*)$/u, "$1");
+}
+
 export function normalizeSnapshot(raw: string, max = MAX_SNAPSHOT_CHARS): string {
-  const lines = raw
-    .split("\n")
-    .map((line) => line.replace(/[ \t]+((?:\x1b\[[0-9;]*m)*)$/u, "$1"));
+  const lines = raw.split("\n").map(trimLinePadding);
   while (lines.length > 0 && stripAnsi(lines[lines.length - 1]!).trim() === "") lines.pop();
   const joined = lines.join("\n");
   if (joined.length <= max) return joined;
@@ -305,6 +308,128 @@ export function normalizeSnapshot(raw: string, max = MAX_SNAPSHOT_CHARS): string
   // The cut can land mid-escape; drop a leading partial sequence so the stored
   // frame never starts with orphaned parameter bytes.
   return tail.replace(/^\[[0-9;]*[A-Za-z]/u, "");
+}
+
+/**
+ * Capture the pane's scrollback window (history + visible screen) as lines,
+ * escapes included. Used by the differ for NORMAL panes: `-J` unwraps joined
+ * lines so a wrapped command is one logical line. Capped to the newest
+ * {@link SCROLLBACK_LINES} lines and ~16k chars so a keyframe built from it
+ * stays under the backend's 20k frame cap.
+ */
+export const SCROLLBACK_LINES = 200;
+
+export async function captureScrollbackLines(target?: string): Promise<string[]> {
+  const args = ["capture-pane", "-p", "-e", "-J", "-S", `-${SCROLLBACK_LINES}`];
+  if (target) args.push("-t", target);
+  const { stdout } = await run("tmux", args, { maxBuffer: 4 * 1024 * 1024 });
+  const lines = stdout.split("\n").map(trimLinePadding);
+  while (lines.length > 0 && stripAnsi(lines[lines.length - 1]!).trim() === "") lines.pop();
+  const window = lines.slice(-SCROLLBACK_LINES);
+  while (window.length > 1 && window.join("\n").length > 16_000) window.shift();
+  return window;
+}
+
+/** Is the pane showing the alternate screen (a full-screen TUI)? */
+export async function paneAlternateOn(target?: string): Promise<boolean> {
+  const args = ["display-message", "-p"];
+  if (target) args.push("-t", target);
+  args.push("#{alternate_on}");
+  try {
+    const { stdout } = await run("tmux", args);
+    return stdout.trim() === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** How long a normal-pane transcript goes between keyframe snapshots. */
+export const KEYFRAME_INTERVAL_MS = 120_000;
+
+export type DiffPlan =
+  | { kind: "noop"; commit: () => void }
+  | { kind: "snapshot" | "append"; content: string; commit: () => void };
+
+/**
+ * #1493: decides what the mirror sends for one capture, so normal panes stream
+ * SCROLLBACK DIFFS instead of a fresh full snapshot every second.
+ *
+ * - Alternate-screen TUIs keep the snapshot model (there is no scrollback to
+ *   diff on the alternate buffer).
+ * - Normal panes: the newest line is the live prompt and mutates on every
+ *   keystroke, so it is HELD BACK — only lines above it are ever appended,
+ *   once a newer line has pushed them into history. Appends are the lines
+ *   that scrolled in since the last sent capture, found by suffix/prefix
+ *   overlap; a mismatch (clear, redraw, mode flip) or the periodic
+ *   keyframe interval falls back to a snapshot keyframe the transcript
+ *   continues from.
+ *
+ * `plan()` does not advance state — call `commit()` only after the send
+ * lands, so a failed/coalesced send re-plans identically next tick.
+ */
+export class PaneDiffer {
+  private sentLines: string[] | null = null;
+  private lastKeyframeAt = 0;
+  private lastAlternateScreen: string | null = null;
+
+  plan(screen: string, scrollbackLines: string[], alternate: boolean, now = Date.now()): DiffPlan {
+    if (alternate) {
+      if (screen === this.lastAlternateScreen) return { kind: "noop", commit: () => {} };
+      return {
+        kind: "snapshot",
+        content: screen,
+        commit: () => {
+          this.lastAlternateScreen = screen;
+          this.sentLines = null;
+        },
+      };
+    }
+
+    const candidate = scrollbackLines.slice(0, -1).slice(-400);
+    const keyframe = () => {
+      const content = candidate.length > 0 ? candidate.join("\n") : screen;
+      return {
+        kind: "snapshot" as const,
+        content,
+        commit: () => {
+          this.sentLines = candidate;
+          this.lastKeyframeAt = now;
+          this.lastAlternateScreen = null;
+        },
+      };
+    };
+
+    if (this.sentLines === null || now - this.lastKeyframeAt >= KEYFRAME_INTERVAL_MS) return keyframe();
+    if (candidate.length === 0) return this.sentLines.length === 0 ? { kind: "noop", commit: () => {} } : keyframe();
+
+    const overlap = suffixPrefixOverlap(this.sentLines, candidate);
+    if (overlap === 0 && this.sentLines.length > 0) return keyframe();
+    const appended = candidate.slice(overlap);
+    if (appended.length === 0) return { kind: "noop", commit: () => {} };
+    return {
+      kind: "append",
+      content: appended.join("\n"),
+      commit: () => {
+        this.sentLines = candidate;
+      },
+    };
+  }
+}
+
+/** Largest k with `prev`'s last k lines equal to `next`'s first k lines. */
+export function suffixPrefixOverlap(prev: string[], next: string[]): number {
+  const max = Math.min(prev.length, next.length);
+  for (let k = max; k > 0; k -= 1) {
+    let match = true;
+    for (let i = 0; i < k; i += 1) {
+      if (prev[prev.length - k + i] !== next[i]) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return k;
+  }
+  return 0;
 }
 
 /**
@@ -602,7 +727,6 @@ export function startMirrorLoop(options: MirrorLoopOptions): () => void {
   const { client, session, target } = options;
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
   const log = options.log ?? (() => {});
-  let lastSent: string | null = null;
   let lastNotifiedMessageId = 0;
   let stopped = false;
 
@@ -628,35 +752,43 @@ export function startMirrorLoop(options: MirrorLoopOptions): () => void {
   let lastSentAt = 0;
   let lastContactAt = Date.now();
   let inFlight = false;
+  // #1493: normal panes diff their scrollback; alternate-screen TUIs snapshot.
+  const differ = new PaneDiffer();
 
   const tick = async () => {
     if (stopped || inFlight) return;
     try {
+      const alternate = await paneAlternateOn(target);
       const current = await capturePane(target);
+      const scrollback = alternate ? [] : await captureScrollbackLines(target);
       const now = Date.now();
-      const changed = current !== lastSent;
+      const plan = differ.plan(current, scrollback, alternate, now);
+      const changed = plan.kind !== "noop";
 
       if (changed && now - lastSentAt >= MIN_SEND_INTERVAL_MS) {
         inFlight = true;
         try {
-          await client.appendFrame(session, { stream: "snapshot", content: current });
+          await client.appendFrame(session, {
+            stream: plan.kind === "snapshot" ? "snapshot" : "stdout",
+            content: plan.content,
+          });
         } finally {
           inFlight = false;
         }
         // Only mark it sent AFTER the write lands: a failed send must stay
         // pending so the next tick retries rather than silently dropping it.
-        lastSent = current;
+        plan.commit();
         lastSentAt = now;
         lastContactAt = now;
-      } else if (!changed && now - lastContactAt >= HEARTBEAT_INTERVAL_MS) {
+      } else if (plan.kind === "noop" && now - lastContactAt >= HEARTBEAT_INTERVAL_MS) {
         // Quiet screen: the only reason to touch the network is liveness.
         await client.heartbeat(session, "busy");
         lastContactAt = now;
       }
-      // A change seen too soon after the last send is NOT dropped — `lastSent`
-      // is unchanged, so the next eligible tick sends the newest capture. That
-      // trailing send is what stops the view freezing on a stale screen when
-      // activity stops abruptly.
+      // A change seen too soon after the last send is NOT dropped — the plan
+      // is not committed, so the next eligible tick re-plans from the newest
+      // capture. That trailing send is what stops the view freezing on a
+      // stale screen when activity stops abruptly.
 
       if (options.notify) await notifyIfUnread();
     } catch (err) {
@@ -750,7 +882,7 @@ export async function runTmuxMirror(options: TmuxOptions = {}): Promise<number> 
   }
 
   log(`Mirroring ${label} → ${resolved.server} as "${resolved.displayName}" (session ${session}).`);
-  log(`Sending a snapshot whenever the screen changes, every ${intervalMs}ms. Ctrl-C to stop.`);
+  log(`Mirroring the pane every ${intervalMs}ms — scrollback diffs for normal panes, snapshots for full-screen TUIs. Ctrl-C to stop.`);
   if (options.notify) {
     log(
       options.notifySubmit
@@ -759,14 +891,14 @@ export async function runTmuxMirror(options: TmuxOptions = {}): Promise<number> 
     );
   }
 
-  let lastSent: string | null = null;
   let sent = 0;
   let stopping = false;
+  const differ = new PaneDiffer();
 
   const stop = async (signal: string) => {
     if (stopping) return;
     stopping = true;
-    log(`\n${signal} — closing session ${session} (${sent} snapshot${sent === 1 ? "" : "s"} sent).`);
+    log(`\n${signal} — closing session ${session} (${sent} frame${sent === 1 ? "" : "s"} sent).`);
     try {
       await client.closeSession(session);
     } catch {
@@ -808,10 +940,16 @@ export async function runTmuxMirror(options: TmuxOptions = {}): Promise<number> 
   for (;;) {
     if (stopping) return 0;
     try {
+      const alternate = await paneAlternateOn(options.target);
       const current = await capturePane(options.target);
-      if (current !== lastSent) {
-        await client.appendFrame(session, { stream: "snapshot", content: current });
-        lastSent = current;
+      const scrollback = alternate ? [] : await captureScrollbackLines(options.target);
+      const plan = differ.plan(current, scrollback, alternate);
+      if (plan.kind !== "noop") {
+        await client.appendFrame(session, {
+          stream: plan.kind === "snapshot" ? "snapshot" : "stdout",
+          content: plan.content,
+        });
+        plan.commit();
         sent += 1;
       } else {
         await client.heartbeat(session, "busy");

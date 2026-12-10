@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { capturePaneArgs, normalizeSnapshot, sanitizeForPane, buildNotice, detectTmuxPane, choosePane } from "./tmux.js";
+import { KEYFRAME_INTERVAL_MS, PaneDiffer, capturePaneArgs, normalizeSnapshot, sanitizeForPane, buildNotice, detectTmuxPane, choosePane, suffixPrefixOverlap } from "./tmux.js";
 
 describe("normalizeSnapshot", () => {
   // A TUI pads the screen to its full height. Keeping that padding would make
@@ -48,6 +48,83 @@ describe("normalizeSnapshot", () => {
     expect(out.endsWith("NEWEST")).toBe(true);
     expect(out.startsWith("\u001b")).toBe(false);
     expect(out.startsWith("[")).toBe(false);
+  });
+});
+
+describe("suffixPrefixOverlap", () => {
+  it("finds the scroll window shared by two captures", () => {
+    expect(suffixPrefixOverlap(["a", "b", "c"], ["b", "c", "d"])).toBe(2);
+    expect(suffixPrefixOverlap(["a", "b"], ["a", "b"])).toBe(2);
+    expect(suffixPrefixOverlap(["a"], ["b"])).toBe(0);
+    expect(suffixPrefixOverlap([], ["b"])).toBe(0);
+  });
+});
+
+// #1493: normal panes append scrolled-in lines; the volatile prompt line is
+// never sent until it scrolls into history; mismatches and the keyframe
+// interval resync with a snapshot. Alternate-screen TUIs always snapshot.
+describe("PaneDiffer", () => {
+  it("first normal capture is a keyframe WITHOUT the volatile last line", () => {
+    const d = new PaneDiffer();
+    const plan = d.plan("screen", ["$ ls", "file.txt", "$ "], false, 0);
+    expect(plan.kind).toBe("snapshot");
+    if (plan.kind === "snapshot") expect(plan.content).toBe("$ ls\nfile.txt");
+  });
+
+  it("appends lines that scrolled in, and holds the prompt line back while typing", () => {
+    const d = new PaneDiffer();
+    d.plan("s", ["$ ls", "file.txt", "$ "], false, 0).commit();
+
+    // Typing at the prompt changes only the last line: nothing to send.
+    const typing = d.plan("s2", ["$ ls", "file.txt", "$ ec"], false, 1000);
+    expect(typing.kind).toBe("noop");
+
+    // Enter: the command + its output scroll in; the new prompt is held back.
+    const ran = d.plan("s3", ["$ ls", "file.txt", "$ echo hi", "hi", "$ "], false, 2000);
+    expect(ran.kind).toBe("append");
+    if (ran.kind === "append") expect(ran.content).toBe("$ echo hi\nhi");
+    ran.commit();
+
+    // Nothing new since (same capture re-planned after commit): noop.
+    expect(d.plan("s3", ["$ ls", "file.txt", "$ echo hi", "hi", "$ "], false, 3000).kind).toBe("noop");
+  });
+
+  it("does not advance state until commit — a coalesced send re-plans identically", () => {
+    const d = new PaneDiffer();
+    d.plan("s", ["a", "prompt"], false, 0).commit();
+    const cur = ["a", "b", "prompt"];
+    const p1 = d.plan("s2", cur, false, 1000);
+    const p2 = d.plan("s2", cur, false, 2000);
+    expect(p1.kind).toBe("append");
+    expect(p2).toMatchObject({ kind: "append", content: "b" });
+  });
+
+  it("a mismatch (clear/redraw) falls back to a keyframe", () => {
+    const d = new PaneDiffer();
+    d.plan("s", ["a", "b", "prompt"], false, 0).commit();
+    const plan = d.plan("s2", ["totally", "different", "prompt"], false, 1000);
+    expect(plan.kind).toBe("snapshot");
+    if (plan.kind === "snapshot") expect(plan.content).toBe("totally\ndifferent");
+  });
+
+  it("rekeys after the keyframe interval even when lines merely append", () => {
+    const d = new PaneDiffer();
+    d.plan("s", ["a", "prompt"], false, 0).commit();
+    const plan = d.plan("s2", ["a", "b", "prompt"], false, KEYFRAME_INTERVAL_MS + 1);
+    expect(plan.kind).toBe("snapshot");
+  });
+
+  it("alternate screen always snapshots whole screens, deduped by content", () => {
+    const d = new PaneDiffer();
+    const p1 = d.plan("TUI v1", [], true, 0);
+    expect(p1.kind).toBe("snapshot");
+    p1.commit();
+    expect(d.plan("TUI v1", [], true, 1000).kind).toBe("noop");
+    const p3 = d.plan("TUI v2", [], true, 2000);
+    expect(p3.kind).toBe("snapshot");
+    // Leaving the alternate screen starts a fresh normal transcript.
+    const back = d.plan("shell", ["$ ",], false, 3000);
+    expect(back.kind).toBe("snapshot");
   });
 });
 

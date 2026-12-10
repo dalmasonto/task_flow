@@ -12,6 +12,7 @@ import { sendTerminalKey, sendTerminalText } from "@/lib/taskflow-api"
 import { cn } from "@/lib/utils"
 import type { AgentTerminalSessionView } from "@/lib/workspace-view"
 import { AnsiText } from "@/components/chat/ansi-text"
+import { transcriptAfterSnapshot } from "@/lib/terminal-frames"
 
 /// #180: the longest line the server accepts.
 const MAX_LINE = 1000
@@ -66,6 +67,8 @@ export function ChatTerminal({
     for (let i = (frames?.length ?? 0) - 1; i >= 0; i -= 1) if (frames![i]?.stream === "snapshot") return frames![i]!
     return null
   }, [frames])
+  // #1493: diff appends after the keyframe continue its transcript.
+  const afterSnapshot = useMemo(() => transcriptAfterSnapshot(frames ?? []).after, [frames])
 
   useLayoutEffect(() => {
     const el = screen.current
@@ -173,16 +176,17 @@ export function ChatTerminal({
           >
             {snapshot ? (
               <pre className="font-mono whitespace-pre"><AnsiText text={snapshot.content} /></pre>
-            ) : session.frames.length ? (
-              session.frames.map((f, i) => (
+            ) : null}
+            {afterSnapshot.length ? (
+              afterSnapshot.map((f, i) => (
                 <div key={i} className={cn("break-words whitespace-pre-wrap", f.stream === "stderr" && "text-rose-400", f.stream === "system" && "text-zinc-500 italic", f.stream === "stdin" && "text-emerald-300")}>
                   {f.stream === "stdin" ? <span className="text-emerald-500">❯ </span> : null}
                   <AnsiText text={f.content || " "} />
                 </div>
               ))
-            ) : (
+            ) : !snapshot ? (
               <p className="text-zinc-500">Waiting for the first frame…</p>
-            )}
+            ) : null}
           </div>
           {!pinned ? (
             <Button size="sm" variant="secondary" className="absolute right-4 bottom-3 shadow-md" onClick={() => setPinned(true)}>
