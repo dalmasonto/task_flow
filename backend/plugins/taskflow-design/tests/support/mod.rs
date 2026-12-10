@@ -165,6 +165,7 @@ impl TestApp {
                 github_linked_by: None,
                 github_default_branch: None,
                 github_auto_mirror: false,
+                block_on_failing_ci: false,
                 agent_instructions_markdown: None,
                 agent_instructions_updated_at: None,
                 created_at: None,

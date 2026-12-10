@@ -445,6 +445,7 @@ pub async fn get_status(
         "can_publish": can_publish,
         "post_as_me": post_as_me,
         "auto_mirror": project.github_auto_mirror,
+        "block_on_failing_ci": project.block_on_failing_ci,
     })))
 }
 
@@ -480,6 +481,32 @@ pub async fn set_auto_mirror(
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "store"))?;
 
     Ok(Json(json!({ "auto_mirror": input.enabled })))
+}
+
+/// #1128 `POST /api/taskflow/github/projects/{project}/block-failing-ci` `{ "enabled": bool }`
+/// — owner/admin toggle: refuse approvals while a task's cached CI is failing.
+pub async fn set_block_failing_ci(
+    CurrentIdentity(identity): CurrentIdentity,
+    Path(project_id): Path<i64>,
+    Json(input): Json<AutoMirrorBody>,
+) -> Result<Json<Value>, ApiError> {
+    let user_id: i64 = identity
+        .pk()
+        .map_err(|_| err(StatusCode::BAD_REQUEST, "identity"))?;
+    require_admin(user_id, identity.is_superuser, project_id).await?;
+
+    TaskflowProject::objects()
+        .filter(taskflow_project::ID.eq(project_id))
+        .update_values(
+            json!({ "block_on_failing_ci": input.enabled })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "store"))?;
+
+    Ok(Json(json!({ "block_on_failing_ci": input.enabled })))
 }
 
 #[derive(Deserialize)]

@@ -95,3 +95,25 @@ async fn link_validation_refuses_and_writes_nothing() {
     assert_eq!(stored.github_pr_number, None);
     assert_eq!(stored.ci_state, None);
 }
+
+// #1128 slice C: the owner/admin toggle for the approval gate.
+#[tokio::test(flavor = "multi_thread")]
+async fn block_failing_ci_toggle_is_owner_admin_only() {
+    let app = TestApp::with_owner_token("owner-tok").await;
+    let owner = app.owner_user();
+    let project = seed_project_linked(owner.id, "acme/widgets").await;
+    seed_member(project, owner.id, TaskflowProjectRole::Owner).await;
+    let path = format!("/api/taskflow/github/projects/{project}/block-failing-ci");
+
+    let on = app.post_body_as(owner.id, &path, json!({ "enabled": true })).await;
+    assert_eq!(on.status(), 200, "{}", on.text());
+    assert_eq!(on.json()["block_on_failing_ci"], json!(true));
+
+    let member = app.create_user().await;
+    seed_member(project, member.id, TaskflowProjectRole::Developer).await;
+    let denied = app.post_body_as(member.id, &path, json!({ "enabled": false })).await;
+    assert_eq!(denied.status(), 403, "{}", denied.text());
+
+    let status = app.get_as(owner.id, &format!("/api/taskflow/github/projects/{project}/status")).await;
+    assert_eq!(status.json()["block_on_failing_ci"], json!(true), "the toggle persisted and rides the status read");
+}

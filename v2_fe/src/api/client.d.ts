@@ -547,6 +547,8 @@ export interface TaskflowProject {
   github_linked_by: number | null;
   github_default_branch: string | null;
   github_auto_mirror: boolean;
+  /** #1128: refuse approvals while a task's cached CI state is failing. Hand-added until the client is regenerated. */
+  block_on_failing_ci?: boolean;
   agent_instructions_markdown: string | null;
   agent_instructions_updated_at: string | null;
   created_at: string | null;

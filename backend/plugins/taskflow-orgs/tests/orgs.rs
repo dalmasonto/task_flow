@@ -53,7 +53,7 @@ async fn a_new_project_lands_in_its_owners_personal_org_and_the_backfill_follows
             id: 0, name: format!("Bulk {n}"), slug: format!("bulk-{n}"), description_markdown: String::new(),
             repository_url: None, default_api_base_url: None, status: taskflow_projects::models::TaskflowProjectStatus::Active,
             owner: Some(umbral::orm::ForeignKey::new(bulk_owner)), github_repo: None, github_linked_by: None,
-            github_default_branch: None, github_auto_mirror: false, agent_instructions_markdown: None,
+            github_default_branch: None, github_auto_mirror: false, block_on_failing_ci: false, agent_instructions_markdown: None,
             agent_instructions_updated_at: None, created_at: None, updated_at: None,
         }])
         .await

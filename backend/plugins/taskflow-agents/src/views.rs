@@ -4404,6 +4404,58 @@ async fn adopt_design_history(project_id: i64, room_id: i64) -> Result<u64, Stat
     Ok(moved)
 }
 
+/// #1128 slice C: the optional CI approval gate. When the project opts in
+/// (`block_on_failing_ci`) and this task's CACHED verdict is `failing`, an
+/// approval is refused with 409 `checks_failing` — before any review row
+/// exists, so a retry after fixing CI records exactly one review.
+/// Changes-requested is never gated; pending/missing verdicts don't block.
+async fn ci_approval_refusal(
+    task: &TaskflowTask,
+    decision: TaskflowReviewDecision,
+) -> Option<(StatusCode, Json<serde_json::Value>)> {
+    if !matches!(decision, TaskflowReviewDecision::Approved) || task.ci_state.as_deref() != Some("failing") {
+        return None;
+    }
+    let project = match TaskflowProject::objects()
+        .filter(taskflow_project::ID.eq(task.project.id()))
+        .first()
+        .await
+    {
+        Ok(Some(p)) => p,
+        Ok(None) => return None,
+        Err(e) => {
+            tracing::warn!(task = task.id, error = %e, "ci gate: project load failed; approval not gated");
+            return None;
+        }
+    };
+    if !project.block_on_failing_ci {
+        return None;
+    }
+    let failing: Vec<String> = task
+        .ci_failing_json
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(raw).ok())
+        .unwrap_or_default();
+    let names = if failing.is_empty() {
+        "there are failing checks".to_string()
+    } else {
+        format!("CI is failing ({})", failing.join(", "))
+    };
+    Some((
+        StatusCode::CONFLICT,
+        Json(json!({
+            "error": "checks_failing",
+            "detail": format!("{names} — this project's setting blocks approval while CI fails. Fix the checks (or turn the setting off) and approve again."),
+            "ci": {
+                "state": "failing",
+                "url": task.ci_url.clone().or_else(|| task.github_pr_url.clone()),
+                "checked_at": task.ci_checked_at,
+                "failing": failing,
+            },
+        })),
+    ))
+}
+
 /// The shared core of both review routes. Records the review, transitions the
 /// task, reports back to the assigned agent, and logs the activity — the only
 /// difference between the human and agent routes is the resolved reviewer
@@ -4604,8 +4656,8 @@ pub async fn review_task(
     RequireAuth(user_id): RequireAuth<i64>,
     Path(task_id): Path<i64>,
     Json(input): Json<ReviewInput>,
-) -> Result<Response, StatusCode> {
-    let task = load_task(task_id).await?;
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    let task = load_task(task_id).await.map_err(|s| (s, Json(json!({}))))?;
 
     // Access gate: an ACTIVE project member of the task's project, read from the
     // table, never trusted from the request. Absent → 403. Mirrors `send_message`.
@@ -4617,8 +4669,13 @@ pub async fn review_task(
         )
         .first()
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .ok_or(StatusCode::FORBIDDEN)?;
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({}))))?
+        .ok_or((StatusCode::FORBIDDEN, Json(json!({}))))?;
+
+    // #1128: the optional CI gate runs before anything is recorded.
+    if let Some(refusal) = ci_approval_refusal(&task, input.decision).await {
+        return Err(refusal);
+    }
 
     apply_review(
         task,
@@ -4629,6 +4686,7 @@ pub async fn review_task(
         input,
     )
     .await
+    .map_err(|s| (s, Json(json!({}))))
 }
 
 /// `POST /api/taskflow/tasks/{task}/agent/review` (agent-authed) — the agent
@@ -4639,9 +4697,16 @@ pub async fn review_task_as_agent(
     RequireAgent(agent): RequireAgent,
     Path(task_id): Path<i64>,
     Json(input): Json<ReviewInput>,
-) -> Result<Response, CapabilityError> {
-    agent.require(crate::scopes::REVIEWS_WRITE)?;
-    let task = load_task_in_project(task_id, agent.project_id).await?;
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    agent.require(crate::scopes::REVIEWS_WRITE).map_err(|e| e.into_status_json())?;
+    let task = load_task_in_project(task_id, agent.project_id)
+        .await
+        .map_err(|s| (s, Json(json!({}))))?;
+    // #1128: the same CI gate as the human route, with its JSON body intact
+    // so the MCP surfaces `checks_failing` + the failing names to the agent.
+    if let Some(refusal) = ci_approval_refusal(&task, input.decision).await {
+        return Err(refusal);
+    }
     apply_review(
         task,
         TaskflowChannelMemberKind::Agent,
@@ -4651,7 +4716,7 @@ pub async fn review_task_as_agent(
         input,
     )
     .await
-    .map_err(Into::into)
+    .map_err(|s| (s, Json(json!({}))))
 }
 
 // ---------------------------------------------------------------------------

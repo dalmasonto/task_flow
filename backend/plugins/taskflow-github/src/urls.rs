@@ -60,5 +60,10 @@ pub fn router(deps: GithubDeps) -> Router {
             "/api/taskflow/github/projects/{project}/auto-mirror",
             post(views::set_auto_mirror),
         )
+        // #1128: owner/admin toggle — block approvals while CI is failing.
+        .route(
+            "/api/taskflow/github/projects/{project}/block-failing-ci",
+            post(views::set_block_failing_ci),
+        )
         .with_state(deps)
 }

@@ -109,6 +109,12 @@ pub struct TaskflowProject {
     /// setting. Only comment actions mirror, never every activity.
     #[umbral(default = "false")]
     pub github_auto_mirror: bool,
+    /// #1128: when true, approving a review while the task's cached CI state
+    /// is `failing` is refused (409 `checks_failing`); changes-requested is
+    /// never blocked. Off by default — the toggle is the github plugin's
+    /// owner/admin endpoint, like auto-mirror.
+    #[umbral(default = "false")]
+    pub block_on_failing_ci: bool,
     /// #616: instructions (markdown) every agent in the project reads through
     /// `whoami`, beside its own role instructions. `privileged`: auto-REST
     /// strips it, and the only writer is the owner/admin-gated

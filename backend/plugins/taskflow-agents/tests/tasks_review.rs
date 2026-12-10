@@ -448,3 +448,101 @@ async fn human_review_notifies_the_operator_agent_when_not_assigned() {
     assert!(msg.body_markdown.contains("changes requested"));
     assert!(msg.body_markdown.contains("tweak X"));
 }
+
+// #1128 slice C: the optional gate — with `block_on_failing_ci` on, approving
+// while the cached CI state is failing is a 409 `checks_failing` BEFORE any
+// review row exists; changes-requested is never blocked; rule off and
+// passing both approve normally. The agent route carries the same JSON body.
+#[tokio::test(flavor = "multi_thread")]
+async fn ci_gate_blocks_approval_only_when_the_project_opts_in() {
+    use taskflow_projects::models::{TaskflowProject, taskflow_project};
+
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (builder_key, _builder) = mint_agent(&app, user, project, "Builder", "main").await;
+    let (reviewer_key, _reviewer) = mint_agent(&app, user, project, "Reviewer", "review").await;
+
+    async fn make_task(app: &TestApp, key: &str, title: &str) -> i64 {
+        let id = app
+            .post_as_agent(key, "/api/taskflow/agents/tasks", json!({ "title": title, "claim": true }))
+            .await
+            .json()
+            .await["id"]
+            .as_i64()
+            .unwrap();
+        app.post_as_agent(key, &format!("/api/taskflow/agents/tasks/{id}/status"), json!({ "status": "partial_done" }))
+            .await;
+        id
+    }
+    async fn set_ci(task_id: i64, state: Option<&str>) {
+        let mut task = TaskflowTask::objects()
+            .filter(taskflow_task::ID.eq(task_id))
+            .first()
+            .await
+            .unwrap()
+            .expect("task");
+        task.ci_state = state.map(str::to_string);
+        task.ci_failing_json = Some("[\"lint\",\"test\"]".to_string());
+        TaskflowTask::objects().save(task).await.unwrap();
+    }
+    async fn set_block(on: bool, project: i64) {
+        let mut p = TaskflowProject::objects()
+            .filter(taskflow_project::ID.eq(project))
+            .first()
+            .await
+            .unwrap()
+            .expect("project");
+        p.block_on_failing_ci = on;
+        TaskflowProject::objects().save(p).await.unwrap();
+    }
+    async fn status_of(task_id: i64) -> TaskflowTaskStatus {
+        TaskflowTask::objects().filter(taskflow_task::ID.eq(task_id)).first().await.unwrap().unwrap().status
+    }
+
+    // Rule ON + failing: human approval refused, nothing recorded.
+    set_block(true, project).await;
+    let t1 = make_task(&app, &builder_key, "Gated").await;
+    set_ci(t1, Some("failing")).await;
+    let refused = app
+        .post_as(user, &format!("/api/taskflow/tasks/{t1}/review"), json!({ "decision": "approved" }))
+        .await;
+    assert_eq!(refused.status(), 409, "{}", refused.text());
+    let refused = refused.json().await;
+    assert_eq!(refused["error"], json!("checks_failing"));
+    assert_eq!(refused["ci"]["failing"], json!(["lint", "test"]));
+    assert_eq!(count_reviews(t1).await, 0, "no review row was recorded");
+    assert_eq!(status_of(t1).await, TaskflowTaskStatus::PartialDone, "status untouched");
+
+    // Changes-requested is never blocked by the gate.
+    let asked = app
+        .post_as(user, &format!("/api/taskflow/tasks/{t1}/review"), json!({ "decision": "changes_requested", "body_markdown": "fix CI" }))
+        .await;
+    assert_eq!(asked.status(), 200, "{}", asked.text());
+    assert_eq!(count_reviews(t1).await, 1);
+
+    // Rule OFF + failing: approval goes through.
+    set_block(false, project).await;
+    let t2 = make_task(&app, &builder_key, "Ungated").await;
+    set_ci(t2, Some("failing")).await;
+    let ok = app.post_as(user, &format!("/api/taskflow/tasks/{t2}/review"), json!({ "decision": "approved" })).await;
+    assert_eq!(ok.status(), 200, "{}", ok.text());
+
+    // Rule ON + passing: approval goes through.
+    set_block(true, project).await;
+    let t3 = make_task(&app, &builder_key, "Passing").await;
+    set_ci(t3, Some("passing")).await;
+    let ok = app.post_as(user, &format!("/api/taskflow/tasks/{t3}/review"), json!({ "decision": "approved" })).await;
+    assert_eq!(ok.status(), 200, "{}", ok.text());
+
+    // The agent route carries the same structured refusal.
+    let t4 = make_task(&app, &builder_key, "Agent gated").await;
+    set_ci(t4, Some("failing")).await;
+    let refused = app
+        .post_as_agent(&reviewer_key, &format!("/api/taskflow/tasks/{t4}/agent/review"), json!({ "decision": "approved" }))
+        .await;
+    assert_eq!(refused.status(), 409, "{}", refused.text());
+    assert_eq!(refused.json().await["error"], json!("checks_failing"));
+    assert_eq!(count_reviews(t4).await, 0);
+}

@@ -11,7 +11,7 @@
 /// request's link opens the diff or PR instead.
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
-import { CheckCheckIcon, ChevronLeftIcon, ChevronRightIcon, CircleCheckIcon, CircleXIcon, ExternalLinkIcon, FileTextIcon, GitPullRequestIcon } from "lucide-react"
+import { CheckCheckIcon, ChevronLeftIcon, ChevronRightIcon, CircleCheckIcon, CircleXIcon, ClockIcon, ExternalLinkIcon, FileTextIcon, GitPullRequestIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import type { TaskflowReviewRequest, TaskflowTask } from "@/api/client"
@@ -34,6 +34,7 @@ import { StatusChip } from "../components/status-chip"
 import { timeAgo } from "../lib/time"
 import { V3Shell } from "../shell/V3Shell"
 import { fetchTaskEvidence, type Evidence } from "../tasks/task-api"
+import { ciSummary } from "../tasks/task-logic"
 import { useWorkspace } from "../workspace"
 import { unnamedInReview } from "./reviews-logic"
 import { TaskLink } from "../components/task-link"
@@ -63,6 +64,43 @@ async function fetchRequests(filter: Record<string, unknown>, page: number, size
 async function cancelRequest(id: number): Promise<void> {
   const res = await fetch(`${API_BASE_URL}/api/taskflow/review-requests/${id}/cancel`, withBearer({ method: "POST" }))
   if (!res.ok) throw new Error(`Couldn't cancel the request (${res.status}).`)
+}
+
+/// #1128: the cached, server-verified CI verdict for this task, beside the
+/// self-reported evidence chips (kept visibly distinct). Renders nothing
+/// until GitHub has answered for the task.
+function CiChip({ task }: { task: number }) {
+  const { live } = useWorkspace()
+  const raw = (live?.tasks ?? []).find((t) => t.id === task)
+  const ci = ciSummary(raw)
+  if (!ci) return null
+  const icon =
+    ci.state === "failing" ? (
+      <CircleXIcon className="size-3.5 text-failed" aria-hidden />
+    ) : ci.state === "pending" ? (
+      <ClockIcon className="size-3.5 text-muted-foreground" aria-hidden />
+    ) : (
+      <CircleCheckIcon className="size-3.5 text-done" aria-hidden />
+    )
+  const cls = "inline-flex max-w-full items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs"
+  const chip = (
+    <>
+      {icon}
+      <span className="truncate">{ci.label}</span>
+      <span className="shrink-0 text-muted-foreground">from GitHub</span>
+    </>
+  )
+  return (
+    <div className="mt-3 flex flex-wrap gap-2">
+      {ci.url ? (
+        <a href={ci.url} target="_blank" rel="noreferrer noopener" className={cn(cls, "hover:bg-accent")}>
+          {chip}
+        </a>
+      ) : (
+        <span className={cls}>{chip}</span>
+      )}
+    </div>
+  )
 }
 
 function EvidenceChips({ task }: { task: number }) {
@@ -344,6 +382,7 @@ export function ReviewsPage() {
                                 <MarkdownRenderer content={r.focus_markdown} className="inline text-sm [&>p]:inline" />
                               </div>
                             ) : null}
+                            <CiChip task={r.task} />
                             <EvidenceChips task={r.task} />
                             {r.status === "open" && forMe ? (
                               <Decide
