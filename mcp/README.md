@@ -186,4 +186,4 @@ SMOKE_SERVER=http://localhost:8000 SMOKE_KEY=tfk_… node scripts/smoke.mjs
 
 ## License
 
-Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+Open source under the [MIT License](LICENSE) — free to use, copy and distribute, commercially or not.
