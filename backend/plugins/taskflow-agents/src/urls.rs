@@ -330,6 +330,8 @@ pub fn router() -> Router {
             "/api/taskflow/agents/tasks/{task}/relations",
             post(views::create_relation_as_agent),
         )
+        // #1057: multi-keyword search over tasks/messages the agent may see.
+        .route("/api/taskflow/agents/search", get(views::search_as_agent))
         // Human-authed: send one key to an agent's terminal. Broadcast on the
         // project's terminal_inputs realtime group; the target agent's mirror
         // types it into its pane. Allowlisted keys only.

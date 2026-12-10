@@ -641,3 +641,114 @@ async fn agent_relation_create_is_cycle_guarded() {
         .await;
     assert_eq!(stray.status(), 400, "{}", stray.text());
 }
+
+/// Seed a task with searchable text (#1057).
+async fn seed_task_text(project: i64, title: &str, description: Option<&str>) -> i64 {
+    TaskflowTask::objects()
+        .create(TaskflowTask {
+            id: 0,
+            project: ForeignKey::new(project),
+            title: title.to_string(),
+            description_markdown: description.map(str::to_string),
+            notes_markdown: None,
+            status: TaskflowTaskStatus::NotStarted,
+            priority: TaskflowTaskPriority::Normal,
+            sort_order: 0,
+            created_by: None,
+            created_by_agent_id: None,
+            assigned_user: None,
+            assigned_agent_id: None,
+            operator_user: None,
+            operator_agent_id: None,
+            review_gate: None,
+            estimate_minutes: None,
+            assignee_label: None,
+            due_at: None,
+            closed_at: None,
+            github_issue_number: None,
+            github_issue_url: None,
+            created_at: None,
+            github_repo: None,
+            updated_at: None,
+            status_column: None,
+        })
+        .await
+        .expect("create task")
+        .id
+}
+
+// #1057: multi-keyword search — any/all semantics, tasks by default,
+// messages only where visible (roster/public), minimal hits with snippets.
+#[tokio::test]
+async fn search_tasks_and_messages() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (key, me) = mint_agent(&app, user, project, "Builder", "main").await;
+
+    let alpha_only = seed_task_text(project, "Alpha board", None).await;
+    let both = seed_task_text(project, "Alpha work", Some("the beta rollout plan")).await;
+    let beta_only = seed_task_text(project, "Beta", None).await;
+    let other_project = seed_project().await;
+    seed_task_text(other_project, "Alpha foreign", None).await;
+
+    let search = |qs: &str| {
+        let key = key.clone();
+        let qs = qs.to_string();
+        let app = &app;
+        async move {
+            let resp = app.get_as_agent(&key, &format!("/api/taskflow/agents/search?{qs}")).await;
+            assert_eq!(resp.status(), 200, "qs={qs}: {}", resp.text());
+            resp.json().await
+        }
+    };
+    let hit_ids = |body: &serde_json::Value| -> Vec<i64> {
+        body["tasks"]["hits"].as_array().unwrap().iter().map(|h| h["id"].as_i64().unwrap()).collect()
+    };
+
+    // Default corpus is tasks; any-keyword matches on the first round.
+    let any = search("q=alpha,beta").await;
+    assert!(any.get("messages").is_none(), "default is tasks only");
+    assert_eq!(hit_ids(&any), vec![alpha_only, both, beta_only], "one round, every keyword: {any}");
+    // Case-insensitive.
+    let upper = search("q=ALPHA").await;
+    assert_eq!(hit_ids(&upper), vec![alpha_only, both]);
+    // match=all needs every keyword somewhere in the row.
+    let all = search("q=alpha,beta&match=all").await;
+    assert_eq!(hit_ids(&all), vec![both], "alpha in title + beta in description: {all}");
+    // Snippets: title-only hits snippet the description channel (null), a
+    // description hit snippets around the match; matched_keywords ride along.
+    let both_hit = all["tasks"]["hits"].as_array().unwrap()[0].clone();
+    assert_eq!(both_hit["matched_keywords"], json!(["alpha", "beta"]));
+    assert!(both_hit["snippet"].as_str().unwrap().contains("beta rollout"));
+    // Validation.
+    for qs in ["", "q=", "q=alpha&match=some", "q=alpha&in=widgets"] {
+        let resp = app.get_as_agent(&key, &format!("/api/taskflow/agents/search?{qs}")).await;
+        assert_eq!(resp.status(), 400, "qs={qs} must be rejected");
+    }
+
+    // Messages: the public room shows; a DM the agent is not rostered into
+    // never does; a rostered DM does.
+    let room = seed_channel_of_kind(project, TaskflowChannelKind::Project).await;
+    let public_msg = seed_message(project, room).await;
+    let secret_dm = seed_channel_of_kind(project, TaskflowChannelKind::Direct).await;
+    seed_message(project, secret_dm).await;
+    let my_dm = seed_channel_of_kind(project, TaskflowChannelKind::Direct).await;
+    app.add_agent_to_channel_roster(project, my_dm, me).await;
+    let rostered_msg = seed_message(project, my_dm).await;
+
+    let msgs = search("q=seeded&in=messages").await;
+    let msg_ids: Vec<i64> = msgs["messages"]["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["id"].as_i64().unwrap())
+        .collect();
+    assert!(msg_ids.contains(&public_msg), "public room hit: {msgs}");
+    assert!(msg_ids.contains(&rostered_msg), "rostered DM hit");
+    assert_eq!(msg_ids.len(), 2, "the unrostered DM never surfaces: {msg_ids:?}");
+    let hit = msgs["messages"]["hits"].as_array().unwrap().iter().find(|h| h["id"] == json!(public_msg)).unwrap();
+    assert!(hit["snippet"].as_str().unwrap().contains("seeded message"), "bounded snippet, not the row: {hit}");
+    assert_eq!(hit["matched_keywords"], json!(["seeded"]));
+}

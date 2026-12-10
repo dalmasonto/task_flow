@@ -196,6 +196,9 @@ that for the rest of the session.
   and every blocking task done. Claiming a blocked task still works but the
   reply carries \`warnings\` naming the open blockers — weigh them. Link tasks
   with **create_task_relation** (\`blocks\` edges that would cycle are refused).
+  To find things by words, **search** takes a list of keywords in one call
+  (tasks by default; add \`messages\` for channel bodies you may see) with
+  \`any\`/\`all\` matching — instead of paging lists and grepping locally.
 - Typical lifecycle: pick a ready task → **claim_task** → set **in_progress** →
   do the work → set **partial_done** to request human review → a reviewer runs
   **report_review** (\`approved\` | \`changes_requested\`) → **done** on approval,

@@ -142,6 +142,10 @@ vi.mock("./client.js", async (importOriginal) => {
       harness.calls.push(`createRelation:${task}:${input.source_task}->${input.target_task}:${input.kind}`);
       return { id: 9, ...input };
     }
+    async search(params: { keywords: string[]; corpora?: string[]; match?: string; limit?: number; offset?: number }) {
+      harness.calls.push(`search:${params.keywords.join(",")}:${(params.corpora ?? []).join("+")}:${params.match ?? "any"}`);
+      return { keywords: params.keywords, tasks: { hits: [], has_more: false } };
+    }
     async getTask(task: number) {
       harness.calls.push(`getTask:${task}`);
       return harness.taskDetail ?? { id: task, title: "T", attachments: [], comments: [] };
@@ -1755,5 +1759,17 @@ describe("task dependencies (end to end, #1129)", () => {
     );
     expect(harness.calls).toContain("createRelation:7:9->7:blocks");
     expect(parsed).toMatchObject({ id: 9, source_task: 9, target_task: 7, kind: "blocks" });
+  });
+
+  it("forwards a multi-keyword search with its corpora", async () => {
+    const client = await connectedClient();
+    const parsed = body(
+      await client.callTool({
+        name: "search",
+        arguments: { keywords: ["alpha", "beta"], in: ["tasks", "messages"], match: "all", profile: "main" },
+      }),
+    );
+    expect(harness.calls).toContain("search:alpha,beta:tasks+messages:all");
+    expect(parsed.keywords).toEqual(["alpha", "beta"]);
   });
 });

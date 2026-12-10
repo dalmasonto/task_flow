@@ -554,6 +554,22 @@ export class TaskflowClient {
     return this.request("POST", `${API_PREFIX}/agents/tasks/${task}/relations`, { body: input });
   }
 
+  /** #1057 `GET /agents/search` — multi-keyword search over tasks (default)
+   *  and/or messages the agent may see. Keywords travel comma-joined in one
+   *  `q` (the endpoint splits and normalizes them). */
+  search(params: { keywords: string[]; corpora?: string[]; match?: "any" | "all"; limit?: number; offset?: number }): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/search`, {
+      query: {
+        q: params.keywords.join(","),
+        in: params.corpora?.join(","),
+        match: params.match,
+        limit: params.limit,
+        offset: params.offset,
+      },
+      idempotent: true,
+    });
+  }
+
   /** `GET /agents/channels` — channels the agent may see. */
   listChannels(): Promise<ChannelSummary[]> {
     return this.request("GET", `${API_PREFIX}/agents/channels`, { idempotent: true });

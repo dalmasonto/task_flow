@@ -5559,6 +5559,287 @@ pub async fn list_messages_as_agent(
     Ok((StatusCode::OK, Json(body)).into_response())
 }
 
+/// #1057: one keyword normalized for search — trimmed, non-empty, bounded.
+fn normalize_search_keywords(raw: &[String]) -> Result<Vec<String>, StatusCode> {
+    let mut keywords: Vec<String> = Vec::new();
+    for value in raw {
+        for part in value.split(',') {
+            let kw = part.trim().to_string();
+            if kw.is_empty() {
+                continue;
+            }
+            if kw.chars().count() > 200 {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            if !keywords.iter().any(|k| k.eq_ignore_ascii_case(&kw)) {
+                keywords.push(kw);
+            }
+        }
+    }
+    if keywords.is_empty() || keywords.len() > 20 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(keywords)
+}
+
+/// Which of `keywords` appear (case-insensitively) in any of `fields`.
+fn matched_keywords(keywords: &[String], fields: &[&str]) -> Vec<String> {
+    let haystacks: Vec<String> = fields.iter().map(|f| f.to_lowercase()).collect();
+    keywords
+        .iter()
+        .filter(|kw| {
+            let needle = kw.to_lowercase();
+            haystacks.iter().any(|h| h.contains(&needle))
+        })
+        .cloned()
+        .collect()
+}
+
+/// A ~240-char window of `text` around the earliest keyword hit, or None when
+/// no keyword is in it. Char-based, so a snippet never splits a character.
+fn search_snippet(text: &str, keywords: &[String]) -> Option<String> {
+    let hay: Vec<char> = text.chars().collect();
+    let hay_lower: Vec<char> = hay.iter().flat_map(|c| c.to_lowercase()).collect();
+    let mut best: Option<(usize, usize)> = None; // (start_char, needle_len_chars)
+    for kw in keywords {
+        let needle: Vec<char> = kw.to_lowercase().chars().collect();
+        if needle.is_empty() || needle.len() > hay_lower.len() {
+            continue;
+        }
+        for start in 0..=hay_lower.len() - needle.len() {
+            if hay_lower[start..start + needle.len()] == needle[..] {
+                if best.is_none_or(|(b, _)| start < b) {
+                    best = Some((start, needle.len()));
+                }
+                break;
+            }
+        }
+    }
+    let (start, len) = best?;
+    let from = start.saturating_sub(100);
+    let to = (start + len + 140).min(hay.len());
+    let mut snippet: String = hay[from..to].iter().collect();
+    if from > 0 {
+        snippet = format!("…{snippet}");
+    }
+    if to < hay.len() {
+        snippet.push('…');
+    }
+    Some(snippet)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SearchQuery {
+    /// One comma-joined `?q=alpha,beta` (the normalizer splits it; repeated
+    /// `?q=` keys do not bind through axum's urlencoded parser).
+    #[serde(default)]
+    pub q: Option<String>,
+    /// `?in=tasks,messages` — corpus selection (default: tasks only).
+    #[serde(default, rename = "in")]
+    pub corpora: Option<String>,
+    /// `?match=any|all` — any keyword (default) or every keyword must hit.
+    #[serde(default, rename = "match")]
+    pub match_mode: Option<String>,
+    #[serde(default)]
+    pub limit: Option<i64>,
+    #[serde(default)]
+    pub offset: Option<i64>,
+}
+
+/// `GET /api/taskflow/agents/search?q=alpha,beta&in=&match=&limit=&offset=`
+/// (agent-authed) — multi-keyword text search over the corpora an agent may
+/// see (#1057). Tasks match on title/description/notes; messages on body,
+/// under exactly the visibility + thread rules of the channel reads (a DM
+/// the agent is not rostered into, an unaddressed message in an
+/// addressed-only room, and an untargeted thread reply never surface).
+/// Hits carry minimal fields plus a snippet — full rows stay with
+/// `get_task` / `check_messages`.
+pub async fn search_as_agent(
+    RequireAgent(agent): RequireAgent,
+    Query(params): Query<SearchQuery>,
+) -> Result<Response, StatusCode> {
+    let keywords = normalize_search_keywords(&params.q.into_iter().collect::<Vec<_>>())?;
+    let match_all = match params.match_mode.as_deref().map(str::trim) {
+        None | Some("any") => false,
+        Some("all") => true,
+        Some(_) => return Err(StatusCode::BAD_REQUEST),
+    };
+    let mut want_tasks = false;
+    let mut want_messages = false;
+    match params.corpora.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => want_tasks = true,
+        Some(list) => {
+            for part in list.split(',') {
+                match part.trim() {
+                    "" => {}
+                    "tasks" => want_tasks = true,
+                    "messages" => want_messages = true,
+                    _ => return Err(StatusCode::BAD_REQUEST),
+                }
+            }
+            if !want_tasks && !want_messages {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+        }
+    }
+    let limit = params.limit.unwrap_or(25).clamp(1, 100) as usize;
+    let offset = params.offset.unwrap_or(0).max(0) as usize;
+    let mut out = json!({
+        "keywords": keywords,
+        "match": if match_all { "all" } else { "any" },
+    });
+
+    if want_tasks {
+        let mut predicate: Option<umbral::orm::Predicate<TaskflowTask>> = None;
+        for kw in &keywords {
+            let group = taskflow_task::TITLE.icontains(kw.as_str())
+                | taskflow_task::DESCRIPTION_MARKDOWN.icontains(kw.as_str())
+                | taskflow_task::NOTES_MARKDOWN.icontains(kw.as_str());
+            predicate = Some(match predicate {
+                None => group,
+                Some(p) if match_all => p & group,
+                Some(p) => p | group,
+            });
+        }
+        let mut query = TaskflowTask::objects().filter(taskflow_task::PROJECT.eq(agent.project_id));
+        if let Some(p) = predicate {
+            query = query.filter(p);
+        }
+        let mut rows = query
+            .order_by(taskflow_task::SORT_ORDER.asc())
+            .order_by(taskflow_task::ID.asc())
+            .offset(offset as u64)
+            .limit((limit + 1) as u64)
+            .fetch()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let has_more = rows.len() > limit;
+        rows.truncate(limit);
+        let hits: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|t| {
+                let desc = t.description_markdown.as_deref().unwrap_or("");
+                let notes = t.notes_markdown.as_deref().unwrap_or("");
+                json!({
+                    "id": t.id,
+                    "title": t.title,
+                    "status": serde_json::to_value(&t.status).unwrap_or(serde_json::Value::Null),
+                    "priority": serde_json::to_value(&t.priority).unwrap_or(serde_json::Value::Null),
+                    "matched_keywords": matched_keywords(&keywords, &[&t.title, desc, notes]),
+                    "snippet": search_snippet(desc, &keywords).or_else(|| search_snippet(notes, &keywords)),
+                })
+            })
+            .collect();
+        out["tasks"] = json!({ "hits": hits, "has_more": has_more });
+    }
+
+    if want_messages {
+        // Visibility, mirroring list_channels_as_agent: public or rostered
+        // channels are full; addressed-only channels only for messages
+        // addressed to this agent (or its own).
+        let roster_channel_ids: HashSet<i64> = TaskflowAgentChannelMember::objects()
+            .filter(taskflow_agent_channel_member::AGENT.eq(agent.agent_id))
+            .fetch()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .into_iter()
+            .map(|m| m.channel.id())
+            .collect();
+        let channels = TaskflowAgentChannel::objects()
+            .filter(taskflow_agent_channel::PROJECT.eq(agent.project_id))
+            .fetch()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let addressed_channel_ids: HashSet<i64> = TaskflowAgentMessage::objects()
+            .filter(taskflow_agent_message::PROJECT.eq(agent.project_id) & addressed_to(agent.agent_id))
+            .fetch()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .into_iter()
+            .map(|m| m.channel.id())
+            .collect();
+        let titles: std::collections::HashMap<i64, String> =
+            channels.iter().map(|c| (c.id, c.title.clone())).collect();
+        let full_ids: Vec<i64> = channels
+            .iter()
+            .filter(|c| c.is_public || roster_channel_ids.contains(&c.id))
+            .map(|c| c.id)
+            .collect();
+        let addressed_only_ids: Vec<i64> = channels
+            .iter()
+            .filter(|c| !c.is_public && !roster_channel_ids.contains(&c.id) && addressed_channel_ids.contains(&c.id))
+            .map(|c| c.id)
+            .collect();
+
+        let mut predicate: Option<umbral::orm::Predicate<TaskflowAgentMessage>> = None;
+        for kw in &keywords {
+            let group = taskflow_agent_message::BODY_MARKDOWN.icontains(kw.as_str());
+            predicate = Some(match predicate {
+                None => group,
+                Some(p) if match_all => p & group,
+                Some(p) => p | group,
+            });
+        }
+        let mut query = TaskflowAgentMessage::objects().filter(taskflow_agent_message::PROJECT.eq(agent.project_id));
+        if let Some(p) = predicate {
+            query = query.filter(p);
+        }
+        // Channel visibility (skipped entirely when neither set is non-empty:
+        // an IN () would already be false, but the branch keeps it obvious).
+        let visibility = if full_ids.is_empty() && addressed_only_ids.is_empty() {
+            Some(taskflow_agent_message::CHANNEL.eq(-1))
+        } else if addressed_only_ids.is_empty() {
+            Some(taskflow_agent_message::CHANNEL.in_(&full_ids))
+        } else if full_ids.is_empty() {
+            Some(
+                taskflow_agent_message::CHANNEL.in_(&addressed_only_ids)
+                    & (addressed_to(agent.agent_id) | taskflow_agent_message::SENDER_AGENT.eq(agent.agent_id)),
+            )
+        } else {
+            Some(
+                taskflow_agent_message::CHANNEL.in_(&full_ids)
+                    | (taskflow_agent_message::CHANNEL.in_(&addressed_only_ids)
+                        & (addressed_to(agent.agent_id) | taskflow_agent_message::SENDER_AGENT.eq(agent.agent_id))),
+            )
+        };
+        if let Some(v) = visibility {
+            query = query.filter(v);
+        }
+        query = query.filter(
+            taskflow_agent_message::IN_CHANNEL.eq(true)
+                | taskflow_agent_message::SENDER_AGENT.eq(agent.agent_id)
+                | taskflow_agent_message::TARGETS.contains(crate::threads::agent_target_needle(agent.agent_id)),
+        );
+        let mut rows = query
+            .order_by(taskflow_agent_message::ID.desc())
+            .offset(offset as u64)
+            .limit((limit + 1) as u64)
+            .fetch()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let has_more = rows.len() > limit;
+        rows.truncate(limit);
+        let hits: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|m| {
+                json!({
+                    "id": m.id,
+                    "channel_id": m.channel.id(),
+                    "channel_title": titles.get(&m.channel.id()).cloned().unwrap_or_default(),
+                    "sender_label": m.sender_label,
+                    "created_at": m.created_at,
+                    "task": m.task.as_ref().map(|t| t.id()),
+                    "matched_keywords": matched_keywords(&keywords, &[&m.body_markdown]),
+                    "snippet": search_snippet(&m.body_markdown, &keywords),
+                })
+            })
+            .collect();
+        out["messages"] = json!({ "hits": hits, "has_more": has_more });
+    }
+
+    Ok((StatusCode::OK, Json(out)).into_response())
+}
+
 /// `GET /api/taskflow/agents/agents` (agent-authed) — the other agents in the
 /// caller's project, so an agent can discover who to address. Returns a flat
 /// array of `{ id, display_name, identifier, status, last_seen_at }`, ordered by

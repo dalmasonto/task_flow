@@ -209,6 +209,20 @@ describe("createRelation", () => {
   });
 });
 
+describe("search", () => {
+  it("sends the keyword list comma-joined with corpus/match (#1057)", async () => {
+    const { calls, impl } = stubFetch();
+    await client(impl).search({ keywords: ["alpha", "beta"], corpora: ["tasks", "messages"], match: "all", limit: 10 });
+
+    expect(calls[0].url).toContain("/agents/search");
+    expect(calls[0].url).toContain("alpha");
+    expect(calls[0].url).toContain("beta");
+    expect(calls[0].url).toContain("in=tasks%2Cmessages");
+    expect(calls[0].url).toContain("match=all");
+    expect(calls[0].url).toContain("limit=10");
+  });
+});
+
 describe("updateTask", () => {
   it("posts only the fields it was given, so an edit is not an overwrite", async () => {
     const { calls, impl } = stubFetch();

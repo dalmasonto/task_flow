@@ -624,6 +624,29 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   );
 
   server.tool(
+    "search",
+    "Search tasks (and optionally messages) by a LIST of keywords in ONE call (#1057) — matching is case-insensitive substring over title+description+notes (tasks) or message body (messages arranged by server visibility: public/rostered rooms, never a DM you are not on). `match: \"any\"` (default) returns rows hitting at least one keyword; `\"all\"` requires every keyword somewhere in the row. Hits are minimal (id, title/status or channel/sender, matched_keywords, a bounded snippet) — fetch full rows with get_task/check_messages. Default corpus is tasks only; pass `in: [\"tasks\", \"messages\"]` to search both. Keywords are single terms (no commas inside a term).",
+    {
+      keywords: z.array(z.string().min(1).max(200)).min(1).max(20).describe("1-20 search terms."),
+      in: z.array(z.enum(["tasks", "messages"])).optional().describe("Corpora to search (default: tasks only). Messages are limited to channels you may see."),
+      match: z.enum(["any", "all"]).optional().describe("any (default): at least one keyword must hit. all: every keyword must hit somewhere in the row."),
+      limit: z.number().int().positive().max(100).optional().describe("Hits per corpus (default 25, max 100)."),
+      offset: z.number().int().nonnegative().optional().describe("Rows to skip per corpus (default 0)."),
+      ...profileArg,
+    },
+    async ({ keywords, in: corpora, match, limit, offset, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.search({ keywords, corpora, match, limit, offset }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
     "list_tasks",
     "List tasks in the agent's project, ONE PAGE at a time (default 50, max 200). Optional filters: status (e.g. not_started, in_progress, partial_done, done), assigned='me' for tasks this agent has claimed, and ready=true for only-work-that-can-start-now (not_started, unassigned or yours, and every blocking task done — #1129; overrides status/assigned). Page through the board with offset (offset=50 gets the next 50); a full page means there is likely more.",
     {
