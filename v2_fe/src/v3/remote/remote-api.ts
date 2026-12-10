@@ -9,6 +9,8 @@ export type RemoteMachine = {
   base_url: string
   auth_header: string
   has_secret: boolean
+  /// Extra headers sent with the token (names only; values are write-only).
+  headers?: { name: string; has_value: boolean }[]
   created_by: number | null
   created_at: string | null
 }
@@ -30,7 +32,11 @@ export async function fetchRemoteMachines(projectId: number, signal?: AbortSigna
   return body.machines ?? []
 }
 
-export type MachineInput = { name: string; base_url: string; auth_header?: string; auth_secret?: string }
+/// An extra header as sent: a blank/absent `value` keeps the stored one.
+export type HeaderInput = { name: string; value?: string }
+
+/// `headers` is the FULL set (replaces what is stored).
+export type MachineInput = { name: string; base_url: string; auth_header?: string; auth_secret?: string; headers?: HeaderInput[] }
 
 export function createRemoteMachine(projectId: number, input: MachineInput): Promise<RemoteMachine> {
   return call(base(projectId), { method: "POST", body: JSON.stringify(input) }, "Couldn't add the machine")

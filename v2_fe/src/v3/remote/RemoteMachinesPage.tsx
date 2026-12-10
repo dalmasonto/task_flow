@@ -2,8 +2,8 @@
 /// through the small `taskflow-machine` agent each one runs. Registration
 /// and starting are owner/admin work (they grant remote command
 /// execution); the auth secret is write-only and masked on every read.
-import { useState, type FormEvent } from "react"
-import { PencilIcon, PlayIcon, PlusIcon, ServerIcon, Trash2Icon } from "lucide-react"
+import { useState, type FormEvent, type ReactNode } from "react"
+import { PencilIcon, PlayIcon, PlusIcon, ServerIcon, ShieldCheckIcon, Trash2Icon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -33,43 +33,111 @@ import { projectPowers } from "../project/project-logic"
 import { V3Shell } from "../shell/V3Shell"
 import { useWorkspace } from "../workspace"
 import { createRemoteMachine, deleteRemoteMachine, fetchRemoteMachines, startRemoteMachine, updateRemoteMachine, type RemoteMachine } from "./remote-api"
-import { machineFormError, profileSlug, startFormError } from "./remote-logic"
+import { MAX_EXTRA_HEADERS, machineFormError, profileSlug, startFormError, type HeaderRow } from "./remote-logic"
 
-type MachineForm = { name: string; base_url: string; auth_header: string; auth_secret: string }
-const EMPTY_FORM: MachineForm = { name: "", base_url: "", auth_header: "X-Taskflow-Machine-Token", auth_secret: "" }
+type MachineForm = { name: string; base_url: string; auth_header: string; auth_secret: string; headers: HeaderRow[] }
+const EMPTY_FORM: MachineForm = { name: "", base_url: "", auth_header: "X-Taskflow-Machine-Token", auth_secret: "", headers: [] }
+
+let rowKey = 0
+const newRow = (name = "", stored = false): HeaderRow => ({ key: ++rowKey, name, value: "", stored })
+
+/// A titled group inside the machine dialog.
+function FormSection({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <section className="grid gap-3 rounded-xl border bg-muted/30 p-4">
+      <div>
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
+      </div>
+      {children}
+    </section>
+  )
+}
 
 function MachineFields({ idPrefix, form, onChange, hasSecret }: { idPrefix: string; form: MachineForm; onChange: (f: MachineForm) => void; hasSecret?: boolean }) {
+  const setRow = (key: number, patch: Partial<HeaderRow>) => onChange({ ...form, headers: form.headers.map((r) => (r.key === key ? { ...r, ...patch } : r)) })
   return (
     <div className="grid gap-4">
-      <Field>
-        <FieldLabel htmlFor={`${idPrefix}-name`}>Name</FieldLabel>
-        <Input id={`${idPrefix}-name`} value={form.name} maxLength={120} onChange={(e) => onChange({ ...form, name: e.target.value })} placeholder="Home server, VPS-1…" />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor={`${idPrefix}-url`}>Address</FieldLabel>
-        <Input id={`${idPrefix}-url`} value={form.base_url} maxLength={400} onChange={(e) => onChange({ ...form, base_url: e.target.value })} placeholder="https://vps.example.test:8799" className="font-mono" />
-        <FieldDescription>Where its taskflow-machine agent listens. Put TLS in front if it leaves localhost.</FieldDescription>
-      </Field>
-      <Field>
-        <FieldLabel htmlFor={`${idPrefix}-header`}>Auth header</FieldLabel>
-        <Input id={`${idPrefix}-header`} value={form.auth_header} maxLength={60} onChange={(e) => onChange({ ...form, auth_header: e.target.value })} className="font-mono" />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor={`${idPrefix}-secret`}>Auth secret</FieldLabel>
-        <Input
-          id={`${idPrefix}-secret`}
-          type="password"
-          autoComplete="off"
-          value={form.auth_secret}
-          onChange={(e) => onChange({ ...form, auth_secret: e.target.value })}
-          placeholder={hasSecret ? "•••• unchanged — type to replace" : "The token taskflow-machine runs with"}
-          className="font-mono"
-        />
-        <FieldDescription>Stored write-only: reads show only whether one is set, never the value.</FieldDescription>
-      </Field>
+      <FormSection title="Machine">
+        <Field>
+          <FieldLabel htmlFor={`${idPrefix}-name`}>Name</FieldLabel>
+          <Input id={`${idPrefix}-name`} value={form.name} maxLength={120} onChange={(e) => onChange({ ...form, name: e.target.value })} placeholder="Home server, VPS-1…" />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${idPrefix}-url`}>Address</FieldLabel>
+          <Input id={`${idPrefix}-url`} value={form.base_url} maxLength={400} onChange={(e) => onChange({ ...form, base_url: e.target.value })} placeholder="https://vps.example.test:8799" className="font-mono" />
+          <FieldDescription>Where its taskflow-machine agent listens. Put TLS in front if it leaves localhost.</FieldDescription>
+        </Field>
+      </FormSection>
+
+      <FormSection title="Authentication" description="Sent on every start call. Values are stored write-only: nobody can read them back, including you.">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+          <Field>
+            <FieldLabel htmlFor={`${idPrefix}-header`}>Token header</FieldLabel>
+            <Input id={`${idPrefix}-header`} value={form.auth_header} maxLength={60} onChange={(e) => onChange({ ...form, auth_header: e.target.value })} className="font-mono text-xs" />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${idPrefix}-secret`}>Token</FieldLabel>
+            <Input
+              id={`${idPrefix}-secret`}
+              type="password"
+              autoComplete="off"
+              value={form.auth_secret}
+              onChange={(e) => onChange({ ...form, auth_secret: e.target.value })}
+              placeholder={hasSecret ? "Set — type to replace" : "What taskflow-machine runs with"}
+              className="font-mono"
+            />
+          </Field>
+        </div>
+
+        <div className="grid gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium">Extra headers</span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={form.headers.length >= MAX_EXTRA_HEADERS}
+              onClick={() => onChange({ ...form, headers: [...form.headers, newRow()] })}
+            >
+              <PlusIcon />
+              Add header
+            </Button>
+          </div>
+          {form.headers.length ? (
+            <ul className="grid gap-2">
+              {form.headers.map((row, i) => (
+                <li key={row.key} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] items-center gap-2">
+                  <Input aria-label={`Header ${i + 1} name`} value={row.name} maxLength={60} placeholder="CF-Access-Client-Id" onChange={(e) => setRow(row.key, { name: e.target.value })} className="font-mono text-xs" />
+                  <Input
+                    aria-label={`Header ${i + 1} value`}
+                    type="password"
+                    autoComplete="off"
+                    value={row.value}
+                    maxLength={4000}
+                    placeholder={row.stored ? "Set — type to replace" : "Value"}
+                    onChange={(e) => setRow(row.key, { value: e.target.value })}
+                    className="font-mono"
+                  />
+                  <Button type="button" size="icon-sm" variant="ghost" className="text-muted-foreground hover:text-destructive" aria-label={`Remove header ${row.name || i + 1}`} onClick={() => onChange({ ...form, headers: form.headers.filter((r) => r.key !== row.key) })}>
+                    <XIcon />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              For a gateway in front of the machine that wants more than one header, e.g. Cloudflare Access&apos;s <code className="font-mono">CF-Access-Client-Id</code> and <code className="font-mono">CF-Access-Client-Secret</code>.
+            </p>
+          )}
+        </div>
+      </FormSection>
     </div>
   )
 }
+
+/// The form rows as the API takes them: a blank value keeps the stored one.
+const headerInputs = (rows: HeaderRow[]) => rows.map((r) => (r.value.trim() ? { name: r.name.trim(), value: r.value.trim() } : { name: r.name.trim() }))
 
 function MachineDialog({
   open,
@@ -87,7 +155,7 @@ function MachineDialog({
   const editing = initial != null
   const [form, setForm] = useState<MachineForm>(() =>
     initial
-      ? { name: initial.name, base_url: initial.base_url, auth_header: initial.auth_header, auth_secret: "" }
+      ? { name: initial.name, base_url: initial.base_url, auth_header: initial.auth_header, auth_secret: "", headers: (initial.headers ?? []).map((h) => newRow(h.name, h.has_value)) }
       : EMPTY_FORM,
   )
   const [saving, setSaving] = useState(false)
@@ -104,6 +172,7 @@ function MachineDialog({
           base_url: form.base_url.trim(),
           auth_header: form.auth_header.trim() || undefined,
           ...(form.auth_secret ? { auth_secret: form.auth_secret } : {}),
+          headers: headerInputs(form.headers),
         })
         toast.success("Machine saved")
       } else {
@@ -112,6 +181,7 @@ function MachineDialog({
           base_url: form.base_url.trim(),
           auth_header: form.auth_header.trim() || undefined,
           ...(form.auth_secret ? { auth_secret: form.auth_secret } : {}),
+          headers: headerInputs(form.headers),
         })
         toast.success("Machine added")
       }
@@ -126,11 +196,11 @@ function MachineDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90svh] w-[min(38rem,calc(100vw-2rem))] overflow-y-auto">
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>{editing ? `Edit ${initial.name}` : "Add a remote machine"}</DialogTitle>
-            <DialogDescription>Run <code className="font-mono text-xs">taskflow-machine</code> on that server with the same secret; starting an agent headers the request with it.</DialogDescription>
+            <DialogDescription>Run <code className="font-mono text-xs">taskflow-machine</code> on that server with the same token. Add more headers if a gateway sits in front of it.</DialogDescription>
           </DialogHeader>
           <MachineFields idPrefix="machine" form={form} onChange={setForm} hasSecret={initial?.has_secret} />
           <DialogFooter>
@@ -317,10 +387,18 @@ export function RemoteMachinesPage() {
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{m.name}</span>
                   {m.has_secret ? (
-                    <Badge variant="outline">Secret set</Badge>
+                    <Badge variant="outline" className="gap-1">
+                      <ShieldCheckIcon className="size-3" />
+                      Token set
+                    </Badge>
                   ) : (
-                    <Badge variant="outline" className="text-destructive">No secret</Badge>
+                    <Badge variant="outline" className="text-destructive">No token</Badge>
                   )}
+                  {m.headers?.length ? (
+                    <Badge variant="outline" title={m.headers.map((h) => h.name).join(", ")}>
+                      +{m.headers.length} {m.headers.length === 1 ? "header" : "headers"}
+                    </Badge>
+                  ) : null}
                 </span>
                 <span className="block truncate font-mono text-xs text-muted-foreground">{m.base_url}</span>
               </span>

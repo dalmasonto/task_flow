@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { machineFormError, profileSlug, startFormError } from "./remote-logic"
+import { headerRowsError, machineFormError, profileSlug, startFormError } from "./remote-logic"
 
 describe("profileSlug", () => {
   it("takes the profile segment off an agent identifier", () => {
@@ -31,5 +31,21 @@ describe("startFormError", () => {
     expect(startFormError({ profile: "main", command: "claude --go" })).toBeNull()
     expect(startFormError({ profile: "Bad Slug", command: "claude" })).not.toBeNull()
     expect(startFormError({ profile: "main", command: " " })).not.toBeNull()
+  })
+})
+
+
+describe("headerRowsError", () => {
+  const row = (name: string, value = "", stored = false) => ({ key: Math.random(), name, value, stored })
+  it("accepts a gateway's pair, and a stored value left blank", () => {
+    expect(headerRowsError([row("CF-Access-Client-Id", "id"), row("CF-Access-Client-Secret", "", true)], "X-Taskflow-Machine-Token")).toBeNull()
+  })
+  it("refuses what the server refuses", () => {
+    expect(headerRowsError([row("X-New")], "X")).toMatch(/needs a value/)
+    expect(headerRowsError([row("Host", "h")], "X")).toMatch(/set by TaskFlow/)
+    expect(headerRowsError([row("X-A", "1"), row("x-a", "2")], "X")).toMatch(/twice/)
+    expect(headerRowsError([row("X-Taskflow-Machine-Token", "1")], "X-Taskflow-Machine-Token")).toMatch(/twice/)
+    expect(headerRowsError([row("Bad Name", "1")], "X")).toMatch(/plain HTTP/)
+    expect(headerRowsError([row("X-A", "a\nb")], "X")).toMatch(/one line/)
   })
 })

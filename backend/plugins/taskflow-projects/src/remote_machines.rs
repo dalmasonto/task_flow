@@ -39,6 +39,9 @@ fn machine_json(m: &TaskflowRemoteMachine) -> Value {
         "base_url": m.base_url,
         "auth_header": m.auth_header,
         "has_secret": m.auth_secret.as_deref().is_some_and(|s| !s.trim().is_empty()),
+        // Names only: the values are secrets and never leave this server
+        // except on a start call.
+        "headers": stored_headers(m).iter().map(|h| json!({ "name": h.name, "has_value": !h.value.is_empty() })).collect::<Vec<_>>(),
         "created_by": m.created_by.as_ref().map(|u| u.id()),
         "created_at": m.created_at,
     })
@@ -84,6 +87,73 @@ fn clean_header(raw: Option<String>) -> Result<String, ApiError> {
     }
 }
 
+/// One extra header as stored (`extra_headers_json`).
+#[derive(Debug, Clone, serde::Serialize, Deserialize)]
+struct StoredHeader {
+    name: String,
+    value: String,
+}
+
+/// One extra header as sent by the page: `value` absent or blank keeps the
+/// stored value for that name (the masked field round-trips blank).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeaderInput {
+    pub name: String,
+    #[serde(default)]
+    pub value: Option<String>,
+}
+
+const MAX_EXTRA_HEADERS: usize = 10;
+
+/// Headers the start call sets itself, or that would change what the request
+/// IS rather than authenticate it.
+const RESERVED_HEADERS: &[&str] = &["host", "content-length", "content-type", "transfer-encoding", "connection", "accept", "upgrade", "te", "trailer", "keep-alive", "proxy-connection"];
+
+fn stored_headers(m: &TaskflowRemoteMachine) -> Vec<StoredHeader> {
+    m.extra_headers_json.as_deref().and_then(|raw| serde_json::from_str(raw).ok()).unwrap_or_default()
+}
+
+/// Validate a replacement set of extra headers against the token header and
+/// what is stored. Returns the JSON to store (None = no extra headers).
+fn clean_headers(input: Vec<HeaderInput>, token_header: &str, existing: &[StoredHeader]) -> Result<Option<String>, ApiError> {
+    if input.len() > MAX_EXTRA_HEADERS {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid", Some("headers"), &format!("At most {MAX_EXTRA_HEADERS} extra headers.")));
+    }
+    let mut out: Vec<StoredHeader> = Vec::new();
+    for h in input {
+        let name = h.name.trim().to_string();
+        let name_ok = !name.is_empty()
+            && name.chars().count() <= 60
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+        if !name_ok {
+            return Err(err(StatusCode::BAD_REQUEST, "invalid", Some("headers"), "Header names are plain HTTP names (letters, digits, - _ .), at most 60 characters."));
+        }
+        let lower = name.to_ascii_lowercase();
+        if RESERVED_HEADERS.contains(&lower.as_str()) {
+            return Err(err(StatusCode::BAD_REQUEST, "invalid", Some("headers"), &format!("{name} is set by TaskFlow itself.")));
+        }
+        if lower == token_header.to_ascii_lowercase() || out.iter().any(|o| o.name.eq_ignore_ascii_case(&name)) {
+            return Err(err(StatusCode::BAD_REQUEST, "invalid", Some("headers"), &format!("{name} is listed twice.")));
+        }
+        let value = match h.value.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+            Some(v) => v,
+            None => existing
+                .iter()
+                .find(|e| e.name.eq_ignore_ascii_case(&name))
+                .map(|e| e.value.clone())
+                .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid", Some("headers"), &format!("{name} needs a value.")))?,
+        };
+        // A header value can't carry line breaks or other control characters
+        // (that would split the request: header injection).
+        if value.chars().count() > 4000 || value.chars().any(|c| c.is_control()) || reqwest::header::HeaderValue::from_str(&value).is_err() {
+            return Err(err(StatusCode::BAD_REQUEST, "invalid", Some("headers"), &format!("{name}'s value must be one line of at most 4000 characters.")));
+        }
+        out.push(StoredHeader { name, value });
+    }
+    if out.is_empty() { Ok(None) } else { Ok(Some(serde_json::to_string(&out).map_err(internal)?)) }
+}
+
 fn clean_secret(raw: Option<String>, max: usize) -> Result<Option<String>, ApiError> {
     let secret = raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     if secret.as_ref().is_some_and(|s| s.chars().count() > max) {
@@ -101,6 +171,9 @@ pub struct MachineInput {
     pub auth_header: Option<String>,
     #[serde(default)]
     pub auth_secret: Option<String>,
+    /// Extra headers sent with the token on every start call.
+    #[serde(default)]
+    pub headers: Option<Vec<HeaderInput>>,
 }
 
 /// `GET /api/taskflow/projects/{project}/remote-machines` — any active member.
@@ -131,6 +204,10 @@ pub async fn create_machine(
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid", Some("base_url"), "A machine address is required."))?;
     let auth_header = clean_header(input.auth_header.clone())?;
     let auth_secret = clean_secret(input.auth_secret.clone(), 4000)?;
+    let extra_headers_json = match input.headers {
+        Some(list) => clean_headers(list, &auth_header, &[])?,
+        None => None,
+    };
     // The project row must exist (the FK would refuse anyway; this keeps the
     // 404 shape consistent with the other project-scoped writers).
     TaskflowProject::objects()
@@ -147,6 +224,7 @@ pub async fn create_machine(
             base_url,
             auth_header,
             auth_secret,
+            extra_headers_json,
             created_by: Some(ForeignKey::new(user)),
             created_at: None,
         })
@@ -175,6 +253,10 @@ pub struct MachinePatch {
     /// round-trips blank); explicit null clears it.
     #[serde(default, deserialize_with = "present")]
     pub auth_secret: Option<Option<String>>,
+    /// The full set of extra headers (replaces what is stored). A header sent
+    /// with a blank value keeps its stored value; one left out is removed.
+    #[serde(default)]
+    pub headers: Option<Vec<HeaderInput>>,
 }
 
 /// `PATCH /api/taskflow/projects/{project}/remote-machines/{id}` — owner/admin.
@@ -195,8 +277,19 @@ pub async fn patch_machine(
             .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid", Some("base_url"), "A machine address is required."))?;
         values.insert("base_url".into(), json!(base_url));
     }
-    if let Some(header) = input.auth_header {
-        values.insert("auth_header".into(), json!(clean_header(Some(header))?));
+    let token_header = match input.auth_header {
+        Some(header) => {
+            let cleaned = clean_header(Some(header))?;
+            values.insert("auth_header".into(), json!(cleaned));
+            cleaned
+        }
+        None => machine.auth_header.clone(),
+    };
+    if let Some(list) = input.headers {
+        let stored = clean_headers(list, &token_header, &stored_headers(&machine))?;
+        values.insert("extra_headers_json".into(), stored.map(Value::String).unwrap_or(Value::Null));
+    } else if stored_headers(&machine).iter().any(|h| h.name.eq_ignore_ascii_case(&token_header)) {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid", Some("auth_header"), "An extra header already uses that name."));
     }
     if let Some(secret) = &input.auth_secret {
         match secret {
@@ -287,6 +380,9 @@ pub async fn start_machine(
         }));
     if let Some(secret) = machine.auth_secret.as_deref().filter(|s| !s.trim().is_empty()) {
         request = request.header(machine.auth_header.as_str(), secret);
+    }
+    for extra in stored_headers(&machine) {
+        request = request.header(extra.name.as_str(), extra.value.as_str());
     }
     let resp = request.send().await;
     match resp {

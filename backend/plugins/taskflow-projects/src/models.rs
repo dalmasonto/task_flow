@@ -219,6 +219,12 @@ pub struct TaskflowRemoteMachine {
     pub auth_header: String,
     #[umbral(privileged, string, max_length = 4000)]
     pub auth_secret: Option<String>,
+    /// Extra headers sent on every start call, after the token header: a JSON
+    /// array of `{"name","value"}` — for an access gateway or reverse proxy in
+    /// front of the machine (e.g. Cloudflare Access's client id + secret).
+    /// Values are secrets: write-only, like `auth_secret`.
+    #[umbral(privileged, string, max_length = 20000)]
+    pub extra_headers_json: Option<String>,
     #[umbral(on_delete = "set_null")]
     pub created_by: Option<ForeignKey<AuthUser>>,
     #[umbral(noedit, auto_now_add)]
