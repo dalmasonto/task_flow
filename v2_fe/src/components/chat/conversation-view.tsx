@@ -1489,8 +1489,11 @@ export function AgentsConversationView({
                 {/* #29: in a group channel, direct the message at one or more
                     members — agents (their pane) and/or users (a mention) —
                     instead of broadcasting to every agent. Mirrors the @ list. */}
+                {/* To and priority hide in a slim composer (the design rail,
+                    phones) while they are at their defaults; a set value keeps
+                    its pill so nothing hidden changes what gets sent. */}
                 {selectedChat.mode === "channel" && roomTargets.length ? (
-                  <div className="relative">
+                  <div className={cn("relative", !targetMembers.length && !targetPickerOpen && "hidden @lg:block")}>
                     {targetPickerOpen ? (
                       <button
                         type="button"
@@ -1579,7 +1582,10 @@ export function AgentsConversationView({
                   items={messagePriorityOptions}
                 >
                   <SelectTrigger
-                    className="ml-1 h-7! w-auto gap-1 rounded-full border-0 bg-muted/70 px-2.5 text-xs font-medium text-muted-foreground shadow-none hover:bg-muted hover:text-foreground"
+                    className={cn(
+                      "ml-1 h-7! w-auto gap-1 rounded-full border-0 bg-muted/70 px-2.5 text-xs font-medium text-muted-foreground shadow-none hover:bg-muted hover:text-foreground",
+                      messagePriority === "normal" && "hidden @lg:flex",
+                    )}
                     aria-label="Message priority"
                   >
                     <SelectValue placeholder="Priority" />
