@@ -16,12 +16,16 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { ActorMentionContext, ActorNameContext } from "@/lib/markdown-contexts"
 import { subscribeThreadEvents } from "@/lib/thread-bus"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
-import { fetchChannelClaims } from "@/lib/taskflow-api"
+import { Button } from "@/components/ui/button"
+import { Textarea } from "@/components/ui/textarea"
+import { MarkdownRenderer } from "@/components/markdown-renderer"
+import { fetchChannelClaims, fetchChannelState, setChannelState } from "@/lib/taskflow-api"
 import { fetchThreadSummaries } from "@/lib/threads-api"
 import { sendTyping, TYPING_LIVE, typingText } from "@/lib/typing"
 import type { AgentMessage } from "@/lib/workspace-view"
 
 import { ActorAvatar } from "../components/actor-avatar"
+import { timeAgo } from "../lib/time"
 import { guessModel } from "../components/actor-models"
 import { useLoad } from "../lib/use-load"
 import { useMayDrive } from "../lib/use-may-drive"
@@ -37,6 +41,98 @@ import { useTypers } from "./use-typing"
 
 type ViewProps = ComponentProps<typeof AgentsConversationView>
 
+/// #1498: the room's pinned current state (#1096) — what this room is
+/// working on, read first on joining. Anyone who can see the room may set
+/// it; the newest note wins and history is kept server-side.
+function ChannelStateBanner({ channelId }: { channelId: number }) {
+  const now = useLivenessNow()
+  const state = useLoad(`channel-state|${channelId}`, (signal) => fetchChannelState(channelId, signal))
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const current = state.data
+
+  async function save() {
+    setSaving(true)
+    setError(null)
+    try {
+      await setChannelState(channelId, draft.trim())
+      setEditing(false)
+      state.reload()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save the room state.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (editing) {
+    return (
+      <div className="border-b border-border bg-muted/40 px-4 py-3">
+        <Textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          rows={4}
+          maxLength={8000}
+          placeholder="Where this room stands: working on…, branch/PR, verified …, next: …"
+          aria-label="Room state"
+          autoFocus
+        />
+        {error ? <p className="mt-1 text-xs text-destructive">{error}</p> : null}
+        <div className="mt-2 flex gap-2">
+          <Button size="sm" disabled={saving} onClick={() => void save()}>
+            Save state
+          </Button>
+          <Button size="sm" variant="ghost" disabled={saving} onClick={() => setEditing(false)}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    )
+  }
+  if (!current) {
+    return (
+      <div className="border-b border-border px-4 py-2">
+        <button
+          type="button"
+          className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+          onClick={() => {
+            setDraft("")
+            setEditing(true)
+          }}
+        >
+          Pin this room&apos;s current state…
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="border-b border-border bg-muted/40 px-4 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 text-sm">
+          <MarkdownRenderer content={current.body_markdown} compact />
+          <p className="mt-1 text-xs text-muted-foreground">
+            {current.author_label}
+            {current.created_at ? ` · ${timeAgo(current.created_at, now)?.toLowerCase()}` : ""}
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="shrink-0 text-muted-foreground"
+          onClick={() => {
+            setDraft(current.body_markdown)
+            setEditing(true)
+          }}
+        >
+          Edit
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export function RoomConversation({
   context,
   channelId,
@@ -44,6 +140,7 @@ export function RoomConversation({
   canSignalTyping = true,
   openAtLastRead = false,
   showClaims = false,
+  showChannelState = false,
   onOpenThread,
   onShowActor,
   viewProps,
@@ -60,6 +157,9 @@ export function RoomConversation({
   /// Opt-in per surface (v3 Chat/Database pass it); thread panels and the
   /// design rail keep the classic meta row.
   showClaims?: boolean
+  /// #1498: show the room's pinned current state (#1096) above the messages.
+  /// Opt-in per surface (v3 Chat/Database pass it).
+  showChannelState?: boolean
   /// An archived room: read, never write.
   readOnly?: boolean
   /// "X is writing" goes to shared rooms only (the server drops private
@@ -256,6 +356,7 @@ export function RoomConversation({
       {/* A pin opens in the side panel (the thread panel, loaded from the
           server by id), so it works however far back the message is. */}
       {!inThread && extras.pins?.length ? <PinBar key={channelId ?? 0} pins={extras.pins} onJump={(id) => openThread(String(id))} /> : null}
+      {!inThread && showChannelState && channelId != null ? <ChannelStateBanner key={channelId} channelId={channelId} /> : null}
       <ActorNameContext.Provider value={resolveName}>
       <ActorMentionContext.Provider value={showActor}>
         <AgentsConversationView

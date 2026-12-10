@@ -39,6 +39,8 @@ pub mod tools;
 pub mod receipts;
 pub mod channel_state;
 pub mod claims;
+// #1498: per-task structured handoffs (the channel-state pattern, per task).
+pub mod task_handoff;
 // #1125: post_save for a row written by a guarded column update.
 pub mod emit;
 // #1136: rotate / revoke an agent's keys.
@@ -99,6 +101,8 @@ impl Plugin for TaskflowAgentsPlugin {
             umbral::migrate::ModelMeta::for_::<models::TaskflowMessageClaim>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowWakeRule>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowChannelState>(),
+            // #1498: per-task structured handoffs.
+            umbral::migrate::ModelMeta::for_::<models::TaskflowTaskHandoff>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowChannelReadCursor>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowAgentTerminalFrame>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowTaskReview>(),

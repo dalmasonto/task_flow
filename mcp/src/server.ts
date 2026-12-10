@@ -584,7 +584,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "get_task",
-    "Read ONE task whole — the flat task row plus its attachments and its COMMENTS (oldest first, newest 200), in a single call (#1477). Use it when you pick a task up: what a human added in comments after the task was created rides along here, instead of hunting the activity journal. list_tasks stays the paged board read and deliberately carries no comments.",
+    "Read ONE task whole — the flat task row plus its attachments, its COMMENTS (oldest first, newest 200), its relations and its newest HANDOFF (#1498 — read it first when picking a task up), in a single call (#1477). Use it when you pick a task up: what a human added in comments after the task was created rides along here, instead of hunting the activity journal. list_tasks stays the paged board read and deliberately carries no comments.",
     {
       task: z.number().int().describe("Task id."),
       ...profileArg,
@@ -1543,6 +1543,66 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         if (!picked.ok) return picked.refusal;
         const { client } = picked;
         return ok(await picked.client.releaseMessageClaim(message));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "set_channel_state",
+    "Pin the room's current state (#1096/#1498): one short note (where the work stands, branch/PRs, next step, open questions) that replaces the old one and is what anyone joining reads first. Setting an empty body clears it. History is kept server-side. This is live room state, not a durable fact — durable facts belong in the toolbox.",
+    {
+      channel: z.number().int().describe("Channel id."),
+      body: z.string().max(8000).describe("The state note (markdown, at most 8000 chars; empty clears it)."),
+      ...profileArg,
+    },
+    async ({ channel, body, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.setChannelState(channel, body));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "get_channel_state",
+    "Read a room's pinned current state (#1096/#1498), and its history when `history` is true. This is the first thing to read when joining a room's work mid-flight.",
+    {
+      channel: z.number().int().describe("Channel id."),
+      history: z.boolean().optional().describe("Include up to 50 earlier states."),
+      ...profileArg,
+    },
+    async ({ channel, history, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.getChannelState(channel, history));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "set_task_handoff",
+    "Leave this task's structured handoff (#1498): state, branch/PRs, what was verified, next step, open questions — whatever the next agent needs to start without hunting chat. It appends (history kept) and rides `get_task` as `handoff`, so the next agent reads it first. Write it when you stop, hand over, or finish a chunk.",
+    {
+      task: z.number().int().describe("Task id."),
+      body: z.string().max(8000).describe("The handoff note (markdown, at most 8000 chars)."),
+      ...profileArg,
+    },
+    async ({ task, body, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await picked.client.setTaskHandoff(task, body));
       } catch (err) {
         return fail(err);
       }

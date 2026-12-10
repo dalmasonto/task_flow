@@ -1183,6 +1183,61 @@ export async function fetchTaskTitles(taskIds: number[]): Promise<TaskflowTaskTi
   return pages.flatMap((page) => page.results)
 }
 
+/// #1476: delete one PAST version's snapshot (the current version is the
+/// entry row itself and is refused server-side).
+export type PinnedNote = {
+  id: number
+  body_markdown: string
+  author_kind: string
+  author_user: number | null
+  author_agent: number | null
+  author_label: string
+  created_at: string | null
+}
+
+/// #1096/#1498: a channel's pinned current state.
+export async function fetchChannelState(channelId: number, signal?: AbortSignal): Promise<PinnedNote | null> {
+  const response = await fetch(`${API_BASE_URL}/api/taskflow/channels/${channelId}/state`, {
+    credentials: "include",
+    headers: bearerHeaders(),
+    signal,
+  })
+  if (!response.ok) throw new Error(`Couldn't load the room state (${response.status}).`)
+  const body = (await readJson(response)) as { current: (PinnedNote & { channel: number }) | null }
+  return body.current && body.current.body_markdown.trim() ? body.current : null
+}
+
+export async function setChannelState(channelId: number, bodyMarkdown: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/taskflow/channels/${channelId}/state`, {
+    method: "POST",
+    credentials: "include",
+    headers: bearerHeaders(),
+    body: JSON.stringify({ body_markdown: bodyMarkdown }),
+  })
+  if (!response.ok) throw new Error((await readErrorDetail(response, `Couldn't save the room state (${response.status}).`)) as string)
+}
+
+/// #1498: a task's newest structured handoff.
+export async function fetchTaskHandoff(taskId: number, signal?: AbortSignal): Promise<PinnedNote | null> {
+  const response = await fetch(`${API_BASE_URL}/api/taskflow/tasks/${taskId}/handoff`, {
+    credentials: "include",
+    headers: bearerHeaders(),
+    signal,
+  })
+  if (!response.ok) throw new Error(`Couldn't load the handoff (${response.status}).`)
+  const body = (await readJson(response)) as { current: PinnedNote | null }
+  return body.current && body.current.body_markdown.trim() ? body.current : null
+}
+
+export async function setTaskHandoff(taskId: number, bodyMarkdown: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/taskflow/tasks/${taskId}/handoff`, {
+    method: "POST",
+    credentials: "include",
+    headers: bearerHeaders(),
+    body: JSON.stringify({ body_markdown: bodyMarkdown }),
+  })
+  if (!response.ok) throw new Error((await readErrorDetail(response, `Couldn't save the handoff (${response.status}).`)) as string)
+}
 /// #1496: active "answering…" claims for a page of messages in a channel
 /// (the #1095 claims backend; ids outside the channel are ignored there).
 export type MessageClaim = {

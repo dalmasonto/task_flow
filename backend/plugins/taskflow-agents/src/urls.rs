@@ -228,6 +228,15 @@ pub fn router() -> Router {
             "/api/taskflow/agents/channels/{channel}/state",
             get(crate::channel_state::get_as_agent).post(crate::channel_state::set_as_agent),
         )
+        // #1498: a task's structured handoff (append-only, newest is current).
+        .route(
+            "/api/taskflow/tasks/{task}/handoff",
+            get(crate::task_handoff::get_as_user).post(crate::task_handoff::set_as_user),
+        )
+        .route(
+            "/api/taskflow/agents/tasks/{task}/handoff",
+            get(crate::task_handoff::get_as_agent).post(crate::task_handoff::set_as_agent),
+        )
         // #1113: wake-up rules. Humans (members) manage any rule in the project;
         // agents manage the rules they made or that wake them.
         .route(

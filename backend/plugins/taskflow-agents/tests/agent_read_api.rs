@@ -893,3 +893,40 @@ async fn duplicates_are_not_ready_and_relations_ride_get_task() {
         assert_eq!(relations[0]["target_task"], json!(survivor));
     }
 }
+
+// #1498: a task handoff set by an agent (or a member) is the newest row,
+// rides get_task, and histories append-only.
+#[tokio::test]
+async fn task_handoff_rides_get_task_and_appends() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (key, me) = mint_agent(&app, user, project, "Builder", "main").await;
+    let task = seed_task(project, "Handoff task", TaskflowTaskStatus::InProgress, 0, Some(me)).await;
+
+    let before = app.get_as_agent(&key, &format!("/api/taskflow/agents/tasks/{task}")).await.json().await;
+    assert_eq!(before["handoff"], serde_json::Value::Null, "no handoff yet");
+
+    let set = app
+        .post_as_agent(&key, &format!("/api/taskflow/agents/tasks/{task}/handoff"), json!({ "body_markdown": "State: API done. Next: tests. Blocked on CI." }))
+        .await;
+    assert_eq!(set.status(), 201, "{}", set.text());
+    assert_eq!(set.json().await["current"]["author_agent"], json!(me));
+
+    let got = app.get_as_agent(&key, &format!("/api/taskflow/agents/tasks/{task}")).await.json().await;
+    assert_eq!(got["handoff"]["body_markdown"], json!("State: API done. Next: tests. Blocked on CI."));
+
+    // A member sets a newer one through the human door; history keeps both.
+    let human = app
+        .post_as(user, &format!("/api/taskflow/tasks/{task}/handoff"), json!({ "body_markdown": "State: tests green. Next: review." }))
+        .await;
+    assert_eq!(human.status(), 201, "{}", human.text());
+    let history = app.get_as(user, &format!("/api/taskflow/tasks/{task}/handoff?history=true")).await.json().await;
+    assert_eq!(history["current"]["body_markdown"], json!("State: tests green. Next: review."));
+    assert_eq!(history["history"].as_array().unwrap().len(), 1, "the agent's handoff is history now: {history}");
+
+    let outsider = app.create_user().await;
+    let refused = app.get_as(outsider, &format!("/api/taskflow/tasks/{task}/handoff")).await;
+    assert_eq!(refused.status(), 404, "{}", refused.text());
+}

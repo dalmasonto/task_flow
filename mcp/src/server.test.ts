@@ -146,6 +146,18 @@ vi.mock("./client.js", async (importOriginal) => {
       harness.calls.push(`claimMessage:${message}:${minutes ?? "default"}`);
       return { id: 5, message, claimer_label: "Claude (main)", expires_at: "2026-12-10T03:00:00Z" };
     }
+    async setChannelState(channel: number, body: string) {
+      harness.calls.push(`setChannelState:${channel}`);
+      return { current: { channel, body_markdown: body } };
+    }
+    async getChannelState(channel: number, history?: boolean) {
+      harness.calls.push(`getChannelState:${channel}:${history ?? false}`);
+      return { channel, current: { body_markdown: "working on X" } };
+    }
+    async setTaskHandoff(task: number, body: string) {
+      harness.calls.push(`setTaskHandoff:${task}`);
+      return { current: { task, body_markdown: body } };
+    }
     async releaseMessageClaim(message: number) {
       harness.calls.push(`releaseMessageClaim:${message}`);
       return { released: true };
@@ -1802,5 +1814,26 @@ describe("claim_message (#1496, over the #1095 claims API)", () => {
     const released = body(await client.callTool({ name: "release_message_claim", arguments: { message: 42, profile: "main" } }));
     expect(harness.calls).toContain("releaseMessageClaim:42");
     expect(released.released).toBe(true);
+  });
+});
+
+describe("channel state + task handoff (#1498)", () => {
+  it("sets and reads the pinned room state, and writes a task handoff", async () => {
+    const client = await connectedClient();
+    const state = body(
+      await client.callTool({ name: "set_channel_state", arguments: { channel: 7, body: "Working on X; next: tests", profile: "main" } }),
+    );
+    expect(harness.calls).toContain("setChannelState:7");
+    expect(state.current.body_markdown).toBe("Working on X; next: tests");
+
+    const read = body(await client.callTool({ name: "get_channel_state", arguments: { channel: 7, profile: "main" } }));
+    expect(harness.calls).toContain("getChannelState:7:false");
+    expect(read.current.body_markdown).toBe("working on X");
+
+    const handoff = body(
+      await client.callTool({ name: "set_task_handoff", arguments: { task: 42, body: "State: done. Next: review.", profile: "main" } }),
+    );
+    expect(harness.calls).toContain("setTaskHandoff:42");
+    expect(handoff.current.body_markdown).toBe("State: done. Next: review.");
   });
 });

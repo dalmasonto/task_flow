@@ -894,6 +894,31 @@ pub struct TaskflowChannelState {
     pub created_at: Option<DateTime<Utc>>,
 }
 
+/// #1498: a task's structured handoff — the newest row is current, the rest
+/// is history (the channel-state pattern, per task). Free markdown: state,
+/// branch/PRs, what was verified, next step, open questions.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+#[umbral(indexes = [["task", "id"]])]
+pub struct TaskflowTaskHandoff {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    #[umbral(on_delete = "cascade")]
+    pub task: ForeignKey<TaskflowTask>,
+    #[umbral(string, max_length = 8000, widget = "textarea")]
+    pub body_markdown: String,
+    #[umbral(choices, default = "user")]
+    pub author_kind: TaskflowChannelMemberKind,
+    #[umbral(on_delete = "set_null")]
+    pub author_user: Option<ForeignKey<AuthUser>>,
+    #[umbral(on_delete = "set_null")]
+    pub author_agent: Option<ForeignKey<TaskflowAgent>>,
+    #[umbral(string, max_length = 160)]
+    pub author_label: String,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
+}
+
 /// #1098: where a review request stands. `open` until the named reviewer's
 /// `report_review` answers it, or the requester cancels it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]

@@ -799,6 +799,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
                     channelId={channelId}
                     openAtLastRead
                     showClaims
+                    showChannelState
                     readOnly={!!channel?.archived}
                     canSignalTyping={!!channel && channel.kind !== "direct" && channel.kind !== "group"}
                     onOpenThread={openThread}

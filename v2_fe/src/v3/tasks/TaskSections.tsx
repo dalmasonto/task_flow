@@ -1,7 +1,7 @@
 /// The task page's sections (design: task.html). Each reads live data and says
 /// plainly when it has none; sections whose backend isn't built yet (approval
 /// gate, handoff, code/CI, lease) are not drawn at all.
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { CircleCheckIcon, CircleXIcon, ClockIcon, FileTextIcon, GitPullRequestIcon, LinkIcon, PencilIcon, PlusIcon, StickyNoteIcon, Trash2Icon, UploadIcon } from "lucide-react"
 
 import type { TaskflowWorkspace } from "@/lib/taskflow-api"
@@ -27,6 +27,7 @@ import { guessModel } from "../components/actor-models"
 import { timeAgo } from "../lib/time"
 import { fetchTaskEvidence, type Evidence } from "./task-api"
 import { bucketCostLabel, fetchTaskUsage, tokens, totalTokens, type TaskUsageResponse } from "../usage/usage-api"
+import { fetchTaskHandoff, setTaskHandoff } from "@/lib/taskflow-api"
 import type { TaskflowTask } from "@/api/client"
 import { ciSummary, groupRelations, parseTaskNumber, RELATION_LABEL, relationToCreate, taskTimeline, type RelationGroup } from "./task-logic"
 import { TaskLink } from "../components/task-link"
@@ -278,6 +279,121 @@ export function CiSection({ raw }: { raw: TaskflowTask | undefined }) {
           {ref}
           {raw?.github_repo ? ` · ${raw.github_repo}` : ""}
         </p>
+      ) : null}
+    </Section>
+  )
+}
+
+/// #1498: the task's structured handoff — state, branch/PRs, what was
+/// verified, next step, open questions — read first by whoever picks this up
+/// next (and embedded in `get_task` for agents). Append-only history
+/// server-side; saving writes a new version.
+export function HandoffSection({ taskId }: { taskId: number }) {
+  const now = useLivenessNow()
+  const [handoff, setHandoff] = useState<Awaited<ReturnType<typeof fetchTaskHandoff>>>(null)
+  const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState("")
+  const [saving, setSaving] = useState(false)
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const current = await fetchTaskHandoff(taskId, signal)
+      setHandoff(current)
+      setLoaded(true)
+      setError(null)
+    } catch (e: unknown) {
+      if (!signal?.aborted) setError(e instanceof Error ? e.message : "Couldn't load the handoff.")
+    }
+  }, [taskId])
+
+  useEffect(() => {
+    const ctl = new AbortController()
+    fetchTaskHandoff(taskId, ctl.signal)
+      .then((current) => {
+        setHandoff(current)
+        setLoaded(true)
+        setError(null)
+      })
+      .catch((e: unknown) => {
+        if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : "Couldn't load the handoff.")
+      })
+    return () => ctl.abort()
+  }, [taskId])
+
+  async function save() {
+    setSaving(true)
+    setError(null)
+    try {
+      await setTaskHandoff(taskId, draft.trim())
+      setEditing(false)
+      await load()
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Couldn't save the handoff.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Section
+      title="Handoff"
+      action={
+        !editing ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-muted-foreground"
+            onClick={() => {
+              setDraft(handoff?.body_markdown ?? "")
+              setEditing(true)
+            }}
+          >
+            <PencilIcon className="size-3.5" />
+            {handoff ? "Update" : "Write"}
+          </Button>
+        ) : null
+      }
+    >
+      {error && !editing ? <p className="text-sm text-muted-foreground">{error}</p> : null}
+      {!loaded && !error ? (
+        <div className="space-y-2" aria-busy="true" aria-label="Loading handoff">
+          <Skeleton className="h-5 w-2/3" />
+          <Skeleton className="h-5 w-1/2" />
+        </div>
+      ) : null}
+      {editing ? (
+        <div className="grid gap-2">
+          <Textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={6}
+            maxLength={8000}
+            placeholder={"State: …\nBranch/PR: …\nVerified: …\nNext: …\nOpen: …"}
+            aria-label="Handoff"
+            autoFocus
+          />
+          {error ? <p className="text-xs text-destructive">{error}</p> : null}
+          <div className="flex gap-2">
+            <Button size="sm" disabled={saving} onClick={() => void save()}>
+              Save handoff
+            </Button>
+            <Button size="sm" variant="ghost" disabled={saving} onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : handoff ? (
+        <>
+          <MarkdownRenderer content={handoff.body_markdown} compact className="text-sm" />
+          <p className="mt-2 text-xs text-muted-foreground">
+            {handoff.author_label}
+            {handoff.created_at ? ` · ${timeAgo(handoff.created_at, now)?.toLowerCase()}` : ""}
+          </p>
+        </>
+      ) : loaded ? (
+        <p className="text-sm text-muted-foreground">No handoff yet — leave one for whoever picks this up next.</p>
       ) : null}
     </Section>
   )

@@ -777,6 +777,24 @@ export class TaskflowClient {
     return this.request("DELETE", `${API_PREFIX}/agents/messages/${message}/claim`, {});
   }
 
+  /** #1096 `POST /agents/channels/{channel}/state` — set the room's pinned current state. */
+  setChannelState(channel: number, bodyMarkdown: string): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/channels/${channel}/state`, { body: { body_markdown: bodyMarkdown } });
+  }
+
+  /** #1096 `GET /agents/channels/{channel}/state` — current state (+ history when asked). */
+  getChannelState(channel: number, history?: boolean): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/channels/${channel}/state`, {
+      query: { history },
+      idempotent: true,
+    });
+  }
+
+  /** #1498 `POST /agents/tasks/{task}/handoff` — append this task's structured handoff. */
+  setTaskHandoff(task: number, bodyMarkdown: string): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/tasks/${task}/handoff`, { body: { body_markdown: bodyMarkdown } });
+  }
+
   /** `POST /agents/messages/{id}/delivered` — #5988 item 7: tell the server
    *  this agent's pane received the message ("Delivered to X, pane %4").
    *  Idempotent server-side (one receipt per message and agent). */

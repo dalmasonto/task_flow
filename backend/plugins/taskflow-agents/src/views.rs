@@ -5492,6 +5492,12 @@ pub async fn get_task_as_agent(
             json!(comments.iter().map(task_comment_json).collect::<Vec<_>>()),
         );
         map.insert("relations".to_string(), json!(relations));
+        // #1498: the newest handoff rides along — read this before starting.
+        let handoff = crate::task_handoff::latest_handoff(task.id).await.map_err(|(s, _)| s)?;
+        map.insert(
+            "handoff".to_string(),
+            handoff.as_ref().map(crate::task_handoff::handoff_json).map_or(serde_json::Value::Null, |v| v),
+        );
     }
 
     Ok((StatusCode::OK, Json(value)).into_response())
