@@ -4,36 +4,6 @@
   "depends_on": [],
   "operations": [
     {
-      "kind": "AddColumn",
-      "table": "taskflow_task",
-      "column": {
-        "name": "workflow",
-        "ty": "ForeignKey",
-        "primary_key": false,
-        "nullable": true,
-        "fk_target": "taskflow_workflow",
-        "noform": false,
-        "noedit": false,
-        "is_string_repr": false,
-        "max_length": 0,
-        "on_delete": "SetNull"
-      }
-    },
-    {
-      "kind": "AddColumn",
-      "table": "taskflow_task",
-      "column": {
-        "name": "workflow_step",
-        "ty": "Text",
-        "primary_key": false,
-        "nullable": true,
-        "noform": false,
-        "noedit": false,
-        "is_string_repr": true,
-        "max_length": 60
-      }
-    },
-    {
       "kind": "CreateTable",
       "table": "taskflow_workflow",
       "columns": [
@@ -121,6 +91,36 @@
           "name"
         ]
       ]
+    },
+    {
+      "kind": "AddColumn",
+      "table": "taskflow_task",
+      "column": {
+        "name": "workflow",
+        "ty": "ForeignKey",
+        "primary_key": false,
+        "nullable": true,
+        "fk_target": "taskflow_workflow",
+        "noform": false,
+        "noedit": false,
+        "is_string_repr": false,
+        "max_length": 0,
+        "on_delete": "SetNull"
+      }
+    },
+    {
+      "kind": "AddColumn",
+      "table": "taskflow_task",
+      "column": {
+        "name": "workflow_step",
+        "ty": "Text",
+        "primary_key": false,
+        "nullable": true,
+        "noform": false,
+        "noedit": false,
+        "is_string_repr": true,
+        "max_length": 60
+      }
     }
   ],
   "snapshot_after": {
