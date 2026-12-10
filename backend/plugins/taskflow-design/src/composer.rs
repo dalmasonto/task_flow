@@ -1127,6 +1127,13 @@ window.__tfStateReady = new Promise((settle) => {{
         _ => String::new(),
     };
 
+    // ORDER MATTERS: the `text/tailwindcss` bridge must be COMPLETE before the
+    // Tailwind browser script runs. That script is synchronous and observes
+    // `style[type="text/tailwindcss"]` as they are inserted; placed after it, a
+    // bridge that arrives in more than one network chunk is read half-parsed
+    // and Tailwind throws "Missing closing } at @theme inline" (intermittent,
+    // every page, worse as the bridge grows). A style that precedes a blocking
+    // script is fully parsed before that script executes.
     format!(
         r#"<!doctype html>
 <html lang="en" data-theme="{theme}">
@@ -1151,8 +1158,8 @@ window.__tfStateReady = new Promise((settle) => {{
       html {{ scrollbar-width: none; }}
     }}
   </style>
-  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <style type="text/tailwindcss">{bridge}</style>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   {resources}<link rel="stylesheet" href="/s/{token}/f/styles/tokens.css?v={tokens_rev}">
   {font_rule}{component_tags}<script>{status_runtime}</script>
   <script>{PICKER_RUNTIME}</script>
@@ -1262,8 +1269,8 @@ pub fn compose_export_document(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>{SAFE_AREA_DEFAULTS}</style>
-  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <style type="text/tailwindcss">{safe_bridge}</style>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   {resource_tags}<style>{safe_tokens_css}</style>
   {component_scripts}</head>
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased">
@@ -1522,6 +1529,22 @@ mod tests {
             tokens_bridge: String::new(),
             themes: vec![],
         }
+    }
+
+    #[test]
+    fn the_tailwind_bridge_is_complete_before_the_tailwind_script_runs() {
+        // Regression: the bridge used to FOLLOW the synchronous Tailwind script,
+        // which then read a half-parsed `@theme inline` block on slow loads.
+        let mut m = empty_manifest();
+        m.tokens_bridge = "@theme inline {\n  --color-x: var(--x);\n}".to_string();
+        let html = compose_document("tok", &m, "/", "pages/index.html", "<p>x</p>", &[], "light", None);
+        let bridge = html.find("<style type=\"text/tailwindcss\">").expect("bridge");
+        let script = html.find("@tailwindcss/browser").expect("tailwind");
+        assert!(bridge < script, "sandbox: bridge before the Tailwind script");
+        let export = compose_export_document("pages/index.html", "<p>x</p>", "light", ":root{}", "@theme inline {}", &[], &[]);
+        let bridge = export.find("<style type=\"text/tailwindcss\">").expect("export bridge");
+        let script = export.find("@tailwindcss/browser").expect("export tailwind");
+        assert!(bridge < script, "export: bridge before the Tailwind script");
     }
 
     #[test]
