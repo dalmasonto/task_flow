@@ -165,7 +165,7 @@ async fn publish(channel: TaskflowAgentChannel, who_kind: &str, who_id: i64, lab
 
 /// `POST /api/taskflow/channels/{channel}/typing`
 pub async fn user_typing(RequireAuth(user): RequireAuth<i64>, Path(channel): Path<i64>, Json(i): Json<TypingInput>) -> Result<Response, ApiError> {
-    let c = crate::views::ensure_channel_visible(user, channel).await.map_err(|_| err(StatusCode::NOT_FOUND, "not_found", "No such room."))?;
+    let c = crate::views::ensure_channel_member(user, channel).await.map_err(|_| err(StatusCode::NOT_FOUND, "not_found", "No such room."))?;
     let label = crate::pins::person_label(user, c.project.id()).await?;
     publish(c, "user", user, label, i.context).await
 }

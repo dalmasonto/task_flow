@@ -137,6 +137,7 @@ export function RoomConversation({
   context,
   channelId,
   readOnly = false,
+  readOnlyNote,
   canSignalTyping = true,
   openAtLastRead = false,
   showClaims = false,
@@ -165,6 +166,7 @@ export function RoomConversation({
   dictate?: boolean
   /// An archived room: read, never write.
   readOnly?: boolean
+  readOnlyNote?: string
   /// "X is writing" goes to shared rooms only (the server drops private
   /// rooms' events), so DMs and groups pass false.
   canSignalTyping?: boolean
@@ -358,8 +360,11 @@ export function RoomConversation({
     <div ref={box} className="flex min-h-0 flex-1 flex-col">
       {/* A pin opens in the side panel (the thread panel, loaded from the
           server by id), so it works however far back the message is. */}
-      {!inThread && extras.pins?.length ? <PinBar key={channelId ?? 0} pins={extras.pins} onJump={(id) => openThread(String(id))} /> : null}
-      {!inThread && showChannelState && channelId != null ? <ChannelStateBanner key={channelId} channelId={channelId} /> : null}
+      {/* Distinct key prefixes: these are siblings, and sharing `key={channelId}`
+          made React mismatch them on a room switch, leaving the old room's pin
+          bar behind (stacking one more copy per switch). */}
+      {!inThread && extras.pins?.length ? <PinBar key={`pins-${channelId ?? 0}`} pins={extras.pins} onJump={(id) => openThread(String(id))} /> : null}
+      {!inThread && showChannelState && channelId != null ? <ChannelStateBanner key={`state-${channelId}`} channelId={channelId} /> : null}
       <ActorNameContext.Provider value={resolveName}>
       <ActorMentionContext.Provider value={showActor}>
         <AgentsConversationView
@@ -367,6 +372,7 @@ export function RoomConversation({
           selectedChat={unseen}
           bare
           readOnly={readOnly}
+          readOnlyNote={readOnlyNote}
           messageLayout="row"
           composerStyle="v3"
           renderAvatar={renderAvatar}

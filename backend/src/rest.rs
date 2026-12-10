@@ -242,16 +242,31 @@ async fn visible_channel_ids(identity: &Identity) -> Vec<String> {
         .map(|member| member.channel.id())
         .collect();
 
+    // Agents-only conversations (an agent on the roster, no person), which
+    // every project member may follow (read-only: posting is roster-gated in
+    // `send_message`). Same rule as `taskflow_agents::views::is_agents_only`.
+    let mut peopled = std::collections::HashSet::new();
+    let mut agented = std::collections::HashSet::new();
+    for member in TaskflowAgentChannelMember::objects().fetch().await.unwrap_or_default() {
+        if member.user.is_some() {
+            peopled.insert(member.channel.id());
+        } else if member.agent.is_some() {
+            agented.insert(member.channel.id());
+        }
+    }
+
     channels
         .into_iter()
         .filter(|channel| projects.contains(&channel.project.id()))
         .filter(|channel| {
             // The Project room follows project membership; private rooms — a DM
-            // (Direct) or a user-created Group (#42) — follow their own roster.
+            // (Direct) or a user-created Group (#42) — follow their own roster,
+            // unless no person is on it (an agents-only conversation).
             !matches!(
                 channel.kind,
                 TaskflowChannelKind::Direct | TaskflowChannelKind::Group
             ) || my_channel_ids.contains(&channel.id)
+                || (agented.contains(&channel.id) && !peopled.contains(&channel.id))
         })
         .map(|channel| channel.id.to_string())
         .collect()

@@ -215,14 +215,17 @@ async fn answers_in_a_dm_stay_in_the_dm() {
     let outsider = app.create_user().await;
     make_active_project_member(project, outsider).await;
 
-    assert_eq!(app.get_as(outsider, &format!("/api/taskflow/messages/{asked}/answers")).await.status(), 404);
+    // No person is on this DM: it is agents-only, which project members may
+    // follow (read) but never act in, so the outsider cannot answer.
+    assert_eq!(app.get_as(outsider, &format!("/api/taskflow/messages/{asked}/answers")).await.status(), 200);
     assert_eq!(app.post_as(outsider, &format!("/api/taskflow/messages/{asked}/answers"), json!({ "answers": { "ship": true } })).await.status(), 404);
     // The by-channel read only ever answers for ITS channel: a DM message id
     // smuggled into a room read is ignored.
     let res = app.get_as(outsider, &format!("/api/taskflow/channels/{room}/answers?messages={asked}")).await;
     assert_eq!(res.status(), 200);
     assert_eq!(res.json().await["results"], json!([]));
-    assert_eq!(app.get_as(outsider, &format!("/api/taskflow/channels/{dm}/answers?messages={asked}")).await.status(), 404);
+    // The agents-only DM's own read is open to a project member who follows it.
+    assert_eq!(app.get_as(outsider, &format!("/api/taskflow/channels/{dm}/answers?messages={asked}")).await.status(), 200);
 }
 
 #[tokio::test(flavor = "multi_thread")]

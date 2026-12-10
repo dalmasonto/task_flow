@@ -107,7 +107,7 @@ pub async fn get_as_user(RequireAuth(user): RequireAuth<i64>, Path(channel): Pat
 
 /// `POST /api/taskflow/channels/{channel}/state`
 pub async fn set_as_user(RequireAuth(user): RequireAuth<i64>, Path(channel): Path<i64>, Json(input): Json<SetInput>) -> Reply {
-    let channel = crate::views::ensure_channel_visible(user, channel).await.map_err(|_| err(StatusCode::NOT_FOUND, "not_found"))?;
+    let channel = crate::views::ensure_channel_member(user, channel).await.map_err(|_| err(StatusCode::NOT_FOUND, "not_found"))?;
     let label = user_label(user).await;
     set(&channel, TaskflowChannelMemberKind::User, Some(user), None, label, input).await
 }

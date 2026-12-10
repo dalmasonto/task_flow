@@ -112,6 +112,16 @@ pub(crate) async fn message_for_user(user: i64, id: i64) -> Result<(TaskflowAgen
     Ok((message, channel))
 }
 
+/// [`message_for_user`] for a WRITE (answering, claiming): a private room needs
+/// the person on its roster. Project members only WATCH an agents-only room.
+pub(crate) async fn message_for_user_write(user: i64, id: i64) -> Result<(TaskflowAgentMessage, TaskflowAgentChannel), ApiError> {
+    let message = load_message(id).await?;
+    let channel = crate::views::ensure_channel_member(user, message.channel.id())
+        .await
+        .map_err(|_| err(StatusCode::NOT_FOUND, "not_found"))?;
+    Ok((message, channel))
+}
+
 fn question_set(message: &TaskflowAgentMessage) -> Result<QuestionSet, ApiError> {
     message
         .questions
@@ -340,7 +350,7 @@ pub async fn answer(
     Path(id): Path<i64>,
     Json(input): Json<AnswerInput>,
 ) -> Reply {
-    let (message, channel) = message_for_user(user, id).await?;
+    let (message, channel) = message_for_user_write(user, id).await?;
     let who = Answerer::User { id: user, label: user_label(user).await };
     Ok((StatusCode::CREATED, Json(submit(message, channel, who, input).await?)).into_response())
 }

@@ -138,12 +138,9 @@ async fn can_see(channel: &TaskflowAgentChannel, t: &MessageTarget) -> Result<bo
             if !private {
                 return Ok(true);
             }
-            Ok(TaskflowAgentChannelMember::objects()
-                .filter(taskflow_agent_channel_member::CHANNEL.eq(channel.id) & taskflow_agent_channel_member::USER.eq(t.id))
-                .first()
-                .await
-                .map_err(internal)?
-                .is_some())
+            // On the roster, or an agents-only room (which project members follow).
+            Ok(crate::views::user_on_roster(channel.id, t.id).await.map_err(|_| internal("roster"))?
+                || crate::views::is_agents_only(channel.id).await.map_err(|_| internal("roster"))?)
         }
         _ => Ok(false),
     }

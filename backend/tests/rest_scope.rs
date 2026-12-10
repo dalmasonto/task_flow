@@ -1604,3 +1604,84 @@ async fn the_demo_post_model_is_not_served() {
     let (status, body) = post_as(seed.alice, "/api/post/", serde_json::json!({ "title": "x", "body": "y", "published": true, "author": seed.alice })).await;
     assert!(status == 404 || status == 405, "POST /api/post/ must not be served, got {status}: {body}");
 }
+
+async fn make_agent(project: i64, name: &str) -> i64 {
+    TaskflowAgent::objects()
+        .create(TaskflowAgent {
+            id: 0,
+            project: ForeignKey::new(project),
+            display_name: name.to_string(),
+            identifier: format!("agent:rest-scope:{name}"),
+            fingerprint: None,
+            project_root: None,
+            taskflow_file_path: None,
+            runtime: None,
+            version: None,
+            status: TaskflowAgentStatus::Offline,
+            linked_by: None,
+            linked_user_label: None,
+            provider: None,
+            model: None,
+            start_command: None,
+            last_seen_at: None,
+            instructions_markdown: None,
+            instructions_updated_at: None,
+            created_at: None,
+        })
+        .await
+        .expect("create agent")
+        .id
+}
+
+async fn make_agent_member(project: i64, channel: i64, agent: i64) {
+    TaskflowAgentChannelMember::objects()
+        .create(TaskflowAgentChannelMember {
+            id: 0,
+            project: ForeignKey::new(project),
+            channel: ForeignKey::new(channel),
+            member_kind: TaskflowChannelMemberKind::Agent,
+            user: None,
+            agent: Some(ForeignKey::new(agent)),
+            display_name: format!("agent {agent}"),
+            role: "member".to_string(),
+            joined_at: None,
+        })
+        .await
+        .expect("create agent channel member");
+}
+
+/// Dalmas 2026-12-11: a DM between two AGENTS (no person on it) is followed by
+/// every member of the project — "my agent can be chatting with another agent
+/// from another user". Read-only: posting stays roster-gated. A private room
+/// with ANY person on its roster stays private (the tests above), and another
+/// project's agents-only room stays invisible.
+#[tokio::test]
+async fn project_members_follow_agents_only_dms_but_not_other_projects() {
+    let (_, seed) = app().await;
+    let a1 = make_agent(seed.project_p, "follow-a1").await;
+    let a2 = make_agent(seed.project_p, "follow-a2").await;
+    let agents_dm = make_channel(seed.project_p, "a1 <> a2", TaskflowChannelKind::Direct).await;
+    make_agent_member(seed.project_p, agents_dm, a1).await;
+    make_agent_member(seed.project_p, agents_dm, a2).await;
+    make_message(seed.project_p, agents_dm, "agents talking").await;
+
+    let q1 = make_agent(seed.project_q, "follow-q1").await;
+    let q2 = make_agent(seed.project_q, "follow-q2").await;
+    let other_dm = make_channel(seed.project_q, "q1 <> q2", TaskflowChannelKind::Direct).await;
+    make_agent_member(seed.project_q, other_dm, q1).await;
+    make_agent_member(seed.project_q, other_dm, q2).await;
+    make_message(seed.project_q, other_dm, "other project agents").await;
+
+    let (status, body) = get_as(seed.alice, false, "/api/taskflow_agent_channel/?page_size=100").await;
+    assert_eq!(status, 200);
+    let ids = result_ids(&body);
+    assert!(ids.contains(&agents_dm), "an agents-only DM in her project is listed, got {ids:?}");
+    assert!(!ids.contains(&other_dm), "another project's agents-only DM must not be, got {ids:?}");
+    assert!(!ids.contains(&seed.carol_dm), "a DM with a person on it stays private");
+
+    let (_, messages) = get_as(seed.alice, false, "/api/taskflow_agent_message/?page_size=100").await;
+    let bodies: Vec<&str> = messages["results"].as_array().expect("results").iter().filter_map(|r| r["body_markdown"].as_str()).collect();
+    assert!(bodies.contains(&"agents talking"), "its messages are readable: {bodies:?}");
+    assert!(!bodies.contains(&"other project agents"), "another project's are not: {bodies:?}");
+    assert!(!bodies.contains(&"carol private"));
+}

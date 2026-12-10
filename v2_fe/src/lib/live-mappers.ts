@@ -1357,12 +1357,38 @@ export function mapLiveDirectChats(workspace: TaskflowWorkspace, currentUser: Au
       messages: mapLiveChannelMessages(workspace, channel.id, title, currentUser),
     }
   })
+  // Agents-only DMs (two agents, no person): every project member may follow
+  // them read-only, e.g. my agent talking to another person's agent.
+  const agentPairs = workspace.agentChannels
+    .filter((channel) => {
+      if (channel.archived || channel.kind !== "direct") return false
+      const roster = workspace.agentChannelMembers.filter((member) => member.channel === channel.id)
+      return roster.length === DIRECT_CHANNEL_PARTICIPANTS && roster.every((member) => member.member_kind === "agent" && member.agent != null)
+    })
+    .map((channel) => {
+      const roster = workspace.agentChannelMembers.filter((member) => member.channel === channel.id)
+      const names = roster.map((member) => workspace.agents.find((a) => a.id === member.agent)?.display_name ?? member.display_name)
+      const title = names.join(" ↔ ")
+      return {
+        id: `live:direct:${channel.id}`,
+        mode: "direct" as const,
+        liveChannelId: channel.id,
+        title,
+        detail: channel.topic || "Agents talking to each other",
+        status: liveChannelStatus(channel),
+        members: mapLiveChannelMembers(workspace, channel.id, currentUser),
+        primaryAgent: names[0] ?? title,
+        unread: channelUnreadCount(workspace, channel.id, currentUser),
+        observing: true,
+        messages: mapLiveChannelMessages(workspace, channel.id, title, currentUser),
+      }
+    })
   // #42: DMs are membership-driven. We list ONLY the direct rooms the user is
   // actually on the roster of — no auto-invented placeholder per member/agent.
   // (That old placeholder list also self-excluded on `currentUser?.id`, which
   // failed OPEN when currentUser was momentarily null and showed you your own
   // name.) New DMs are created explicitly and the server dedups them.
-  return chats
+  return [...chats, ...agentPairs]
 }
 
 

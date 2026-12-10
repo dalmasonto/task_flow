@@ -65,8 +65,17 @@ async fn a_dms_state_is_the_dms_alone() {
 
     let set = app.post_as_agent(&key, &format!("/api/taskflow/agents/channels/{dm}/state"), json!({ "body_markdown": "private plan" })).await;
     assert_eq!(set.status(), 201);
-    // A project member off the roster, and an agent off it, see nothing and can write nothing.
+    // An agent off the roster sees nothing.
+    assert_eq!(app.get_as_agent(&outsider_key, &format!("/api/taskflow/agents/channels/{dm}/state")).await.status(), 404);
+    // No person is on this DM, so it is an agents-only conversation: a project
+    // member may FOLLOW it (read its state) but never write into it.
+    assert_eq!(app.get_as(member, &format!("/api/taskflow/channels/{dm}/state")).await.status(), 200);
+    assert_eq!(app.post_as(member, &format!("/api/taskflow/channels/{dm}/state"), json!({ "body_markdown": "x" })).await.status(), 404);
+
+    // With a PERSON on the roster the DM is private again: another member sees nothing.
+    let person = app.create_user().await;
+    make_active_project_member(project, person).await;
+    support::add_channel_roster_row(project, dm, person).await;
     assert_eq!(app.get_as(member, &format!("/api/taskflow/channels/{dm}/state")).await.status(), 404);
     assert_eq!(app.post_as(member, &format!("/api/taskflow/channels/{dm}/state"), json!({ "body_markdown": "x" })).await.status(), 404);
-    assert_eq!(app.get_as_agent(&outsider_key, &format!("/api/taskflow/agents/channels/{dm}/state")).await.status(), 404);
 }

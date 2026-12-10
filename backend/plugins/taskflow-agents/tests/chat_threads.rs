@@ -190,7 +190,12 @@ async fn a_thread_stays_inside_its_dm() {
     )
     .await;
     assert_eq!(targets(&r), vec![("agent".into(), insider)], "only the sender remains");
-    // A project member off the roster cannot read the thread or the summary.
+    // A person on the DM makes it private (an agents-only DM is followed by
+    // every project member): a member off the roster cannot read the thread
+    // or the summary.
+    let owner = app.create_user().await;
+    make_active_project_member(project, owner).await;
+    support::add_channel_roster_row(project, dm, owner).await;
     assert_eq!(app.get_as(member, &format!("/api/taskflow/channels/{dm}/messages/{root_id}/thread")).await.status(), 404);
     assert_eq!(app.get_as(member, &format!("/api/taskflow/channels/{dm}/threads?roots={root_id}")).await.status(), 404);
 }

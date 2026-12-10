@@ -193,6 +193,9 @@ export type AgentChatContext = {
   /// Live presence for an agent DM (live session + heartbeat within 90s).
   /// Undefined for channels and human DMs, which have no agent presence.
   online?: boolean
+  /// An agents-only DM you are not on: you follow it read-only (no composer).
+  /// The server lets every project member read such a room; only its roster posts.
+  observing?: boolean
   messages: AgentMessage[]
 }
 

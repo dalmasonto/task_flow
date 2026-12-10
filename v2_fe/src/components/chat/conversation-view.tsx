@@ -89,6 +89,7 @@ export function AgentsConversationView({
   renderMeta,
   bare = false,
   readOnly = false,
+  readOnlyNote,
   onComposerInput,
   aboveComposer,
   composerStyle = "classic",
@@ -137,6 +138,8 @@ export function AgentsConversationView({
   /// An archived room: no composer (the server refuses posts there). Hidden,
   /// not unmounted, so a draft survives an Unarchive.
   readOnly?: boolean
+  /// Says why there is no composer (an archived room, an agents-only chat).
+  readOnlyNote?: string
   /// The person typed in the composer (v3: "X is writing" signals).
   onComposerInput?: () => void
   /// Just above the composer (v3: who else is writing).
@@ -1196,6 +1199,9 @@ export function AgentsConversationView({
         ) : null}
 
         {readOnly ? null : aboveComposer}
+        {readOnly && readOnlyNote ? (
+          <p className="shrink-0 border-t px-4 py-3 text-center text-xs text-muted-foreground">{readOnlyNote}</p>
+        ) : null}
         <form
           className={cn(
             // A floating card, not a ruled-off form: a short fade above lets the

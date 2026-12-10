@@ -7820,21 +7820,50 @@ pub async fn ensure_channel_visible(user_id: i64, channel_id: i64) -> Result<Tas
     if !taskflow_projects::scope::can_access_project(user_id, channel.project.id()).await {
         return Err(StatusCode::NOT_FOUND);
     }
-    if matches!(channel.kind, TaskflowChannelKind::Direct | TaskflowChannelKind::Group) {
-        let on_roster = TaskflowAgentChannelMember::objects()
-            .filter(
-                taskflow_agent_channel_member::CHANNEL.eq(channel.id)
-                    & taskflow_agent_channel_member::USER.eq(user_id),
-            )
-            .first()
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-            .is_some();
-        if !on_roster {
-            return Err(StatusCode::NOT_FOUND);
-        }
+    if channel.kind.is_private()
+        && !user_on_roster(channel.id, user_id).await?
+        && !is_agents_only(channel.id).await?
+    {
+        return Err(StatusCode::NOT_FOUND);
     }
     Ok(channel)
+}
+
+/// [`ensure_channel_visible`] for a WRITE into the room (its pinned state,
+/// pins, typing): a private room additionally needs the caller on its roster.
+/// Project members may WATCH an agents-only room; they do not act in it.
+/// (Posting has its own roster gate in `send_message`.)
+pub async fn ensure_channel_member(user_id: i64, channel_id: i64) -> Result<TaskflowAgentChannel, StatusCode> {
+    let channel = ensure_channel_visible(user_id, channel_id).await?;
+    if channel.kind.is_private() && !user_on_roster(channel.id, user_id).await? {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(channel)
+}
+
+/// Is this person on the channel's roster?
+pub async fn user_on_roster(channel_id: i64, user_id: i64) -> Result<bool, StatusCode> {
+    Ok(TaskflowAgentChannelMember::objects()
+        .filter(taskflow_agent_channel_member::CHANNEL.eq(channel_id) & taskflow_agent_channel_member::USER.eq(user_id))
+        .first()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .is_some())
+}
+
+/// Is this an agents-only conversation: at least one agent on the roster and
+/// no PERSON? Every member of the project may follow such a private room (DM,
+/// group) read-only (Dalmas, 2026-12-11: "I can see agent to agent chats … my
+/// agent can be chatting with another agent from another user"). A room with
+/// any person on it stays private to its roster, and an empty roster is not a
+/// conversation anyone may follow.
+pub async fn is_agents_only(channel_id: i64) -> Result<bool, StatusCode> {
+    let roster = TaskflowAgentChannelMember::objects()
+        .filter(taskflow_agent_channel_member::CHANNEL.eq(channel_id))
+        .fetch()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(!roster.is_empty() && roster.iter().all(|m| m.user.is_none() && m.agent.is_some()))
 }
 
 #[derive(Debug, Deserialize)]

@@ -26,7 +26,7 @@ use umbral::web::{Json, Path, Query, StatusCode};
 use umbral_auth::RequireAuth;
 
 use crate::agent_auth::RequireAgent;
-use crate::answers::{ApiError, Reply, bad, err, internal, message_for_agent, message_for_user, user_label};
+use crate::answers::{ApiError, Reply, bad, err, internal, message_for_agent, message_for_user, message_for_user_write, user_label};
 use crate::models::{
     TaskflowAgentChannel, TaskflowAgentMessage, TaskflowChannelMemberKind, TaskflowMessageClaim,
     taskflow_agent_message, taskflow_message_claim,
@@ -268,14 +268,14 @@ pub async fn claim_as_user(
     Path(id): Path<i64>,
     body: Option<Json<ClaimInput>>,
 ) -> Reply {
-    let (message, channel) = message_for_user(user, id).await?;
+    let (message, channel) = message_for_user_write(user, id).await?;
     let who = Claimer::User { id: user, label: user_label(user).await };
     claim(message, channel, who, body.map(|Json(b)| b).unwrap_or_default()).await
 }
 
 /// `DELETE /api/taskflow/messages/{message}/claim`
 pub async fn release_as_user(RequireAuth(user): RequireAuth<i64>, Path(id): Path<i64>) -> Reply {
-    let (message, _) = message_for_user(user, id).await?;
+    let (message, _) = message_for_user_write(user, id).await?;
     release(message, Claimer::User { id: user, label: String::new() }).await
 }
 

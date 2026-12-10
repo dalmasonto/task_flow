@@ -124,6 +124,15 @@ async fn room(who: &Who, channel: i64) -> Result<TaskflowAgentChannel, ApiError>
     }
 }
 
+/// The room, if the caller may act in it: a person must be on a private
+/// room's roster (project members only WATCH an agents-only room).
+async fn room_for_write(who: &Who, channel: i64) -> Result<TaskflowAgentChannel, ApiError> {
+    match who {
+        Who::User(u) => crate::views::ensure_channel_member(*u, channel).await.map_err(|_| not_found()),
+        Who::Agent { .. } => room(who, channel).await,
+    }
+}
+
 fn writable(c: &TaskflowAgentChannel) -> Result<(), ApiError> {
     if c.archived {
         return Err(err(StatusCode::CONFLICT, "archived", "This room is archived."));
@@ -208,7 +217,7 @@ pub struct PinInput {
 }
 
 async fn pin(who: Who, channel: i64, input: PinInput) -> Result<Response, ApiError> {
-    let c = room(&who, channel).await?;
+    let c = room_for_write(&who, channel).await?;
     writable(&c)?;
     let m = message_in(c.id, input.message).await?;
     if m.thread_root.is_some() && !m.in_channel {
@@ -255,7 +264,7 @@ async fn pin(who: Who, channel: i64, input: PinInput) -> Result<Response, ApiErr
 }
 
 async fn unpin(who: Who, channel: i64, message: i64) -> Result<Response, ApiError> {
-    let c = room(&who, channel).await?;
+    let c = room_for_write(&who, channel).await?;
     writable(&c)?;
     let n = TaskflowMessagePin::objects()
         .filter(taskflow_message_pin::CHANNEL.eq(c.id) & taskflow_message_pin::MESSAGE.eq(message))
@@ -312,7 +321,7 @@ pub struct ReactInput {
 }
 
 async fn react(who: Who, channel: i64, message: i64, input: ReactInput) -> Result<Response, ApiError> {
-    let c = room(&who, channel).await?;
+    let c = room_for_write(&who, channel).await?;
     writable(&c)?;
     let m = message_in(c.id, message).await?;
     let emoji = input.emoji.trim().to_string();

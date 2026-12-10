@@ -197,10 +197,11 @@ async fn claims_in_a_dm_stay_in_the_dm() {
     let human = app.create_user().await;
     make_active_project_member(project, human).await;
 
-    // An agent off the DM roster, and a member off it, cannot claim or read it.
+    // An agent off the DM roster cannot claim it. No person is on this DM, so
+    // a project member may follow it (read its claim) but never claim.
     assert_eq!(app.post_as_agent(&outsider_agent, &claim_path(msg), json!({})).await.status(), 404);
     assert_eq!(app.post_as(human, &format!("/api/taskflow/messages/{msg}/claim"), json!({})).await.status(), 404);
-    assert_eq!(app.get_as(human, &format!("/api/taskflow/messages/{msg}/claim")).await.status(), 404);
+    assert_eq!(app.get_as(human, &format!("/api/taskflow/messages/{msg}/claim")).await.status(), 200);
     // The by-channel read never reaches across: a DM id in a room read is ignored.
     let page = app.get_as(human, &format!("/api/taskflow/channels/{room}/claims?messages={msg}")).await;
     assert_eq!(page.status(), 200);

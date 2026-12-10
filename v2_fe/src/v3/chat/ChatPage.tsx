@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { RoomConversation } from "./RoomConversation"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
-import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, ChevronRightIcon, EllipsisIcon, MessagesSquareIcon, MessageSquarePlusIcon, SearchIcon, StarIcon, StarOffIcon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, ChevronRightIcon, EllipsisIcon, MessagesSquareIcon, MessageSquarePlusIcon, XIcon, SearchIcon, StarIcon, StarOffIcon } from "lucide-react"
 
 import { toast } from "sonner"
 
@@ -273,11 +273,11 @@ function ChatList({ rows, archived, favorites, onMark, activeId, onOpen, runtime
             {/* 13px, not the input's 14px: it sits over 12px filter pills. */}
             <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a room or person" aria-label="Find a room or person" className="h-8 rounded-full pl-8 text-[13px] md:text-[13px]" />
           </div>
-          <Button variant="outline" size="icon-sm" aria-label="New conversation" title="New conversation" aria-expanded={newOpen} onClick={() => setNewOpen((o) => !o)}>
-            <MessageSquarePlusIcon />
+          {/* While the popup is open the same button closes it, and says so. */}
+          <Button variant={newOpen ? "secondary" : "outline"} size="icon-sm" aria-label={newOpen ? "Close new conversation" : "New conversation"} title={newOpen ? "Close" : "New conversation"} aria-expanded={newOpen} onClick={() => setNewOpen((o) => !o)}>
+            {newOpen ? <XIcon /> : <MessageSquarePlusIcon />}
           </Button>
         </div>
-        {newOpen ? <div className="border-b border-border p-3"><NewConversationPanel key={newMode} initialMode={newMode} candidates={candidates} onCreate={onCreate} onClose={() => setNewOpen(false)} /></div> : null}
         <div role="tablist" aria-label="Filter conversations" className="flex h-11 items-center gap-0.5 overflow-x-auto px-3 [scrollbar-width:none]">
           {filters.map((f) => (
             <button
@@ -295,6 +295,9 @@ function ChatList({ rows, archived, favorites, onMark, activeId, onOpen, runtime
             </button>
           ))}
         </div>
+        {/* A popover anchored under the header (it positions itself against
+            this relative box), so opening it never pushes the list down. */}
+        {newOpen ? <NewConversationPanel key={newMode} initialMode={newMode} candidates={candidates} onCreate={onCreate} onClose={() => setNewOpen(false)} /> : null}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {active === "threads" ? (
@@ -801,7 +804,8 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
                     showClaims
                     showChannelState
                     dictate
-                    readOnly={!!channel?.archived}
+                    readOnly={!!channel?.archived || !!selectedChat?.observing}
+                    readOnlyNote={selectedChat?.observing ? "You're following a conversation between agents. Only they can post here." : channel?.archived ? "This room is archived." : undefined}
                     canSignalTyping={!!channel && channel.kind !== "direct" && channel.kind !== "group"}
                     onOpenThread={openThread}
                     onShowActor={showActor}

@@ -84,6 +84,12 @@ async fn channel_allows(caller: &Caller, channel_id: i64) -> bool {
         channel.kind,
         TaskflowChannelKind::Direct | TaskflowChannelKind::Group
     ) {
+        // People also read the files of an agents-only room they may follow.
+        if let Caller::User { .. } = caller {
+            if matches!(taskflow_agents::views::is_agents_only(channel_id).await, Ok(true)) {
+                return has_project_access(caller, channel.project.id()).await;
+            }
+        }
         return is_channel_member(caller, channel_id).await;
     }
     has_project_access(caller, channel.project.id()).await
