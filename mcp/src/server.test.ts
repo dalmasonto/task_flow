@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -41,6 +41,9 @@ const harness = vi.hoisted(() => ({
     status: string;
     last_seen_at: string | null;
   }>,
+  /** #1211: the rows `dump_channel` pages over, and what `send_message` sent. */
+  dumpRows: [] as unknown[],
+  sentMessages: [] as Array<Record<string, unknown>>,
   listAgentsFails: false,
   /** #766: the agent id this process is already connected as, if any. */
   connectedAgentId: null as number | null,
@@ -127,6 +130,27 @@ vi.mock("./client.js", async (importOriginal) => {
     async listTasks() {
       harness.calls.push("listTasks");
       return [];
+    }
+    async listMessages(params: { channel: number; since?: number; limit?: number; unread?: boolean }) {
+      harness.calls.push(`listMessages:${params.channel}:${params.since ?? 0}:${params.unread ?? "?"}`);
+      const after = harness.dumpRows.filter((r) => {
+        const id = (r as { id?: unknown }).id;
+        return typeof id === "number" && (params.since === undefined || id > params.since);
+      });
+      return { messages: after.slice(0, params.limit ?? 50), read_cursor: null, unread_count: 0 };
+    }
+    async sendMessage(input: {
+      channel: number;
+      body_markdown: string;
+      attachments?: Array<{ filename: string; bytes: Buffer }>;
+    }) {
+      harness.calls.push(`sendMessage:${input.channel}`);
+      harness.sentMessages.push({
+        channel: input.channel,
+        body_markdown: input.body_markdown,
+        attachments: (input.attachments ?? []).map((a) => ({ filename: a.filename, text: a.bytes.toString("utf8") })),
+      });
+      return { id: 9001, channel: input.channel };
     }
     async readDesignLayout(project: number) {
       // The project is recorded, not just the call: a layout read that reached
@@ -436,6 +460,8 @@ beforeEach(() => {
   harness.payloads.length = 0;
   harness.layoutOpKeys.length = 0;
   harness.agents = [];
+  harness.dumpRows = [];
+  harness.sentMessages = [];
   harness.listAgentsFails = false;
   harness.connectedAgentId = null;
   harness.registered.length = 0;
@@ -1559,5 +1585,81 @@ describe("tool groups (#1085)", () => {
     const design = groups.find((g) => g.group === "design")!;
     expect(design.enabled).toBe(false);
     expect(design.tools).toBeGreaterThan(10);
+  });
+});
+
+describe("dump_channel (end to end, #1211)", () => {
+  const seedRows = () => {
+    harness.dumpRows = [
+      { id: 41, sender_label: "Alice", body_markdown: "hello", reply_to: null, thread_root: null, client_nonce: "n41", attachments: [] },
+      {
+        id: 42,
+        sender_label: "Bob",
+        body_markdown: "the spec",
+        reply_to: 41,
+        thread_root: 41,
+        client_nonce: "n42",
+        attachments: [{ name: "spec.pdf", url: "/media/k/spec.pdf" }],
+      },
+    ];
+  };
+
+  it("returns a plain-text dump inline, never touching the read cursor", async () => {
+    seedRows();
+    const client = await connectedClient();
+    const result = await client.callTool({ name: "dump_channel", arguments: { channel: 7, profile: "main" } });
+    expect(result.isError).toBeFalsy();
+    const text = (result.content as Array<{ text: string }>)[0]!.text;
+    expect(text).toContain("[41] Alice: hello");
+    expect(text).toContain("[42] Bob (reply to #41): the spec");
+    expect(text).toContain("[attachments: spec.pdf (/media/k/spec.pdf)]");
+    expect(text).not.toContain("client_nonce");
+    // unread:false on every page — a dump must not consume the inbox.
+    expect(harness.calls.filter((c) => c.startsWith("listMessages"))).toEqual(["listMessages:7:0:false"]);
+  });
+
+  it("writes the dump to .taskflow/attachments in file mode and returns the path", async () => {
+    seedRows();
+    const configPath = twoProfileRepo(null);
+    const client = await connectedClient(configPath);
+    const parsed = body(
+      await client.callTool({ name: "dump_channel", arguments: { channel: 7, deliver: "file", profile: "main" } }),
+    );
+    expect(parsed.name).toBe("channel-7.txt");
+    expect(parsed.message_count).toBe(2);
+    const written = readFileSync(parsed.path as string, "utf8");
+    expect(written).toContain("[42] Bob (reply to #41): the spec");
+  });
+
+  it("posts the dump as a .txt attachment in message mode, to the given channel", async () => {
+    seedRows();
+    const client = await connectedClient();
+    const parsed = body(
+      await client.callTool({
+        name: "dump_channel",
+        arguments: { channel: 7, deliver: "message", deliver_channel: 3, profile: "main" },
+      }),
+    );
+    expect(parsed.channel).toBe(3);
+    expect(parsed.filename).toBe("channel-7.txt");
+    expect(harness.sentMessages).toHaveLength(1);
+    const sent = harness.sentMessages[0]!;
+    expect(sent.channel).toBe(3);
+    expect(sent.body_markdown).toContain("Channel 7 dump attached");
+    const atts = sent.attachments as Array<{ filename: string; text: string }>;
+    expect(atts).toHaveLength(1);
+    expect(atts[0]!.filename).toBe("channel-7.txt");
+    expect(atts[0]!.text).toContain("[41] Alice: hello");
+  });
+
+  it("refuses deliver_channel/body outside message mode, without fetching", async () => {
+    seedRows();
+    const client = await connectedClient();
+    const result = await client.callTool({
+      name: "dump_channel",
+      arguments: { channel: 7, deliver_channel: 3, profile: "main" },
+    });
+    expect(result.isError).toBe(true);
+    expect(harness.calls.filter((c) => c.startsWith("listMessages"))).toEqual([]);
   });
 });

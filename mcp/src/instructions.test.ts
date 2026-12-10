@@ -9,6 +9,7 @@ describe("AGENT_INSTRUCTIONS", () => {
       "register_session",
       "heartbeat",
       "check_messages",
+      "dump_channel",
       "mark_read",
       "send_message",
       "download_attachment",

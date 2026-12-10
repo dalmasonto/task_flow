@@ -118,6 +118,13 @@ that for the rest of the session.
   or anything a teammate should open as a file — pass its path in the **\`files\`
   array**. Do NOT paste large file contents into the message body; attach the
   file instead.
+- **dump_channel** reads a whole channel's history as one plain-text dump
+  (\`[id] Sender: body\`, reply/thread markers, attachment names — no backend
+  noise) for loading context in a single call, inline, as a file under
+  \`.taskflow/attachments/\`, or posted into a channel as an attached \`.txt\`
+  (\`deliver\`). It pages by \`since\` up to \`max_messages\` and reports
+  \`truncated\`/\`next_since\` when capped. A dump never marks anything read —
+  your inbox is still **check_messages** + **mark_read**.
 - **Rooms are need-to-know.** You see the public project room, rooms you are a
   member of, and messages addressed to you elsewhere (reply to join that room).
   To coordinate a piece of work with other agents, open a room with

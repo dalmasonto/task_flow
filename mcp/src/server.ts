@@ -30,6 +30,7 @@ import { agentsManageFailure, capabilityFailure } from "./agents-manage.js";
 import { resolveAttachments } from "./attachments.js";
 import { getMirrorStatus } from "./mirror.js";
 import { downloadAttachment, downloadAttachments } from "./attachment-download.js";
+import { collectChannelDump, dumpAttachment, dumpFilename, formatChannelDump, writeChannelDump } from "./channel-dump.js";
 import { detectTmuxPane } from "./tmux.js";
 import { AGENT_INSTRUCTIONS } from "./instructions.js";
 import {
@@ -1286,6 +1287,73 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
           0,
         );
         return ok({ channels: withMessages, total_unread: total, reminder: markReadReminder(total) });
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "dump_channel",
+    "Read a channel's messages as ONE plain-text dump: `[id] Sender: body` per message (reply/thread markers and attachment names kept, every other backend field stripped). Use it to load a channel's history for context in a single call instead of paging check_messages and reformatting JSON. A dump NEVER marks anything read — it pages with unread:false, so your inbox is untouched (that is still check_messages + mark_read). `deliver` picks where the text goes: `inline` (default, returned to you — large dumps are better as a file), `file` (written under .taskflow/attachments/, returns the path), or `message` (posted into a channel as a text-file attachment, optionally with your own cover `body`). Paging is by `since` (id > since) up to `max_messages`; when the cap cuts the dump short the result says `truncated` with `next_since` — call again with `since=<next_since>` to continue.",
+    {
+      channel: z.number().int().describe("Channel id to dump (from list_channels)."),
+      since: z.number().int().optional().describe("Only include messages with id greater than this (resume point from a truncated dump)."),
+      max_messages: z
+        .number()
+        .int()
+        .min(1)
+        .max(5000)
+        .optional()
+        .describe("Safety cap on messages in one dump (default 1000, max 5000). A capped dump reports truncated/next_since."),
+      deliver: z
+        .enum(["inline", "file", "message"])
+        .optional()
+        .describe("Where the text goes: inline (default, returned here), file (.taskflow/attachments/, returns path), message (posted as an attached .txt into a channel)."),
+      deliver_channel: z
+        .number()
+        .int()
+        .optional()
+        .describe("With deliver='message': the channel to post the dump into (default: the dumped channel)."),
+      body: z
+        .string()
+        .optional()
+        .describe("With deliver='message': cover text for the post (default names the dump and its message count)."),
+      ...profileArg,
+    },
+    async ({ channel, since, max_messages, deliver, deliver_channel, body, profile }) => {
+      try {
+        if (deliver !== "message" && (deliver_channel !== undefined || body !== undefined)) {
+          return fail(new Error("`deliver_channel` and `body` only apply with deliver='message'."));
+        }
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        const mode = deliver ?? "inline";
+        // Collect the WHOLE dump before delivering anything: a mid-paging
+        // failure must not leave a half-dump in a file or a channel post
+        // that looks complete.
+        const { messages, truncated, nextSince } = await collectChannelDump(client, {
+          channel,
+          since,
+          maxMessages: max_messages,
+        });
+        const text = formatChannelDump(channel, messages, { truncated, nextSince });
+        if (mode === "inline") return ok(text);
+        const filename = dumpFilename(channel, since);
+        if (mode === "file") {
+          const written = await writeChannelDump(dirname(configPath), filename, text);
+          return ok({ ...written, message_count: messages.length, truncated, next_since: nextSince });
+        }
+        const target = deliver_channel ?? channel;
+        const sent = await client.sendMessage({
+          channel: target,
+          body_markdown:
+            body ??
+            `Channel ${channel} dump attached (${messages.length} message${messages.length === 1 ? "" : "s"}${truncated ? `, call again with since=${nextSince} to continue` : ""}.)`,
+          attachments: [dumpAttachment(filename, text)],
+        });
+        return ok({ sent, channel: target, filename, message_count: messages.length, truncated, next_since: nextSince });
       } catch (err) {
         return fail(err);
       }
