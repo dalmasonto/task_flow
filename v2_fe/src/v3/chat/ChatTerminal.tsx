@@ -7,6 +7,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type Keyboa
 import { ArrowDownIcon, EyeIcon, MessageSquareIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { sendTerminalKey, sendTerminalText } from "@/lib/taskflow-api"
 import { cn } from "@/lib/utils"
 import type { AgentTerminalSessionView } from "@/lib/workspace-view"
@@ -38,7 +39,20 @@ function statusTone(s: AgentTerminalSessionView) {
   return { dot: "bg-zinc-500", text: "text-zinc-400", label: s.hasStream ? `Not connected · ${s.updated}` : s.status || "Offline" }
 }
 
-export function ChatTerminal({ session, canDrive, onBackToChat }: { session: AgentTerminalSessionView | undefined; canDrive: boolean; onBackToChat: () => void }) {
+export function ChatTerminal({
+  session,
+  sessions,
+  onSelectSession,
+  canDrive,
+  onBackToChat,
+}: {
+  session: AgentTerminalSessionView | undefined
+  /// #1493: every session this agent has here, for the picker in the title bar.
+  sessions?: AgentTerminalSessionView[]
+  onSelectSession?: (sessionId: number | null) => void
+  canDrive: boolean
+  onBackToChat: () => void
+}) {
   const screen = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [pinned, setPinned] = useState(true)
@@ -57,7 +71,9 @@ export function ChatTerminal({ session, canDrive, onBackToChat }: { session: Age
     if (el && pinned) el.scrollTop = el.scrollHeight
   }, [frames?.length, snapshot?.content, pinned])
 
-  const live = !!session && (session.hasStream || session.connected)
+  // #1493: only a CONNECTED session can be driven — a past session with
+  // retained frames is read-only history, however much stream it keeps.
+  const live = !!session?.connected
   const drive = canDrive && live
 
   const press = (key: string) => {
@@ -111,6 +127,30 @@ export function ChatTerminal({ session, canDrive, onBackToChat }: { session: Age
               {session.cwd ? <span className="text-zinc-500"> — {session.cwd}</span> : null}
             </p>
           </div>
+          {sessions && sessions.length > 1 && session.sessionId != null && onSelectSession ? (
+            <Select
+              items={Object.fromEntries(
+                sessions.map((s) => [
+                  String(s.sessionId ?? ""),
+                  `${s.connected ? "Live" : s.hasStream ? "Past session" : "Idle"} · ${s.updated}`,
+                ]),
+              )}
+              value={String(session.sessionId)}
+              onValueChange={(v) => v && onSelectSession(Number(v))}
+            >
+              <SelectTrigger className="h-7 w-44 shrink-0 border-zinc-700 bg-zinc-800 text-xs text-zinc-200" aria-label="Terminal session" title="Which of this agent's sessions to watch (past sessions are frozen, read-only)">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sessions.map((s) => (
+                  <SelectItem key={s.sessionId ?? "none"} value={String(s.sessionId ?? "")}>
+                    {s.connected ? "Live" : s.hasStream ? "Past session" : "Idle"} · {s.updated}
+                    {s.sessionIdentifier ? <span className="block font-mono text-[10px] text-muted-foreground">{s.sessionIdentifier}</span> : null}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
           <span className={cn("inline-flex items-center gap-1.5 text-xs", tone.text)}>
             <span className={cn("size-1.5 rounded-full", tone.dot)} aria-hidden />
             {tone.label}

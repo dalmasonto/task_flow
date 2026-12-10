@@ -14,6 +14,7 @@ import {
   mapLiveActivityEvents,
   mapLiveChannelChats,
   mapLiveChannelMessages,
+  pickTerminalSession,
 } from "./live-mappers"
 import type { TaskflowWorkspace } from "@/lib/taskflow-api"
 import type { TaskflowAgentMessage } from "@/api/client"
@@ -631,5 +632,43 @@ describe("mapLiveChannelMessages — #317 reply quotes", () => {
   it("gives a plain message no quote", () => {
     const [mapped] = mapLiveChannelMessages(workspaceWithMessages([parent]), 7, "room", null)
     expect(mapped.replyTo).toBeNull()
+  })
+})
+
+describe("pickTerminalSession (#1493 session browsing)", () => {
+  const view = (sessionId: number | null, over: Record<string, unknown> = {}) =>
+    ({
+      agent: "Builder",
+      agentId: 5,
+      sessionId,
+      sessionIdentifier: sessionId == null ? null : `tmux:host:pane${sessionId}`,
+      disconnectedAt: null,
+      status: "Connected",
+      connected: false,
+      hasStream: false,
+      task: "",
+      cwd: "/repo",
+      updated: "Live",
+      frames: [],
+      ...over,
+    }) as Parameters<typeof pickTerminalSession>[0][number]
+
+  it("an explicit session id beats the streaming one (past sessions are watchable)", () => {
+    const live = view(1, { connected: true, hasStream: true })
+    const past = view(2, { hasStream: true })
+    expect(pickTerminalSession([live, past], 5, 2)?.sessionId).toBe(2)
+    expect(pickTerminalSession([live, past], 5, null)?.sessionId).toBe(1)
+  })
+
+  it("falls back to streaming, then connected, then first; ignores other agents", () => {
+    const idle = view(1)
+    const connected = view(2, { connected: true })
+    const streamingPast = view(3, { hasStream: true })
+    const other = view(4, { agent: "Other", agentId: 9, hasStream: true, connected: true })
+    expect(pickTerminalSession([idle, other], 5, null)?.sessionId).toBe(1)
+    expect(pickTerminalSession([idle, connected], 5, null)?.sessionId).toBe(2)
+    expect(pickTerminalSession([connected, streamingPast], 5, null)?.sessionId).toBe(3)
+    expect(pickTerminalSession([other], 5, null)).toBeUndefined()
+    expect(pickTerminalSession([idle], 5, 999)?.sessionId).toBe(1)
   })
 })

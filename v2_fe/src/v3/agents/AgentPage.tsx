@@ -2,7 +2,7 @@
 /// the task it's on, its live terminal (with keys you can send), its role
 /// instructions, its sessions and keys, and delete.
 import { useState } from "react"
-import { Link, useNavigate, useParams } from "react-router-dom"
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { CircleDotIcon, KeyRoundIcon, Maximize2Icon, MessageSquareIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 
@@ -28,6 +28,7 @@ import { agentInstructionsOf, patchAgentInstructions } from "@/lib/agent-instruc
 import { isSessionLive } from "@/lib/live-mappers"
 import { deleteAgent, setAgentInstructions } from "@/lib/taskflow-api"
 
+import { cn } from "@/lib/utils"
 import { ActorAvatar } from "../components/actor-avatar"
 import { StatusChip } from "../components/status-chip"
 import { timeAgo } from "../lib/time"
@@ -53,6 +54,8 @@ export function AgentPage() {
   const { id = "" } = useParams()
   const navigate = useNavigate()
   const detail = useDetail()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const watchedSession = Number(searchParams.get("session")) || null
   const { live, applyLiveUpdate, isSyncing, currentUser } = useWorkspace()
   const [rotateOpen, setRotateOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
@@ -249,10 +252,26 @@ export function AgentPage() {
             {sessions.length ? (
               <ul className="space-y-2 text-sm">
                 {sessions.slice(0, 8).map((s) => (
-                  <li key={s.id} className="flex items-center gap-2">
-                    <span className={isSessionLive(s, now) ? "size-2 rounded-full bg-running" : "size-2 rounded-full bg-muted-foreground/40"} aria-hidden />
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs">{s.session_identifier ?? `#${s.id}`}</span>
-                    <span className="text-xs text-muted-foreground">{timeAgo(s.last_seen_at, now) ?? "—"}</span>
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      aria-current={watchedSession === s.id || undefined}
+                      title="Watch this session's last screen above"
+                      onClick={() => {
+                        const next = new URLSearchParams(searchParams)
+                        if (watchedSession === s.id) next.delete("session")
+                        else next.set("session", String(s.id))
+                        setSearchParams(next, { replace: true })
+                      }}
+                      className={cn(
+                        "flex w-full items-center gap-2 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-muted",
+                        watchedSession === s.id && "bg-muted font-medium",
+                      )}
+                    >
+                      <span className={isSessionLive(s, now) ? "size-2 rounded-full bg-running" : "size-2 rounded-full bg-muted-foreground/40"} aria-hidden />
+                      <span className="min-w-0 flex-1 truncate font-mono text-xs">{s.session_identifier ?? `#${s.id}`}</span>
+                      <span className="text-xs text-muted-foreground">{timeAgo(s.last_seen_at, now) ?? "—"}</span>
+                    </button>
                   </li>
                 ))}
               </ul>

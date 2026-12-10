@@ -207,6 +207,11 @@ export type AgentTerminalSessionView = {
   agent: string
   /// The agent's numeric id — the target for terminal key presses (#12).
   agentId: number
+  /// #1493: the session row this view came from (null for the agent-only
+  /// fallback with no session row), so the UI can offer past sessions.
+  sessionId: number | null
+  sessionIdentifier: string | null
+  disconnectedAt: string | null
   status: string
   connected: boolean
   /// Whether this session has real terminal frames. Drives which session the

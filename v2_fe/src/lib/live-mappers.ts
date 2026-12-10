@@ -1409,6 +1409,9 @@ export function mapLiveTerminalSessions(workspace: TaskflowWorkspace, now: numbe
     return {
       agent: agent?.display_name ?? `Agent #${session.agent}`,
       agentId: session.agent,
+      sessionId: session.id,
+      sessionIdentifier: session.session_identifier,
+      disconnectedAt: session.disconnected_at ?? null,
       status: mapLiveTerminalStatus(session.status, live),
       connected: live,
       hasStream: rows.length > 0,
@@ -1440,6 +1443,9 @@ export function mapLiveTerminalSessions(workspace: TaskflowWorkspace, now: numbe
     return {
       agent: agent.display_name,
       agentId: agent.id,
+      sessionId: null,
+      sessionIdentifier: null,
+      disconnectedAt: null,
       status: online ? "Connected" : "Disconnected",
       connected: online,
       hasStream: false,
@@ -1454,6 +1460,23 @@ export function mapLiveTerminalSessions(workspace: TaskflowWorkspace, now: numbe
   })
 }
 
+
+/// #1493: which of an agent's sessions a terminal surface shows. An explicit
+/// `?session=` choice beats everything — including a past session (its frames
+/// are frozen history, retained server-side). Otherwise the mapper's order
+/// already puts a streaming session first, then a live one.
+export function pickTerminalSession(
+  sessions: readonly AgentTerminalSessionView[],
+  agentId: number,
+  wantedSessionId: number | null,
+): AgentTerminalSessionView | undefined {
+  const mine = sessions.filter((s) => s.agentId === agentId)
+  if (wantedSessionId != null) {
+    const wanted = mine.find((s) => s.sessionId === wantedSessionId)
+    if (wanted) return wanted
+  }
+  return mine.find((s) => s.hasStream) ?? mine.find((s) => s.connected) ?? mine[0]
+}
 
 /// The FileField value reaches the client in three shapes depending on the
 /// delivery path: the send-response returns a bare storage key (plus an explicit

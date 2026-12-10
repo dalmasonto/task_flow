@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 import { useIsBelowLg } from "@/hooks/use-mobile"
-import { chatIdToSlug, findPublicRoomChat, isAgentOnline, liveId, mapLiveTerminalSessions, slugToChatId, upsertById } from "@/lib/live-mappers"
+import { chatIdToSlug, findPublicRoomChat, isAgentOnline, liveId, mapLiveTerminalSessions, pickTerminalSession, slugToChatId, upsertById } from "@/lib/live-mappers"
 import { createTaskflowChannel, setChannelArchived } from "@/lib/taskflow-api"
 import type { Project } from "@/lib/workspace-view"
 import { cn } from "@/lib/utils"
@@ -583,11 +583,19 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   // (?view=terminal, so a reload or a shared link keeps it).
   const dmAgentId = selectedChat?.liveAgentId ?? null
   const termOpen = dmAgentId != null && params.get("view") === "terminal"
-  const termSession = useMemo(() => {
-    if (dmAgentId == null || !live) return undefined
-    const all = mapLiveTerminalSessions(live, now).filter((t) => t.agentId === dmAgentId)
-    return all.find((t) => t.hasStream) ?? all[0]
-  }, [dmAgentId, live, now])
+  // #1493: ?session=<id> watches one specific (possibly past) session of this
+  // agent — frozen and read-only unless it is the live one.
+  const termSessions = useMemo(
+    () => (dmAgentId == null || !live ? [] : mapLiveTerminalSessions(live, now).filter((t) => t.agentId === dmAgentId)),
+    [dmAgentId, live, now],
+  )
+  const termSession = pickTerminalSession(termSessions, dmAgentId ?? -1, Number(params.get("session")) || null)
+  const setTermSession = (sessionId: number | null) => {
+    const next = new URLSearchParams(params)
+    if (sessionId == null) next.delete("session")
+    else next.set("session", String(sessionId))
+    setParams(next, { replace: true })
+  }
   const dmAgent = dmAgentId != null ? live?.agents.find((a) => a.id === dmAgentId) : undefined
   const canDriveTerm = dmAgent ? mayManageKeys(dmAgent, me, !!currentUser?.is_superuser) : false
   const setTermOpen = (open: boolean) => {
@@ -784,7 +792,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
                   </div>
                 ) : null}
                 {termOpen ? (
-                  <ChatTerminal session={termSession} canDrive={canDriveTerm} onBackToChat={() => setTermOpen(false)} />
+                  <ChatTerminal session={termSession} sessions={termSessions} onSelectSession={setTermSession} canDrive={canDriveTerm} onBackToChat={() => setTermOpen(false)} />
                 ) : (
                   <RoomConversation
                     context={outletContext}
