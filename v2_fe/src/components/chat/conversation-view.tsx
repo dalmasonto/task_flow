@@ -4,7 +4,7 @@ import { AgentTerminalPanel } from "@/components/chat/terminal"
 import { ChatFilesTab } from "@/components/chat/files-tab"
 import { QuestionActionButton, QuestionDialog } from "@/components/chat/structured-question"
 import { AgentsConversationEmpty, type AgentsOutletContext } from "@/pages/agents"
-import { ArrowDownIcon, ArrowLeftIcon, AtSignIcon, CheckIcon, ChevronDownIcon, MoreHorizontalIcon, PaperclipIcon, ReplyIcon, SendIcon, SmileIcon, TerminalIcon, XIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowLeftIcon, AtSignIcon, CheckIcon, ChevronDownIcon, MicIcon, MicOffIcon, MoreHorizontalIcon, PaperclipIcon, ReplyIcon, SendIcon, SmileIcon, TerminalIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { MESSAGE_PAGE_SIZE, buildThreadItems } from "@/lib/live-mappers"
@@ -20,6 +20,7 @@ import { fileReferenceText, spliceAtCaret } from "@/lib/composer"
 import { markChannelRead } from "@/lib/taskflow-api"
 import { cancelBody, parseQuestionSet, questionState, type QuestionSet } from "@/lib/structured-questions"
 import { firstUnreadIndex, isAtBottom, tailChange, unreadCountFrom, windowCountToRevealBoundary } from "@/lib/thread-follow"
+import { speechRecognitionSupported, startDictation, type DictationHandle } from "@/lib/speech"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment, type ChangeEvent, type DragEvent, type FormEvent, type ReactNode, type UIEvent } from "react"
 import { useNavigate } from "react-router-dom"
 
@@ -92,6 +93,7 @@ export function AgentsConversationView({
   messageHighlight,
   openAtLastRead = false,
   initialReadMessageId,
+  dictate = false,
 }: AgentsOutletContext & {
   variant?: "full" | "compact" | "design"
   /// #506: the design pages `@page:` can mention. Absent (every surface but the
@@ -153,6 +155,11 @@ export function AgentsConversationView({
   /// advance it. Required for `openAtLastRead` to engage; null/undefined
   /// (cursor not known yet) falls back to the classic open-at-bottom.
   initialReadMessageId?: number | null
+  /// #739: show the dictation mic in the v3 composer (browser speech
+  /// recognition; audio never touches our server). Opt-in per surface —
+  /// legacy composers keep no mic. Hidden automatically where the browser
+  /// has no SpeechRecognition.
+  dictate?: boolean
 }) {
   const compact = variant === "compact"
   const v3Composer = composerStyle === "v3"
@@ -190,6 +197,16 @@ export function AgentsConversationView({
   const threadRef = useRef<HTMLDivElement>(null)
   const pendingCaret = useRef<number | null>(null)
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false)
+  // #739 dictation (opt-in `dictate` prop): browser SpeechRecognition.
+  const [dictating, setDictating] = useState(false)
+  const [dictError, setDictError] = useState<string | null>(null)
+  const dictationRef = useRef<DictationHandle | null>(null)
+  const [dictSupported] = useState(() => speechRecognitionSupported())
+  const stopDictation = () => {
+    dictationRef.current?.stop()
+    dictationRef.current = null
+    setDictating(false)
+  }
   const canSendMessage = draftMessage.trim().length > 0 || stagedFiles.length > 0
   const focusComposer = () => {
     composerRef.current?.focus()
@@ -241,6 +258,35 @@ export function AgentsConversationView({
   }
 
   const insertEmoji = (emoji: string) => insertAtCaret(emoji)
+
+  /// #739: start/stop dictation into the composer. Final segments land at
+  /// the caret via the same splice every other insert uses.
+  const toggleDictate = () => {
+    if (dictating) {
+      stopDictation()
+      return
+    }
+    setDictError(null)
+    const handle = startDictation({
+      onFinalText: (text) => insertAtCaret(text),
+      onError: (msg) => {
+        setDictError(msg)
+        setDictating(false)
+        dictationRef.current = null
+      },
+      onEnd: () => {
+        dictationRef.current = null
+        setDictating(false)
+      },
+    })
+    if (!handle) {
+      setDictError("Dictation isn't supported in this browser.")
+      return
+    }
+    dictationRef.current = handle
+    setDictating(true)
+  }
+  useEffect(() => () => dictationRef.current?.stop(), [])
 
   // Clicking a staged file drops [its-name] at the caret, so a message can point
   // at one specific attachment among several.
@@ -327,6 +373,14 @@ export function AgentsConversationView({
   // render (rather than in an effect) is the React-blessed "adjust state when a
   // prop changes" pattern and avoids a set-state-in-effect lint error.
   const chatKey = selectedChat?.id ?? ""
+  // #739: dictation must never keep typing into the NEXT conversation.
+  useEffect(() => {
+    return () => {
+      dictationRef.current?.stop()
+      dictationRef.current = null
+      setDictating(false)
+    }
+  }, [chatKey])
   const [terminalOpen, setTerminalOpen] = useState(false)
   const [terminalChatId, setTerminalChatId] = useState(chatKey)
   // #660: Messages | Files. The Files pane is not mounted until the tab is
@@ -1300,6 +1354,7 @@ export function AgentsConversationView({
             />
             </div>
 
+            {dictError ? <p className="px-1 pb-1 text-xs text-destructive">{dictError}</p> : null}
             <div className={cn("flex min-w-0 items-center justify-between gap-2", v3Composer && "flex-wrap")}>
               <div className="flex min-w-0 items-center gap-0.5">
                 {v3Composer ? (
@@ -1335,6 +1390,20 @@ export function AgentsConversationView({
                     >
                       <AtSignIcon />
                     </Button>
+                    {dictate && dictSupported ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className={cn("rounded-xl", dictating && "text-destructive")}
+                        aria-label={dictating ? "Stop dictation" : "Dictate"}
+                        aria-pressed={dictating}
+                        title={dictating ? "Stop dictation" : "Dictate — speech stays in your browser"}
+                        onClick={toggleDictate}
+                      >
+                        {dictating ? <MicOffIcon className="animate-pulse motion-reduce:animate-none" /> : <MicIcon />}
+                      </Button>
+                    ) : null}
                   </>
                 ) : null}
                 <div className="relative">

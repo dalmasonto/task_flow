@@ -141,6 +141,7 @@ export function RoomConversation({
   openAtLastRead = false,
   showClaims = false,
   showChannelState = false,
+  dictate = false,
   onOpenThread,
   onShowActor,
   viewProps,
@@ -160,6 +161,8 @@ export function RoomConversation({
   /// #1498: show the room's pinned current state (#1096) above the messages.
   /// Opt-in per surface (v3 Chat/Database pass it).
   showChannelState?: boolean
+  /// #739: show the dictation mic in the composer (browser speech recognition).
+  dictate?: boolean
   /// An archived room: read, never write.
   readOnly?: boolean
   /// "X is writing" goes to shared rooms only (the server drops private
@@ -373,6 +376,7 @@ export function RoomConversation({
           renderMeta={renderMeta}
           messageHighlight={(m) => (currentUser && m.from !== "user" && mentionsUser(m.body, currentUser.id) ? "me" : m.priority === "blocking" ? "urgent" : null)}
           openAtLastRead={openAtLastRead}
+          dictate={dictate}
           initialReadMessageId={initialReadMessageId}
           onOpenThread={channelId && !inThread ? openThread : undefined}
           threadSummaries={threadSummaries}

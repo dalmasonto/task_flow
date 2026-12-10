@@ -800,6 +800,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
                     openAtLastRead
                     showClaims
                     showChannelState
+                    dictate
                     readOnly={!!channel?.archived}
                     canSignalTyping={!!channel && channel.kind !== "direct" && channel.kind !== "group"}
                     onOpenThread={openThread}
