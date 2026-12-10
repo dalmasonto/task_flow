@@ -10,12 +10,15 @@ use umbral_auth::AuthUser;
 /// agent (or a person) runs locally; a note (#1476) is longer-form prose —
 /// a write-up, not a one-line fact (memories carry fact_kind/staleness, notes
 /// deliberately don't).
+/// A skill (Dalmas, 2026-12-11) behaves exactly like a note: prose an agent
+/// reads — a how-to for doing one kind of job well on this project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
 #[choices(rename_all = "lowercase")]
 pub enum ToolboxKind {
     Memory,
     Script,
     Note,
+    Skill,
 }
 
 /// The human gate. A script written by one agent is a `draft` until a person

@@ -17,7 +17,7 @@ const ENTRIES = [
 
 describe("toolbox lists", () => {
   it("counts, filters, sorts retired last", () => {
-    expect(countKinds(ENTRIES)).toEqual({ memory: 1, script: 3, note: 0 })
+    expect(countKinds(ENTRIES)).toEqual({ memory: 1, script: 3, note: 0, skill: 0 })
     expect(filterEntries(ENTRIES, "script", "").map((x) => x.name)).toEqual(["deploy-backend", "migrate-prod", "restart-renderer"])
     expect(filterEntries(ENTRIES, "script", "deploy").map((x) => x.name)).toEqual(["deploy-backend", "migrate-prod"])
   })
@@ -27,6 +27,8 @@ describe("toolbox lists", () => {
     expect(initialKind(ENTRIES, null)).toBe("memory")
     expect(initialKind(ENTRIES.filter((x) => x.kind === "script"), null)).toBe("script")
     expect(initialKind([e("release-notes", "note")], null)).toBe("note")
+    expect(initialKind([e("deploy-backend", "skill")], null)).toBe("skill")
+    expect(initialKind([e("deploy-backend", "skill"), e("release-notes", "note")], null)).toBe("note")
   })
 })
 

@@ -3248,18 +3248,19 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "toolbox_list",
-    "What this project's toolbox already knows: memories (project facts, gotchas), notes (longer write-ups) and scripts other agents built, tested and saved. Titles, descriptions, tags, status, version and run stats ONLY — no code, no bodies. Call this BEFORE building tooling for a project: the report script you are about to reinvent probably already exists.",
+    "What this project's toolbox already knows: memories (project facts, gotchas), notes (longer write-ups), skills (how to do one kind of job well here) and scripts other agents built, tested and saved. By default an index: titles, descriptions, tags, status, version and run stats, no bodies and never code. `query` matches EVERY word against the name, title, description, tags and the text of memories/notes/skills (never script code). `with_bodies: true` also returns the text of memories, notes and skills, so you can load everything relevant in ONE call (e.g. `kind: \"skill\", with_bodies: true` before a task). Call this BEFORE building tooling: the script you are about to reinvent probably already exists.",
     {
-      kind: z.enum(["memory", "script", "note"]).optional().describe("Filter to one kind."),
+      kind: z.enum(["memory", "script", "note", "skill"]).optional().describe("Filter to one kind."),
       tag: z.string().optional().describe("Only entries carrying this tag."),
-      query: z.string().optional().describe("Free text over name, title and description."),
+      query: z.string().optional().describe("Words to find, all of them, in the name, title, description, tags or the text of memories/notes/skills."),
+      with_bodies: z.boolean().optional().describe("Include the text of memories, notes and skills (never script code). Use with a kind, tag or query to keep it small."),
       ...profileArg,
     },
-    async ({ kind, tag, query, profile }) => {
+    async ({ kind, tag, query, with_bodies, profile }) => {
       try {
         const picked = await clientFor(profile);
         if (!picked.ok) return picked.refusal;
-        return ok(await picked.client.toolboxList({ kind, tag, query }));
+        return ok(await picked.client.toolboxList({ kind, tag, query, with_bodies }));
       } catch (err) {
         return fail(err);
       }
@@ -3268,18 +3269,35 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "toolbox_get",
-    "Read ONE toolbox entry in full: a memory's text, or a script's code with its params, requires_env and usage notes. The ONLY tool that puts an entry's code in front of you — use it when you need the entry, never to browse. For a script, read the code before running it; then toolbox_install to put it where you can run it.",
+    "Read toolbox entries in full: a memory/note/skill's text, or a script's code with its params, requires_env and usage notes. Pass `name` for one entry or `names` for several in one call. The ONLY tool that puts a script's code in front of you — use it when you need the entry, never to browse. For a script, read the code before running it; then toolbox_install to put it where you can run it.",
     {
-      name: z.string().min(1).describe("Entry name from toolbox_list or the connect-time index."),
+      name: z.string().min(1).optional().describe("Entry name from toolbox_list or the connect-time index."),
+      names: z.array(z.string().min(1)).max(20).optional().describe("Several entry names at once (up to 20)."),
       ...profileArg,
     },
-    async ({ name, profile }) => {
+    async ({ name, names, profile }) => {
       try {
+        const wanted = [...new Set([...(name ? [name] : []), ...(names ?? [])])];
+        if (!wanted.length) return fail(new Error("Pass `name` or `names`."));
         const picked = await clientFor(profile);
         if (!picked.ok) return picked.refusal;
-        const entry = (await picked.client.toolboxGet(name)) as { name?: string; version?: number };
-        if (entry?.name && typeof entry.version === "number") markSeen(entry.name, entry.version);
-        return ok(entry);
+        const read = async (one: string) => {
+          try {
+            const entry = (await picked.client.toolboxGet(one)) as { name?: string; version?: number };
+            if (entry?.name && typeof entry.version === "number") markSeen(entry.name, entry.version);
+            return entry;
+          } catch (err) {
+            return { name: one, error: err instanceof Error ? err.message : String(err) };
+          }
+        };
+        const only = wanted[0]
+        if (only !== undefined && wanted.length === 1 && !names) {
+          // One name: the entry itself, errors and all, as before.
+          const entry = (await picked.client.toolboxGet(only)) as { name?: string; version?: number };
+          if (entry?.name && typeof entry.version === "number") markSeen(entry.name, entry.version);
+          return ok(entry);
+        }
+        return ok({ entries: await Promise.all(wanted.map(read)) });
       } catch (err) {
         return fail(err);
       }
@@ -3288,13 +3306,13 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "toolbox_save",
-    "Save a memory, a note or a SCRIPT into the project toolbox, so every agent on the project — including on your colleagues' machines — starts from what you learned. A memory for a non-obvious project fact or gotcha; a note for a longer write-up; a script once you have RUN it and it works, not before. NEVER put credentials, tokens or private keys in the code: they are refused outright, and the right shape is requires_env plus reading the values at run time. Hosts, emails and IPs are REPLACED on save and reported back — parameterise them instead. Updating an existing entry needs `base_version` (from toolbox_get); a stale one is a 409.",
+    "Save a memory, a note, a skill or a SCRIPT into the project toolbox, so every agent on the project — including on your colleagues' machines — starts from what you learned. A memory for a non-obvious project fact or gotcha; a note for a longer write-up; a skill for how to do one kind of job well on this project (steps, checks, pitfalls); a script once you have RUN it and it works, not before. NEVER put credentials, tokens or private keys in the code: they are refused outright, and the right shape is requires_env plus reading the values at run time. Hosts, emails and IPs are REPLACED on save and reported back — parameterise them instead. Updating an existing entry needs `base_version` (from toolbox_get); a stale one is a 409.",
     {
       name: z
         .string()
         .min(1)
         .describe("Unique slug for this project: lowercase letters, digits, `-`, `_`. The handle everything else uses."),
-      kind: z.enum(["memory", "script", "note"]).describe("memory = a fact for agents to read; note = a longer write-up an agent reads; script = code an agent runs locally."),
+      kind: z.enum(["memory", "script", "note", "skill"]).describe("memory = a fact for agents to read; note = a longer write-up an agent reads; skill = how to do one kind of job well here, read before doing it; script = code an agent runs locally."),
       title: z.string().min(1).describe("Human title."),
       description: z
         .string()

@@ -7,7 +7,7 @@
 import { API_BASE_URL, readJson } from "@/lib/auth-api"
 import { getStoredToken, withBearer } from "@/lib/auth-api"
 
-export type ToolboxKind = "memory" | "script" | "note"
+export type ToolboxKind = "memory" | "script" | "note" | "skill"
 export type ToolboxStatus = "draft" | "approved" | "deprecated"
 
 export type ToolboxIndexEntry = {

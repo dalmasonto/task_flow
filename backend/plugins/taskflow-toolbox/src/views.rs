@@ -196,6 +196,9 @@ pub struct ListQuery {
     pub tag: Option<String>,
     #[serde(default)]
     pub query: Option<String>,
+    /// Include the text of memories, notes and skills (never script code).
+    #[serde(default)]
+    pub with_bodies: Option<bool>,
 }
 
 /// `GET /api/taskflow/toolbox/{project}` — the index. No code, ever.
@@ -209,7 +212,8 @@ pub async fn list_entries(
         Some("memory") => Some(ToolboxKind::Memory),
         Some("script") => Some(ToolboxKind::Script),
         Some("note") => Some(ToolboxKind::Note),
-        Some(_) => return Err(rejected(json!({ "error": "kind must be memory, script or note" }))),
+        Some("skill") => Some(ToolboxKind::Skill),
+        Some(_) => return Err(rejected(json!({ "error": "kind must be memory, script, note or skill" }))),
         None => None,
     };
     let mut rows = ToolboxEntry::objects()
@@ -230,17 +234,38 @@ pub async fn list_entries(
                     .any(|t| t.eq_ignore_ascii_case(tag))
             })
         })
-        .filter(|entry| {
-            needle.as_deref().is_none_or(|needle| {
-                entry.name.contains(needle)
-                    || entry.title.to_lowercase().contains(needle)
-                    || entry.description.to_lowercase().contains(needle)
-            })
+        .filter(|entry| needle.as_deref().is_none_or(|needle| matches_query(entry, needle)))
+        .map(|entry| {
+            let mut row = entry_index_json(entry);
+            // Opt-in: the TEXT of prose entries (memories, notes, skills), so an
+            // agent can load what it needs in one call. Never a script's code.
+            if query.with_bodies.unwrap_or(false) && entry.kind != ToolboxKind::Script {
+                if let Some(object) = row.as_object_mut() {
+                    object.insert("body_markdown".to_string(), json!(entry.body_markdown));
+                }
+            }
+            row
         })
-        .map(entry_index_json)
         .collect();
 
     Ok(Json(json!({ "entries": entries })))
+}
+
+/// Does `needle` (lowercase, may hold several words) match this entry? Every
+/// word must appear somewhere in its name, title, description or tags, or —
+/// for prose entries (memory, note, skill) — its text. Script code is never
+/// searched, the same rule that keeps it out of listings.
+fn matches_query(entry: &ToolboxEntry, needle: &str) -> bool {
+    let mut hay = format!("{} {} {}", entry.name, entry.title, entry.description).to_lowercase();
+    for tag in parse_json_array::<String>(entry.tags_json.as_deref()) {
+        hay.push(' ');
+        hay.push_str(&tag.to_lowercase());
+    }
+    if entry.kind != ToolboxKind::Script {
+        hay.push(' ');
+        hay.push_str(&entry.body_markdown.to_lowercase());
+    }
+    needle.split_whitespace().all(|word| hay.contains(word))
 }
 
 async fn load_entry(project_id: i64, name: &str) -> Result<ToolboxEntry, ApiError> {
@@ -793,6 +818,8 @@ pub struct AgentListQuery {
     pub tag: Option<String>,
     #[serde(default)]
     pub query: Option<String>,
+    #[serde(default)]
+    pub with_bodies: Option<bool>,
 }
 
 /// `GET /api/taskflow/agents/toolbox` — the index (titles, descriptions, tags,
@@ -804,7 +831,7 @@ pub async fn agent_list(
     let list = list_entries(
         RequireAuth(agent_owner_id(&agent)),
         Path(agent.project_id),
-        Query(ListQuery { kind: query.kind, tag: query.tag, query: query.query }),
+        Query(ListQuery { kind: query.kind, tag: query.tag, query: query.query, with_bodies: query.with_bodies }),
     )
     .await;
     // The member check is redundant for an agent (its project is its own), but

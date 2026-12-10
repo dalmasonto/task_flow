@@ -723,9 +723,9 @@ export class TaskflowClient {
   // ---- #617: the project toolbox -------------------------------------------
 
   /** `GET /agents/toolbox` — the index. Never carries code. */
-  toolboxList(params: { kind?: string; tag?: string; query?: string } = {}): Promise<unknown> {
+  toolboxList(params: { kind?: string; tag?: string; query?: string; with_bodies?: boolean } = {}): Promise<unknown> {
     return this.request("GET", `${API_PREFIX}/agents/toolbox`, {
-      query: { kind: params.kind, tag: params.tag, query: params.query },
+      query: { kind: params.kind, tag: params.tag, query: params.query, with_bodies: params.with_bodies ? "true" : undefined },
       idempotent: true,
     });
   }

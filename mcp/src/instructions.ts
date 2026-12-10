@@ -168,13 +168,19 @@ that for the rest of the session.
   with \`Cancelled the question:\`. Never re-send a set that already has a reply.
 - **The project toolbox — check it BEFORE building tooling.** Every project has a
   shared toolbox (\`toolbox_list\`, and a compact index at connect): memories for
-  project facts and gotchas, and scripts other agents built, tested and saved.
+  project facts and gotchas, notes (write-ups), skills (how to do one kind of
+  job well here) and scripts other agents built, tested and saved.
   The loop that makes a project faster over time:
-  1. **Look first.** Before writing a script for this project, \`toolbox_list\`.
-     The report script you are about to reinvent is probably already there.
+  1. **Look first.** Before a task, load what applies in ONE call:
+     \`toolbox_list\` with a \`query\` (it searches the text of memories, notes
+     and skills too) or \`kind: "skill"\`, plus \`with_bodies: true\` to get their
+     text inline; \`toolbox_get\` takes \`names\` for several entries at once.
+     Before writing a script, check: the one you are about to reinvent is
+     probably already there.
   2. **Save what works.** Ran a script and it did the job? \`toolbox_save\` it,
      with an honest one-line description of WHEN to use it. Learned a
-     non-obvious project fact? Save that as a memory.
+     non-obvious project fact? Save that as a memory. Worked out how to do a
+     recurring job well here? Save that as a skill.
   3. **Fix, don't fork.** When a shared script breaks, update it (a new version
      with \`base_version\`) rather than writing a near-copy under a new name.
   4. **Never put secrets in it.** Credentials are refused on save; declare the

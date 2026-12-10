@@ -360,3 +360,56 @@ async fn notes_and_version_deletion() {
     let refused = app.delete_as(stranger, &format!("/api/taskflow/toolbox/{project}/entry/release-notes/versions/1")).await;
     assert_eq!(refused.status(), 404, "outsiders learn nothing: {}", refused.text());
 }
+
+/// Skills behave as notes, and retrieval reaches into the text: a search
+/// matches words in a memory/note/skill's body and tags (never script code),
+/// and `with_bodies` returns the prose inline (never code).
+#[tokio::test(flavor = "multi_thread")]
+async fn skills_and_retrieval_by_body_tags_and_with_bodies() {
+    let app = TestApp::new().await;
+    let (user, project) = seed_project(&app).await;
+    let _ = seed_member(project, user.id, "owner").await;
+    let save = |name: &'static str, body: serde_json::Value| {
+        let app = &app;
+        async move { app.post_json_as(user.id, &format!("/api/taskflow/toolbox/{project}/entry/{name}"), body).await }
+    };
+
+    let skill = save("deploy-backend", json!({
+        "kind": "skill",
+        "title": "Deploying the backend",
+        "description": "Use when shipping backend changes to prod.",
+        "body_markdown": "Dispatch the deploy-backend workflow, then run migrate from the deployed checkout.",
+        "tags": ["ops"],
+    })).await;
+    assert_eq!(skill.status(), 200, "{}", skill.text());
+    assert_eq!(skill.json().await["entry"]["kind"], json!("skill"));
+    let _ = save("db-gotcha", json!({ "kind": "memory", "title": "DB gotcha", "description": "Read before touching schema.", "body_markdown": "Migrations are manual." })).await;
+    let _ = save("checker", json!({ "kind": "script", "title": "Checker", "description": "Use to check things.", "body_markdown": "Usage.", "code": "#!/bin/sh\necho migrate-secret-word\n", "language": "bash" })).await;
+
+    let list = |q: &'static str| {
+        let app = &app;
+        async move { app.get_as(user.id, &format!("/api/taskflow/toolbox/{project}{q}")).await.json().await }
+    };
+    let names = |v: &serde_json::Value| v["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+
+    assert_eq!(names(&list("?kind=skill").await), vec!["deploy-backend"]);
+    // Words from the BODY match, all of them, in any order; tags match too.
+    assert_eq!(names(&list("?query=migrate%20checkout").await), vec!["deploy-backend"]);
+    assert_eq!(names(&list("?query=manual").await), vec!["db-gotcha"]);
+    assert_eq!(names(&list("?query=ops").await), vec!["deploy-backend"]);
+    // Script code is never searched.
+    assert!(names(&list("?query=secret-word").await).is_empty());
+
+    // with_bodies: prose inline, code never.
+    let full = list("?with_bodies=true").await;
+    for e in full["entries"].as_array().unwrap() {
+        assert!(e.get("code").is_none(), "{e}");
+        match e["kind"].as_str().unwrap() {
+            "script" => assert!(e.get("body_markdown").is_none(), "{e}"),
+            _ => assert!(e["body_markdown"].as_str().is_some_and(|b| !b.is_empty()), "{e}"),
+        }
+    }
+    let plain = list("").await;
+    assert!(plain["entries"].as_array().unwrap().iter().all(|e| e.get("body_markdown").is_none()));
+    assert_eq!(app.get_as(user.id, &format!("/api/taskflow/toolbox/{project}?kind=recipe")).await.status(), 400);
+}

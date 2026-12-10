@@ -10,7 +10,7 @@
 /// Refresh and after every action.
 import { useEffect, useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { ArchiveIcon, ArrowLeftIcon, CheckCircle2Icon, HistoryIcon, PencilIcon, PlusIcon, RefreshCwIcon, SearchIcon, Trash2Icon, WrenchIcon } from "lucide-react"
+import { ArchiveIcon, ArrowLeftIcon, CheckCircle2Icon, HistoryIcon, PencilIcon, PlusIcon, RefreshCwIcon, SearchIcon, Trash2Icon, WrenchIcon, BrainIcon, SquareTerminalIcon, NotebookTextIcon, SparklesIcon, type LucideIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { MarkdownRenderer } from "@/components/markdown-renderer"
@@ -34,7 +34,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 import { highlightCode } from "@/lib/shiki-highlighter"
@@ -61,7 +60,15 @@ import { useLoad } from "../lib/use-load"
 import { timeAgo } from "../lib/time"
 import { V3Shell } from "../shell/V3Shell"
 import { useWorkspace } from "../workspace"
-import { countKinds, filterEntries, initialKind, statusLabel, versionRows } from "./toolbox-logic"
+import { KIND_ORDER, countKinds, filterEntries, initialKind, statusLabel, versionRows } from "./toolbox-logic"
+
+/// How each kind reads on the page: menu label, one-line hint, icon.
+const KIND_META: Record<ToolboxKind, { label: string; one: string; hint: string; icon: LucideIcon }> = {
+  memory: { label: "Memories", one: "memory", hint: "Facts and gotchas", icon: BrainIcon },
+  script: { label: "Scripts", one: "script", hint: "Code agents run", icon: SquareTerminalIcon },
+  note: { label: "Notes", one: "note", hint: "Longer write-ups", icon: NotebookTextIcon },
+  skill: { label: "Skills", one: "skill", hint: "How to do a job well here", icon: SparklesIcon },
+}
 
 const STARTER_PROMPT = "Save this repo's base branch, merge rule and\ndeploy steps to the TaskFlow toolbox."
 
@@ -188,13 +195,14 @@ function EntryFormDialog({
         <div className="grid gap-4">
           <div className="grid gap-1.5">
             <Label htmlFor="tb-kind">Kind</Label>
-            <Select items={{ memory: "Memory — a fact to read", note: "Note — a longer write-up", script: "Script — code to run" }} value={kind} onValueChange={(v) => v && setKind(v as ToolboxKind)}>
+            <Select items={{ memory: "Memory — a fact to read", note: "Note — a longer write-up", skill: "Skill — how to do a job well here", script: "Script — code to run" }} value={kind} onValueChange={(v) => v && setKind(v as ToolboxKind)}>
               <SelectTrigger id="tb-kind" disabled={editing}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="memory">Memory — a fact to read</SelectItem>
                 <SelectItem value="note">Note — a longer write-up</SelectItem>
+                <SelectItem value="skill">Skill — how to do a job well here</SelectItem>
                 <SelectItem value="script">Script — code to run</SelectItem>
               </SelectContent>
             </Select>
@@ -596,7 +604,7 @@ function EntryList({ entries, kind, selected, onSelect }: { entries: ToolboxInde
   if (!entries.length)
     return (
       <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-        {kind === "script" ? "No scripts match." : kind === "note" ? "No notes match." : "No memories match."}
+        No {KIND_META[kind].label.toLowerCase()} match.
       </p>
     )
   return (
@@ -700,32 +708,57 @@ export function ToolboxPage() {
             <p className="text-sm text-muted-foreground">
               What your agents learned and built, saved so the next agent doesn&apos;t rediscover it. Agents write here with <code className="rounded bg-muted px-1 font-mono text-xs">toolbox_save</code>.
             </p>
-            <Tabs value={kind} onValueChange={(v) => setKindChoice(v as ToolboxKind)}>
-              <TabsList className="w-full">
-                <TabsTrigger value="memory">
-                  Memories <span className="text-muted-foreground">{counts.memory}</span>
-                </TabsTrigger>
-                <TabsTrigger value="script">
-                  Scripts <span className="text-muted-foreground">{counts.script}</span>
-                </TabsTrigger>
-                <TabsTrigger value="note">
-                  Notes <span className="text-muted-foreground">{counts.note}</span>
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
+            <nav aria-label="Toolbox kinds" className="grid gap-0.5 rounded-xl border bg-card p-1.5">
+              {KIND_ORDER.map((k) => {
+                const meta = KIND_META[k]
+                const on = k === kind
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-current={on || undefined}
+                    onClick={() => setKindChoice(k)}
+                    className={cn(
+                      "grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors",
+                      on ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                    )}
+                  >
+                    <span className={cn("flex size-7 items-center justify-center rounded-md", on ? "bg-primary/10 text-primary" : "bg-muted")}>
+                      <meta.icon className="size-4" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className={cn("block text-sm", on && "font-medium text-foreground")}>{meta.label}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{meta.hint}</span>
+                    </span>
+                    <span className={cn("min-w-6 rounded-full px-1.5 text-center text-xs tabular-nums", on ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>{counts[k]}</span>
+                  </button>
+                )
+              })}
+            </nav>
             <InputGroup>
               <InputGroupAddon>
                 <SearchIcon />
               </InputGroupAddon>
-              <InputGroupInput placeholder={kind === "script" ? "Search scripts" : kind === "note" ? "Search notes" : "Search memories"} aria-label="Search the toolbox" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <InputGroupInput placeholder={`Search ${KIND_META[kind].label.toLowerCase()}`} aria-label="Search the toolbox" value={query} onChange={(e) => setQuery(e.target.value)} />
             </InputGroup>
             <EntryList entries={visible} kind={kind} selected={selected} onSelect={select} />
           </aside>
           <div className={cn("min-w-0", !selected && "hidden lg:block")}>
             {selected && projectId != null ? (
-              <EntryDetail key={selected} projectId={projectId} name={selected} onBack={() => select(null)} onChanged={index.reload} />
+              <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
+                <EntryDetail key={selected} projectId={projectId} name={selected} onBack={() => select(null)} onChanged={index.reload} />
+              </div>
             ) : (
-              <div className="flex h-64 items-center justify-center rounded-xl border border-dashed text-sm text-muted-foreground">Pick a memory or script to read it.</div>
+              <div className="flex h-72 flex-col items-center justify-center gap-3 rounded-xl border bg-card text-center shadow-xs">
+                <span className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+                  {(() => {
+                    const Icon = KIND_META[kind].icon
+                    return <Icon className="size-5" />
+                  })()}
+                </span>
+                <p className="text-sm font-medium">Pick a {KIND_META[kind].one} to read it</p>
+                <p className="max-w-xs text-xs text-muted-foreground">Agents load these with toolbox_list and toolbox_get before they work.</p>
+              </div>
             )}
           </div>
         </div>
