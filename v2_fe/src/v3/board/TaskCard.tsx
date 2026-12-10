@@ -2,7 +2,7 @@
 /// no data (lease, live tool, decision) are simply absent until their backends
 /// exist, rather than shown empty.
 import type { DragEvent } from "react"
-import { BanIcon, CalendarIcon, ClockIcon, GitBranchIcon, PaperclipIcon, ShieldCheckIcon, TriangleAlertIcon, UserIcon } from "lucide-react"
+import { BanIcon, CalendarIcon, ClockIcon, CopyIcon, GitBranchIcon, PaperclipIcon, ShieldCheckIcon, TriangleAlertIcon, UserIcon } from "lucide-react"
 
 import type { Priority } from "@/lib/workspace-view"
 import { cn } from "@/lib/utils"
@@ -91,6 +91,12 @@ export function TaskCard({
         </span>
       </div>
       <p className="mt-1.5 text-sm font-medium leading-5 break-words">{card.title}</p>
+      {card.duplicateOf != null ? (
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground" title={`Duplicate of #${card.duplicateOf}`}>
+          <CopyIcon className="size-3.5 shrink-0" aria-hidden />
+          <span className="truncate">Duplicate of #{card.duplicateOf}</span>
+        </p>
+      ) : null}
       {card.gate ? (
         <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
           <ShieldCheckIcon className="size-3.5 shrink-0 text-review" aria-hidden />

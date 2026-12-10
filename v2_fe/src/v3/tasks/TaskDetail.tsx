@@ -45,6 +45,7 @@ import { useLoad } from "../lib/use-load"
 import { TaskNewForm } from "./TaskNewForm"
 import { useWorkspace } from "../workspace"
 import { CiSection, DescriptionSection, EvidenceSection, FilesSection, NotesSection, RelationsSection, TimelineSection, UsageSection } from "./TaskSections"
+import { TaskLink } from "../components/task-link"
 
 const PRIORITIES: Record<Priority, string> = { critical: "Critical", high: "High", normal: "Normal", low: "Low" }
 
@@ -114,6 +115,10 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
   }
 
   const titleOf = (n: number) => projectTasks.find((t) => t.id === String(n))?.title ?? live?.tasks.find((t) => t.id === n)?.title ?? null
+  // #1495: this task marked duplicate of a survivor (source of a duplicates relation).
+  const duplicateOf = (live?.taskRelations ?? projectLive?.taskRelations ?? []).find(
+    (r) => r.kind === "duplicates" && r.source_task === Number(task?.id ?? id),
+  )?.target_task
 
   if (!task) {
     return frame(
@@ -238,6 +243,15 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
       </div>
       <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 @4xl:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="min-w-0 space-y-4">
+          {duplicateOf != null ? (
+            <div className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm" role="status">
+              Duplicate of{" "}
+              <TaskLink task={duplicateOf} className="font-medium underline-offset-2 hover:underline">
+                #{duplicateOf} {titleOf(duplicateOf) ?? ""}
+              </TaskLink>{" "}
+              — this task was closed into it; work belongs on the survivor.
+            </div>
+          ) : null}
           <DescriptionSection task={task} onSave={(md) => save({ description_markdown: md }, "description")} />
           <NotesSection notes={task.notes} />
           <EvidenceSection taskId={Number(task.id)} />

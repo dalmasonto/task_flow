@@ -852,3 +852,44 @@ async fn agents_set_branch_and_pr_only_for_linked_repos() {
     assert_eq!(cleared["github_branch"], serde_json::Value::Null);
     assert_eq!(cleared["github_pr_number"], serde_json::Value::Null);
 }
+
+// #1495: a task marked duplicate of another (source of a `duplicates`
+// relation) is never ready-to-start work, and get_task on either end
+// carries the relation.
+#[tokio::test]
+async fn duplicates_are_not_ready_and_relations_ride_get_task() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (key, _me) = mint_agent(&app, user, project, "Builder", "main").await;
+
+    let survivor = seed_task(project, "Survivor", TaskflowTaskStatus::NotStarted, 0, None).await;
+    let dup = seed_task(project, "Duplicate", TaskflowTaskStatus::NotStarted, 1, None).await;
+    TaskflowTaskRelation::objects()
+        .create(TaskflowTaskRelation {
+            id: 0,
+            project: ForeignKey::new(project),
+            source_task: ForeignKey::new(dup),
+            target_task: ForeignKey::new(survivor),
+            kind: TaskflowTaskRelationKind::Duplicates,
+            detail_markdown: None,
+            created_at: None,
+        })
+        .await
+        .expect("create duplicates relation");
+
+    let ready = app.get_as_agent(&key, "/api/taskflow/agents/tasks?ready=true").await.json().await;
+    let ready_ids: Vec<i64> = ready.as_array().unwrap().iter().map(|t| t["id"].as_i64().unwrap()).collect();
+    assert!(ready_ids.contains(&survivor), "the survivor stays ready: {ready_ids:?}");
+    assert!(!ready_ids.contains(&dup), "the duplicate is closed into the survivor");
+
+    for (id, label) in [(dup, "duplicate side"), (survivor, "survivor side")] {
+        let got = app.get_as_agent(&key, &format!("/api/taskflow/agents/tasks/{id}")).await.json().await;
+        let relations = got["relations"].as_array().expect("relations ride get_task");
+        assert_eq!(relations.len(), 1, "{label}: {got}");
+        assert_eq!(relations[0]["kind"], json!("duplicates"));
+        assert_eq!(relations[0]["source_task"], json!(dup));
+        assert_eq!(relations[0]["target_task"], json!(survivor));
+    }
+}

@@ -33,6 +33,10 @@ describe("cardInfo", () => {
   it("carries open blockers for the card chip (#1129)", () => {
     const c = cardInfo(task("3"), raw(3), [], 0, now, null, [12, 30])
     expect(c.blockedBy).toEqual([12, 30])
+    expect(c.duplicateOf).toBeNull()
+  })
+  it("carries the duplicate survivor for the card chip (#1495)", () => {
+    expect(cardInfo(task("3"), raw(3), [], 0, now, null, [], 41).duplicateOf).toBe(41)
   })
 })
 

@@ -5281,6 +5281,21 @@ async fn blocked_target_ids(project: i64) -> Result<HashSet<i64>, StatusCode> {
         .collect())
 }
 
+/// #1495: tasks marked duplicate of another (the SOURCE of a `duplicates`
+/// relation). They are closed into their survivor, so ready-to-start work
+/// never offers them.
+async fn duplicate_source_ids(project: i64) -> Result<HashSet<i64>, StatusCode> {
+    let relations = TaskflowTaskRelation::objects()
+        .filter(
+            taskflow_task_relation::PROJECT.eq(project)
+                & taskflow_task_relation::KIND.eq(TaskflowTaskRelationKind::Duplicates),
+        )
+        .fetch()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(relations.iter().map(|r| r.source_task.id()).collect())
+}
+
 fn status_word(status: &TaskflowTaskStatus) -> String {
     serde_json::to_value(status)
         .ok()
@@ -5323,6 +5338,7 @@ pub async fn list_tasks_as_agent(
         // page is exact; the kept set is the project's unstarted work, not the
         // whole board. (#1031's cursor query is the eventual home for this.)
         let blocked = blocked_target_ids(agent.project_id).await?;
+        let duplicates = duplicate_source_ids(agent.project_id).await?;
         let mut ready_tasks = TaskflowTask::objects()
             .filter(taskflow_task::PROJECT.eq(agent.project_id))
             .filter(taskflow_task::STATUS.eq("not_started"))
@@ -5335,7 +5351,7 @@ pub async fn list_tasks_as_agent(
             .fetch()
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        ready_tasks.retain(|t| !blocked.contains(&t.id));
+        ready_tasks.retain(|t| !blocked.contains(&t.id) && !duplicates.contains(&t.id));
         let offset = params.offset.unwrap_or(0).max(0) as usize;
         ready_tasks
             .into_iter()
@@ -5452,6 +5468,19 @@ pub async fn get_task_as_agent(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     comments.reverse();
 
+    // #1495: every relation touching this task (blocks/duplicates/related/
+    // parent), both directions — how an agent sees "duplicate of #X" and
+    // "blocked by #Y" without a second call.
+    let relations = TaskflowTaskRelation::objects()
+        .filter(
+            taskflow_task_relation::PROJECT.eq(agent.project_id)
+                & (taskflow_task_relation::SOURCE_TASK.eq(task.id) | taskflow_task_relation::TARGET_TASK.eq(task.id)),
+        )
+        .order_by(taskflow_task_relation::ID.asc())
+        .fetch()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
     let mut value = serde_json::to_value(&task).unwrap_or_else(|_| json!({}));
     if let serde_json::Value::Object(map) = &mut value {
         map.insert(
@@ -5462,6 +5491,7 @@ pub async fn get_task_as_agent(
             "comments".to_string(),
             json!(comments.iter().map(task_comment_json).collect::<Vec<_>>()),
         );
+        map.insert("relations".to_string(), json!(relations));
     }
 
     Ok((StatusCode::OK, Json(value)).into_response())

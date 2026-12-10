@@ -37,10 +37,21 @@ export function useBoardData(filter: BoardFilter) {
     for (const list of m.values()) list.sort((a, b) => a - b)
     return m
   }, [live?.taskRelations, rawById])
+  // #1495: duplicate-of per task (source of a `duplicates` relation → target).
+  const duplicateOf = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const r of live?.taskRelations ?? []) {
+      if (r.kind !== "duplicates") continue
+      const key = String(r.source_task)
+      const current = m.get(key)
+      if (current == null || r.target_task < current) m.set(key, r.target_task)
+    }
+    return m
+  }, [live?.taskRelations])
   const shown = filterBoard(projectTasks, rawById, filter, currentUser?.id ?? null, now)
   // The lease length is a server setting; read once per page.
   const lease = useLoad("claim-lease", (signal) => fetchClaimLease(signal))
-  const card = (t: Task) => cardInfo(t, rawById.get(t.id), live?.agents ?? [], files.get(t.id) ?? 0, now, lease.data?.lease_minutes ?? null, blockedBy.get(t.id) ?? [])
+  const card = (t: Task) => cardInfo(t, rawById.get(t.id), live?.agents ?? [], files.get(t.id) ?? 0, now, lease.data?.lease_minutes ?? null, blockedBy.get(t.id) ?? [], duplicateOf.get(t.id) ?? null)
   return { shown, card, repos: boardRepos(rawById.values()), all: projectTasks, rawById }
 }
 

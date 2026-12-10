@@ -26,6 +26,9 @@ export type CardInfo = {
   /// #1129: ids of this task's OPEN blockers (a `blocks` source not yet done),
   /// sorted. Empty when unblocked or the blocker isn't in the loaded slice.
   blockedBy: number[]
+  /// #1495: the survivor this task is a duplicate of (source of a
+  /// `duplicates` relation), or null.
+  duplicateOf: number | null
 }
 
 /// #1126: minutes left on an agent's claim, or null when no lease applies.
@@ -65,7 +68,7 @@ function realGate(gate: string | null | undefined): string | null {
   return !g || /^no review gate/i.test(g) ? null : g
 }
 
-export function cardInfo(task: Task, raw: TaskflowTask | undefined, agents: TaskflowAgent[], files: number, now: number, leaseMinutes: number | null = null, blockedBy: readonly number[] = []): CardInfo {
+export function cardInfo(task: Task, raw: TaskflowTask | undefined, agents: TaskflowAgent[], files: number, now: number, leaseMinutes: number | null = null, blockedBy: readonly number[] = [], duplicateOf: number | null = null): CardInfo {
   let assignee: CardAssignee | null = null
   const agent = raw?.assigned_agent_id != null ? agents.find((a) => a.id === raw.assigned_agent_id) : undefined
   if (raw?.assigned_agent_id != null) {
@@ -87,6 +90,7 @@ export function cardInfo(task: Task, raw: TaskflowTask | undefined, agents: Task
     updatedAt: raw?.updated_at ?? raw?.created_at ?? null,
     lease: leaseLabel(leaseLeft(raw, agent, leaseMinutes, now)),
     blockedBy: [...blockedBy],
+    duplicateOf,
   }
 }
 
