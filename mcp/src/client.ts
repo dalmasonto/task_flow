@@ -196,6 +196,10 @@ export interface Whoami {
   /** #1127: the user id of this agent's own human (who linked it); null when
    *  none. Absent on an older backend, which leaves pane notices unmarked. */
   linked_by_user?: number | null;
+  /** #1078: the model vendor (anthropic|openai|google|other); null when unset. */
+  provider?: string | null;
+  /** #1088: this agent's saved start command for `taskflow start`; null when none. */
+  start_command?: string | null;
 }
 
 /** #605: the body of `POST /agents/agent/agents`. No `scopes` field exists —
@@ -246,6 +250,9 @@ export interface AgentSummary {
   identifier: string;
   status: string;
   last_seen_at: string | null;
+  /** #1078: model vendor; #1088: start command (present only on the CALLER's own row). */
+  provider?: string | null;
+  start_command?: string | null;
 }
 
 export interface MessagesPage {

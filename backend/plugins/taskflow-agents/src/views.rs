@@ -1786,6 +1786,7 @@ async fn mint_agent_core(spec: AgentMintSpec) -> Result<Response, StatusCode> {
                             instructions_updated_at: stamped,
                             provider: tx_provider.clone(),
                             model: tx_model.clone(),
+                            start_command: None,
                             last_seen_at: None,
                             created_at: None,
                         })
@@ -4955,6 +4956,10 @@ pub async fn whoami_as_agent(RequireAgent(agent): RequireAgent) -> Result<Respon
             "identifier": row.identifier,
             "project": row.project.id(),
             "status": status,
+            // #1088: provider + the saved start command ride along so
+            // `taskflow start` can list and run this profile anywhere.
+            "provider": row.provider,
+            "start_command": row.start_command,
             // #605: the capabilities THIS KEY carries, so the agent (and the MCP
             // on its behalf) knows what it may do without probing a manage route
             // and reading a 403. Empty for an ordinary key.
@@ -5882,6 +5887,11 @@ pub async fn list_agents_as_agent(
                 "identifier": a.identifier,
                 "status": status,
                 "last_seen_at": a.last_seen_at,
+                // #1088: provider for everyone; the start command only on the
+                // caller's OWN row — it is an arbitrary shell line, never a
+                // peer's to read.
+                "provider": a.provider,
+                "start_command": if a.id == agent.agent_id { a.start_command.clone() } else { None },
             })
         })
         .collect();

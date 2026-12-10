@@ -167,6 +167,8 @@ export interface TaskflowAgent {
   provider?: string | null;
   /** #1078: the model name, free text. */
   model?: string | null;
+  /** #1088: the shell line `taskflow start` runs for this agent. Absent before migration 0045. */
+  start_command?: string | null;
   created_at: string | null;
 }
 

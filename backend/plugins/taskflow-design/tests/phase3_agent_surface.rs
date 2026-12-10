@@ -41,6 +41,7 @@ async fn seed_agent(
             instructions_updated_at: None,
             provider: None,
             model: None,
+            start_command: None,
             last_seen_at: None,
             created_at: None,
         })

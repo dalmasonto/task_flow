@@ -146,6 +146,14 @@ pub struct TaskflowAgent {
     /// #1078: the model's name, free text (e.g. `claude-opus-5-5`).
     #[umbral(privileged, string, max_length = 80)]
     pub model: Option<String>,
+    /// #1088: the shell line that starts this agent (e.g.
+    /// `claude --dangerously-skip-permissions`), composed in the dashboard's
+    /// Run dialog from its provider + remembered flags and saved here so
+    /// `taskflow start` runs the same command on any machine. `privileged`:
+    /// auto-REST strips it; only `PATCH /agents/{id}` (owner/admin/linked
+    /// human) writes it. One line: the PATCH handler rejects line breaks.
+    #[umbral(privileged, string, max_length = 2000, widget = "textarea")]
+    pub start_command: Option<String>,
     pub last_seen_at: Option<DateTime<Utc>>,
     /// #615: the agent's role instructions (markdown), read by the agent through
     /// `whoami`. `privileged`: auto-REST create/update strips it. The only

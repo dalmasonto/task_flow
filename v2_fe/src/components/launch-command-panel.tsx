@@ -8,7 +8,8 @@ import { CopyButton } from "@/components/copy-button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { providerOf } from "@/lib/agent-providers"
-import { PROVIDER_FLAGS, attachCommand, launchCommand, type LaunchOptions } from "@/lib/launch-command"
+import { PROVIDER_FLAGS, attachCommand, cliCommand, launchCommand, type LaunchOptions } from "@/lib/launch-command"
+import { updateAgent } from "@/lib/taskflow-api"
 import { cn } from "@/lib/utils"
 
 type Remembered = Pick<LaunchOptions, "extraFlags" | "skipPermissions" | "session" | "detached">
@@ -56,12 +57,17 @@ export function LaunchCommandPanel({
   projectId,
   provider,
   cwd,
+  saveStartCommand = false,
 }: {
   agentId: number
   profile: string
   projectId: number
   provider: string | null | undefined
   cwd?: string | null
+  /// #1088: also save the composed command to the agent server-side, so
+  /// `taskflow start` runs the same line on any machine. Opt-in: the legacy
+  /// surfaces keep the browser-only remembering they have today.
+  saveStartCommand?: boolean
 }) {
   const [opts, setOpts] = useState<Remembered>(() => readRemembered(agentId))
   const [sessionId, setSessionId] = useState("")
@@ -73,6 +79,16 @@ export function LaunchCommandPanel({
       localStorage.setItem(storageKey(agentId), JSON.stringify({ ...rest, session: session === "continue" ? "continue" : "new" }))
     } catch {
       /* storage full or blocked: the panel still works for this visit */
+    }
+    if (saveStartCommand) {
+      // The saved line is the composed CLI part only: no cwd (run context),
+      // no resume-by-id (per-run), no detached flag (a tmux option).
+      const composed = cliCommand({ profile, projectId, provider, ...merged })
+      if (composed) {
+        void updateAgent(agentId, { start_command: composed }).catch(() => {
+          /* the browser copy above remains the fallback */
+        })
+      }
     }
   }
   const p = providerOf(provider)

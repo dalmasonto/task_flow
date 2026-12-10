@@ -752,3 +752,37 @@ async fn search_tasks_and_messages() {
     assert!(hit["snippet"].as_str().unwrap().contains("seeded message"), "bounded snippet, not the row: {hit}");
     assert_eq!(hit["matched_keywords"], json!(["seeded"]));
 }
+
+// #1088: whoami carries the caller's own start_command; list_agents carries
+// provider for everyone but start_command ONLY on the caller's own row —
+// it is an arbitrary shell line and peers never see it.
+#[tokio::test]
+async fn start_command_rides_whoami_and_own_row_only() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let user = app.create_user().await;
+    make_active_project_member(project, user).await;
+    let (key, me) = mint_agent(&app, user, project, "Builder", "main").await;
+    let (peer_key, peer) = mint_agent(&app, user, project, "Reviewer", "review").await;
+
+    let patched = app
+        .patch_as(user, &format!("/api/taskflow/agents/{me}"), json!({ "start_command": "claude --go", "provider": "anthropic" }))
+        .await;
+    assert_eq!(patched.status(), 200, "{}", patched.text());
+
+    let who = app.get_as_agent(&key, "/api/taskflow/agents/whoami").await.json().await;
+    assert_eq!(who["start_command"], json!("claude --go"));
+    assert_eq!(who["provider"], json!("anthropic"));
+
+    let list = app.get_as_agent(&key, "/api/taskflow/agents/agents").await.json().await;
+    let rows = list.as_array().unwrap();
+    let mine = rows.iter().find(|r| r["id"] == json!(me)).expect("own row");
+    let theirs = rows.iter().find(|r| r["id"] == json!(peer)).expect("peer row");
+    assert_eq!(mine["start_command"], json!("claude --go"));
+    assert_eq!(theirs["start_command"], serde_json::Value::Null, "a peer's start command never rides along");
+    assert!(theirs.get("provider").is_some(), "provider is listed for everyone");
+
+    let peer_list = app.get_as_agent(&peer_key, "/api/taskflow/agents/agents").await.json().await;
+    let builder_row = peer_list.as_array().unwrap().iter().find(|r| r["id"] == json!(me)).unwrap();
+    assert_eq!(builder_row["start_command"], serde_json::Value::Null, "nor the other way round");
+}

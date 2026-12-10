@@ -12,6 +12,7 @@ import { createRequire } from "node:module";
 import { runInitCommand } from "./init.js";
 import { runDoctor } from "./doctor.js";
 import { runMint } from "./mint.js";
+import { runStart } from "./start.js";
 
 const USAGE = `taskflow — set up and check TaskFlow for your coding agents
 
@@ -20,6 +21,8 @@ const USAGE = `taskflow — set up and check TaskFlow for your coding agents
   taskflow doctor                Verify .taskflow.json + backend auth.
   taskflow mint <name> [--display-name <s>] [--token <t>]
                                  Create another agent identity in .taskflow.json.
+  taskflow start [profile]       Start a profile's agent in tmux with its saved
+                                 start command (pick when omitted).
   taskflow --version             Print the package version.
 
 The MCP server itself is the taskflow-mcp command, which your agent runs.`;
@@ -40,6 +43,8 @@ async function main(): Promise<number> {
     case "mint":
       for (const line of await runMint(["--mint", ...rest])) process.stdout.write(`${line}\n`);
       return 0;
+    case "start":
+      return runStart(rest);
     case "-v":
     case "--version":
       process.stdout.write(`${version()}\n`);

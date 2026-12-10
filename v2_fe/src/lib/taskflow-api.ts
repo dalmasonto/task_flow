@@ -1721,6 +1721,8 @@ export type UpdateAgentInput = {
   display_name?: string
   provider?: string
   model?: string
+  /** #1088: the saved start command (`taskflow start` runs it); ""/null clears. */
+  start_command?: string | null
   scopes?: string[]
   denied_scopes?: string[]
 }
@@ -1746,6 +1748,7 @@ export async function updateAgent(agentId: number, input: UpdateAgentInput): Pro
   if (input.display_name !== undefined) labels.display_name = input.display_name
   if (input.provider !== undefined) labels.provider = input.provider || null
   if (input.model !== undefined) labels.model = input.model || null
+  if (input.start_command !== undefined) labels.start_command = input.start_command || null
   if (Object.keys(labels).length) {
     const response = await fetch(`${API_BASE_URL}/api/taskflow/agents/${agentId}`, {
       method: "PATCH",

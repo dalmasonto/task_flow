@@ -39,6 +39,7 @@ import { RotateKeyDialog } from "../api-keys/RotateKeyDialog"
 import { EditAgentDialog } from "./EditAgentDialog"
 import { myMembership } from "../invites/invites-logic"
 import { useWorkspace } from "../workspace"
+import { LaunchCommandPanel } from "@/components/launch-command-panel"
 import { useLoad } from "../lib/use-load"
 import { bucketCostLabel, fetchUsage, tokens, totalTokens } from "../usage/usage-api"
 import { useDetail } from "../lib/use-detail"
@@ -258,6 +259,24 @@ export function AgentPage() {
             ) : (
               <p className="text-sm text-muted-foreground">Never connected.</p>
             )}
+          </Section>
+          <Section title="Start command">
+            {agent.start_command ? (
+              <p className="mb-3 text-sm text-muted-foreground">
+                Saved — <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">taskflow start</code> runs{" "}
+                <code className="font-mono text-xs text-foreground">{agent.start_command}</code> in this repo on any machine.
+              </p>
+            ) : (
+              <p className="mb-3 text-sm text-muted-foreground">No saved start command yet. Pick the options below and they save to the agent, so <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">taskflow start</code> runs the same line anywhere.</p>
+            )}
+            <LaunchCommandPanel
+              agentId={agent.id}
+              profile={agent.identifier.split(":").at(-1) || String(agent.id)}
+              projectId={agent.project}
+              provider={agent.provider}
+              cwd={agent.project_root}
+              saveStartCommand
+            />
           </Section>
           <Section title="Usage" count={usage.data?.total.reports}>
             {usage.data && usage.data.total.reports > 0 ? (

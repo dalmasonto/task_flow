@@ -47,6 +47,10 @@ export function AgentLaunchPage() {
             It calls <code className="font-mono text-xs">whoami</code> on start, connects, and shows up live on the agents page. One profile per terminal, or two terminals
             share an inbox.
           </p>
+          <p className="text-sm text-muted-foreground">
+            Once an agent has a saved start command (set it in the Start command section of its page), this picks the profile for you and runs exactly that line:
+          </p>
+          <CopyBlock label="Terminal" text={"taskflow start"} />
         </section>
 
         <Alert className="rounded-xl">

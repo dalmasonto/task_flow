@@ -416,6 +416,7 @@ async fn a_review_on_a_roomless_project_still_reports_back() {
             instructions_updated_at: None,
             provider: None,
             model: None,
+            start_command: None,
             last_seen_at: None,
             created_at: None,
         })

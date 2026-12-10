@@ -132,3 +132,41 @@ async fn look_alike_and_peoples_names_are_refused() {
     assert_eq!(link(&app, owner, project, "Ревьюер", "ru").await.0, 200);
     assert_eq!(link(&app, owner, project, "Κριτής", "gr").await.0, 200);
 }
+
+// #1088: the saved start command — gated like provider/model, trimmed,
+// one line of at most 2000 chars, null/blank clears, rides on whoami.
+#[tokio::test(flavor = "multi_thread")]
+async fn start_command_is_saved_cleared_and_validated() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let linker = app.create_user().await;
+    make_active_project_member(project, linker).await;
+    let (s, b) = link(&app, linker, project, "Builder", "main").await;
+    assert_eq!(s, 200, "{b}");
+    let (agent, key) = (b["agent_id"].as_i64().unwrap(), b["key"].as_str().unwrap().to_string());
+    let dev = app.create_user().await;
+    make_project_member_with_role(project, dev, TaskflowProjectRole::Developer).await;
+    let path = format!("/api/taskflow/agents/{agent}");
+
+    assert_eq!(
+        app.patch_as(dev, &path, json!({ "start_command": "claude --go" })).await.status(),
+        403,
+        "a plain member may not set another agent's start command"
+    );
+    let r = app.patch_as(linker, &path, json!({ "start_command": "  claude --dangerously-skip-permissions  " })).await;
+    assert_eq!(r.status(), 200, "{}", r.text());
+    assert_eq!(r.json().await["start_command"], json!("claude --dangerously-skip-permissions"));
+    let who = app.get_as_agent(&key, "/api/taskflow/agents/whoami").await.json().await;
+    assert_eq!(who["start_command"], json!("claude --dangerously-skip-permissions"));
+
+    assert_eq!(app.patch_as(linker, &path, json!({ "start_command": "claude\nrm -rf x" })).await.status(), 400, "one line only");
+    assert_eq!(app.patch_as(linker, &path, json!({ "start_command": "x".repeat(2001) })).await.status(), 400, "2000 chars max");
+    assert_eq!(app.patch_as(linker, &path, json!({ "start_command": "claude\u{1}" })).await.status(), 400, "no control chars");
+
+    let cleared = app.patch_as(linker, &path, json!({ "start_command": null })).await.json().await;
+    assert_eq!(cleared["start_command"], serde_json::Value::Null);
+    let blanked = app.patch_as(linker, &path, json!({ "start_command": "claude --go" })).await.json().await;
+    assert_eq!(blanked["start_command"], json!("claude --go"));
+    let blanked = app.patch_as(linker, &path, json!({ "start_command": "   " })).await.json().await;
+    assert_eq!(blanked["start_command"], serde_json::Value::Null, "blank clears too");
+}

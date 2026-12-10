@@ -142,6 +142,10 @@ pub struct ProfileInput {
     pub provider: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option")]
     pub model: Option<Option<String>>,
+    /// #1088: the shell line `taskflow start` runs for this agent. Absent =
+    /// leave alone, null/blank = clear.
+    #[serde(default, deserialize_with = "double_option")]
+    pub start_command: Option<Option<String>>,
 }
 
 /// `PATCH /api/taskflow/agents/{agent}`
@@ -184,6 +188,20 @@ pub async fn patch(RequireAuth(user): RequireAuth<i64>, Path(agent_id): Path<i64
             return Err(err(StatusCode::BAD_REQUEST, "invalid", Some("model"), "At most 80 characters."));
         }
         v.insert("model".into(), json!(m));
+    }
+    if let Some(c) = input.start_command {
+        let c = c.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        if c.as_ref().is_some_and(|c| {
+            c.chars().count() > 2000 || c.chars().any(|ch| ch.is_control() && ch != '\t')
+        }) {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                "invalid",
+                Some("start_command"),
+                "One line of at most 2000 characters.",
+            ));
+        }
+        v.insert("start_command".into(), json!(c));
     }
     if v.is_empty() {
         return Ok(Json(agent).into_response());

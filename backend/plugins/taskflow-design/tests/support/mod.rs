@@ -431,6 +431,7 @@ pub async fn seed_agent_with_denied(project: i64, display_name: &str, denied: &[
             instructions_updated_at: None,
             provider: None,
             model: None,
+            start_command: None,
             last_seen_at: None,
             created_at: None,
         })
