@@ -85,6 +85,8 @@ async fn seed_task(
             ci_url: None,
             ci_checked_at: None,
             ci_failing_json: None,
+            workflow: None,
+            workflow_step: None,
             updated_at: None,
             status_column: None,
         })
@@ -689,6 +691,8 @@ async fn seed_task_text(project: i64, title: &str, description: Option<&str>) ->
             ci_url: None,
             ci_checked_at: None,
             ci_failing_json: None,
+            workflow: None,
+            workflow_step: None,
             updated_at: None,
             status_column: None,
         })

@@ -832,6 +832,28 @@ export class TaskflowClient {
     });
   }
 
+  /** #1475 `POST /agents/workflows` — define a named step checklist. */
+  createWorkflow(input: { name: string; description?: string; steps: Array<{ key: string; title: string; detail?: string }> }): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/workflows`, { body: input });
+  }
+
+  /** #1475 `GET /agents/workflows` — this project's workflow definitions. */
+  listWorkflows(): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/workflows`, { idempotent: true });
+  }
+
+  /** #1475 `POST /agents/tasks/{task}/workflow` — assign a workflow (first step by default). */
+  assignTaskWorkflow(task: number, input: { workflow_id: number; step_key?: string }): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/tasks/${task}/workflow`, { body: input });
+  }
+
+  /** #1475 `POST /agents/tasks/{task}/workflow/advance` — next step (or named), clearing past the last. */
+  advanceTaskWorkflow(task: number, toStep?: string): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/tasks/${task}/workflow/advance`, {
+      body: toStep === undefined ? {} : { to_step: toStep },
+    });
+  }
+
   /** #1498 `POST /agents/tasks/{task}/handoff` — append this task's structured handoff. */
   setTaskHandoff(task: number, bodyMarkdown: string): Promise<unknown> {
     return this.request("POST", `${API_PREFIX}/agents/tasks/${task}/handoff`, { body: { body_markdown: bodyMarkdown } });

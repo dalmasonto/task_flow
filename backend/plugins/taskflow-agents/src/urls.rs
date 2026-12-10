@@ -342,6 +342,19 @@ pub fn router() -> Router {
             "/api/taskflow/agents/tasks/{task}/relations",
             post(views::create_relation_as_agent),
         )
+        // #1475: workflow definitions + per-task step tracking for agents.
+        .route(
+            "/api/taskflow/agents/workflows",
+            get(views::list_workflows_as_agent).post(views::create_workflow_as_agent),
+        )
+        .route(
+            "/api/taskflow/agents/tasks/{task}/workflow",
+            post(views::assign_workflow_as_agent),
+        )
+        .route(
+            "/api/taskflow/agents/tasks/{task}/workflow/advance",
+            post(views::advance_workflow_as_agent),
+        )
         // #1057: multi-keyword search over tasks/messages the agent may see.
         .route("/api/taskflow/agents/search", get(views::search_as_agent))
         // Human-authed: send one key to an agent's terminal. Broadcast on the

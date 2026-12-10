@@ -13,7 +13,8 @@ use taskflow_projects::models::{
 use taskflow_tasks::models::{
     TaskflowActorKind, TaskflowTask, TaskflowTaskActivity, TaskflowTaskAttachment,
     TaskflowTaskPriority, TaskflowTaskRelation, TaskflowTaskRelationKind, TaskflowTaskStatus,
-    taskflow_task, taskflow_task_activity, taskflow_task_attachment, taskflow_task_relation,
+    TaskflowWorkflow, taskflow_task, taskflow_task_activity, taskflow_task_attachment,
+    taskflow_task_relation, taskflow_workflow,
 };
 use umbral::orm::{FileField, ForeignKey};
 use umbral::storage::storage_opt;
@@ -3517,6 +3518,8 @@ pub async fn create_task_as_agent(
             ci_url: None,
             ci_checked_at: None,
             ci_failing_json: None,
+            workflow: None,
+            workflow_step: None,
             updated_at: None,
             status_column: None,
         })
@@ -5684,7 +5687,7 @@ pub async fn task_query_as_agent(
     let want_counts = params.counts_by.as_deref() == Some("status");
     let limit = effective_limit(params.limit) as usize;
 
-    let (mut page_rows, has_more, next_cursor): (Vec<TaskflowTask>, bool, Option<String>) = if order_field == "sort_order" {
+    let (page_rows, has_more, next_cursor): (Vec<TaskflowTask>, bool, Option<String>) = if order_field == "sort_order" {
         let mut query = build();
         query = if desc {
             query.order_by(taskflow_task::SORT_ORDER.desc()).order_by(taskflow_task::ID.desc())
@@ -5884,6 +5887,45 @@ pub async fn get_task_as_agent(
             json!(comments.iter().map(task_comment_json).collect::<Vec<_>>()),
         );
         map.insert("relations".to_string(), json!(relations));
+        // #1475: workflow progress — definition steps annotated done/current/
+        // upcoming relative to this task's step (null when following none).
+        let workflow_value = match task.workflow.as_ref().map(|f| f.id()) {
+            Some(wf_id) => match TaskflowWorkflow::objects()
+                .filter(taskflow_workflow::ID.eq(wf_id) & taskflow_workflow::PROJECT.eq(agent.project_id))
+                .first()
+                .await
+            {
+                Ok(Some(wf)) => {
+                    let steps = taskflow_tasks::workflows::steps_of(&wf);
+                    let current_idx = task
+                        .workflow_step
+                        .as_deref()
+                        .and_then(|cur| steps.iter().position(|s| s.key == cur));
+                    let annotated: Vec<serde_json::Value> = steps
+                        .iter()
+                        .enumerate()
+                        .map(|(i, s)| {
+                            let state = match current_idx {
+                                Some(c) if i < c => "done",
+                                Some(c) if i == c => "current",
+                                _ => "upcoming",
+                            };
+                            json!({ "key": s.key, "title": s.title, "detail": s.detail, "state": state })
+                        })
+                        .collect();
+                    json!({
+                        "id": wf.id,
+                        "name": wf.name,
+                        "description": wf.description,
+                        "current_step": task.workflow_step,
+                        "steps": annotated,
+                    })
+                }
+                _ => serde_json::Value::Null,
+            },
+            None => serde_json::Value::Null,
+        };
+        map.insert("workflow".to_string(), workflow_value);
         // #1498: the newest handoff rides along — read this before starting.
         let handoff = crate::task_handoff::latest_handoff(task.id).await.map_err(|(s, _)| s)?;
         map.insert(
@@ -5911,6 +5953,100 @@ pub struct AgentCreateRelationInput {
 /// must be one of the ends, both tasks must be in the agent's project, and a
 /// `blocks` edge that would close a cycle is a 400 with nothing written
 /// (the shared check lives in `taskflow_tasks::relations`).
+/// #1475: agent workflow wrappers — the shared checked core lives in
+/// `taskflow_tasks::workflows`; these handlers only swap the auth gate.
+fn workflow_core_err(e: taskflow_tasks::workflows::CoreError) -> (StatusCode, Json<serde_json::Value>) {
+    (e.0, Json(json!({ "error": e.1, "detail": e.2 })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentCreateWorkflowInput {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    pub steps: Vec<taskflow_tasks::workflows::StepDef>,
+}
+
+/// `POST /api/taskflow/agents/workflows` (agent-authed, `tasks:write`)
+pub async fn create_workflow_as_agent(
+    RequireAgent(agent): RequireAgent,
+    Json(input): Json<AgentCreateWorkflowInput>,
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    agent.require(crate::scopes::TASKS_WRITE).map_err(|e| e.into_status_json())?;
+    let row = taskflow_tasks::workflows::create_workflow(
+        agent.project_id,
+        &input.name,
+        input.description,
+        input.steps,
+        None,
+    )
+    .await
+    .map_err(workflow_core_err)?;
+    Ok((StatusCode::CREATED, Json(taskflow_tasks::workflows::workflow_json(&row))).into_response())
+}
+
+/// `GET /api/taskflow/agents/workflows` (agent-authed)
+pub async fn list_workflows_as_agent(
+    RequireAgent(agent): RequireAgent,
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    let rows = TaskflowWorkflow::objects()
+        .filter(taskflow_workflow::PROJECT.eq(agent.project_id))
+        .order_by(taskflow_workflow::NAME.asc())
+        .order_by(taskflow_workflow::ID.asc())
+        .fetch()
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({}))))?;
+    Ok(Json(json!({ "workflows": rows.iter().map(taskflow_tasks::workflows::workflow_json).collect::<Vec<_>>() })).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentAssignWorkflowInput {
+    pub workflow_id: i64,
+    #[serde(default)]
+    pub step_key: Option<String>,
+}
+
+/// `POST /api/taskflow/agents/tasks/{task}/workflow` (agent-authed, `tasks:write`)
+pub async fn assign_workflow_as_agent(
+    RequireAgent(agent): RequireAgent,
+    Path(task_id): Path<i64>,
+    Json(input): Json<AgentAssignWorkflowInput>,
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    agent.require(crate::scopes::TASKS_WRITE).map_err(|e| e.into_status_json())?;
+    let task = load_task_in_project(task_id, agent.project_id)
+        .await
+        .map_err(|s| (s, Json(json!({}))))?;
+    let saved = taskflow_tasks::workflows::assign_workflow(&task, input.workflow_id, input.step_key.as_deref())
+        .await
+        .map_err(workflow_core_err)?;
+    Ok((StatusCode::OK, Json(saved)).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentAdvanceWorkflowInput {
+    #[serde(default)]
+    pub to_step: Option<String>,
+}
+
+/// `POST /api/taskflow/agents/tasks/{task}/workflow/advance` (agent-authed, `tasks:write`)
+pub async fn advance_workflow_as_agent(
+    RequireAgent(agent): RequireAgent,
+    Path(task_id): Path<i64>,
+    Json(input): Json<AgentAdvanceWorkflowInput>,
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    agent.require(crate::scopes::TASKS_WRITE).map_err(|e| e.into_status_json())?;
+    let task = load_task_in_project(task_id, agent.project_id)
+        .await
+        .map_err(|s| (s, Json(json!({}))))?;
+    let saved = taskflow_tasks::workflows::advance_workflow(&task, input.to_step.as_deref())
+        .await
+        .map_err(workflow_core_err)?;
+    Ok((StatusCode::OK, Json(saved)).into_response())
+}
+
 pub async fn create_relation_as_agent(
     RequireAgent(agent): RequireAgent,
     Path(task_id): Path<i64>,

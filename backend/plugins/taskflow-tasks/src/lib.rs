@@ -23,6 +23,8 @@ pub mod activity_write;
 pub mod models;
 // #1129: the checked way to create a task relation (cycle guard).
 pub mod relations;
+// #1475: workflow definitions + per-task step tracking.
+pub mod workflows;
 pub mod session_timer;
 // #5907 1b: per-project board columns.
 pub mod statuses;
@@ -48,6 +50,8 @@ impl Plugin for TaskflowTasksPlugin {
         vec![
             umbral::migrate::ModelMeta::for_::<models::TaskflowTask>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowTaskRelation>(),
+            // #1475: workflow definitions tasks are worked through.
+            umbral::migrate::ModelMeta::for_::<models::TaskflowWorkflow>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowTaskActivity>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowTaskSession>(),
             umbral::migrate::ModelMeta::for_::<models::TaskflowTaskAttachment>(),

@@ -162,6 +162,22 @@ vi.mock("./client.js", async (importOriginal) => {
       harness.calls.push(`setTaskHandoff:${task}`);
       return { current: { task, body_markdown: body } };
     }
+    async createWorkflow(input: { name: string }) {
+      harness.calls.push(`createWorkflow:${input.name}`);
+      return { id: 31, name: input.name, steps: [] };
+    }
+    async listWorkflows() {
+      harness.calls.push("listWorkflows");
+      return { workflows: [{ id: 31, name: "Feature build" }] };
+    }
+    async assignTaskWorkflow(task: number, input: { workflow_id: number; step_key?: string }) {
+      harness.calls.push(`assignTaskWorkflow:${task}:${input.workflow_id}:${input.step_key ?? ""}`);
+      return { id: task, workflow: input.workflow_id, workflow_step: input.step_key ?? "design" };
+    }
+    async advanceTaskWorkflow(task: number, toStep?: string) {
+      harness.calls.push(`advanceTaskWorkflow:${task}:${toStep ?? ""}`);
+      return { id: task, workflow_step: toStep ?? "build" };
+    }
     async listSessions() {
       harness.calls.push("listSessions");
       return [{ id: 11, session_identifier: "sess-a", status: "connected" }];
@@ -1867,5 +1883,32 @@ describe("channel state + task handoff (#1498)", () => {
     const ended = body(await client.callTool({ name: "end_session", arguments: { session: 11, profile: "main" } }));
     expect(harness.calls).toContain("closeSession:11");
     expect(ended.status).toBe("disconnected");
+  });
+});
+
+describe("workflows (#1475)", () => {
+  it("creates, lists, assigns and advances through the client", async () => {
+    const client = await connectedClient();
+    const created = body(
+      await client.callTool({
+        name: "create_workflow",
+        arguments: { name: "Feature build", steps: [{ key: "design", title: "Design" }], profile: "main" },
+      }),
+    );
+    expect(harness.calls).toContain("createWorkflow:Feature build");
+    expect(created.id).toBe(31);
+
+    body(await client.callTool({ name: "list_workflows", arguments: { profile: "main" } }));
+    expect(harness.calls).toContain("listWorkflows");
+
+    const assigned = body(
+      await client.callTool({ name: "assign_task_workflow", arguments: { task: 42, workflow_id: 31, profile: "main" } }),
+    );
+    expect(harness.calls).toContain("assignTaskWorkflow:42:31:");
+    expect(assigned.workflow_step).toBe("design");
+
+    const advanced = body(await client.callTool({ name: "advance_task_workflow", arguments: { task: 42, profile: "main" } }));
+    expect(harness.calls).toContain("advanceTaskWorkflow:42:");
+    expect(advanced.workflow_step).toBe("build");
   });
 });

@@ -44,7 +44,7 @@ import { leaseLabel, leaseLeft } from "../board/board-logic"
 import { useLoad } from "../lib/use-load"
 import { TaskNewForm } from "./TaskNewForm"
 import { useWorkspace } from "../workspace"
-import { CiSection, DescriptionSection, EvidenceSection, FilesSection, HandoffSection, NotesSection, RelationsSection, TimelineSection, UsageSection } from "./TaskSections"
+import { CiSection, DescriptionSection, EvidenceSection, FilesSection, HandoffSection, NotesSection, RelationsSection, TimelineSection, UsageSection, WorkflowSection } from "./TaskSections"
 import { TaskLink } from "../components/task-link"
 
 const PRIORITIES: Record<Priority, string> = { critical: "Critical", high: "High", normal: "Normal", low: "Low" }
@@ -260,6 +260,7 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
           {live ? <RelationsSection task={task} live={live} projectId={live.project.id} titleOf={titleOf} /> : null}
           <UsageSection taskId={Number(task.id)} live={live} />
           <HandoffSection taskId={Number(task.id)} />
+          <WorkflowSection taskId={Number(task.id)} raw={raw} projectId={live?.project.id ?? projectLive?.project.id ?? 0} />
           <TimelineSection taskId={Number(task.id)} live={live} offBoard={tv.offBoard} onComment={(body) => tv.comment(task.id, body)} />
         </div>
 

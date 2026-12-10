@@ -161,7 +161,7 @@ pub async fn seed_task(project: i64) -> i64 {
             ci_state: None,
             ci_url: None,
             ci_checked_at: None,
-            ci_failing_json: None,
+            ci_failing_json: None, workflow: None, workflow_step: None,
             updated_at: None,
             status_column: None,
         })
@@ -216,7 +216,7 @@ pub async fn seed_task_with_operator(
             ci_state: None,
             ci_url: None,
             ci_checked_at: None,
-            ci_failing_json: None,
+            ci_failing_json: None, workflow: None, workflow_step: None,
             updated_at: None,
             status_column: None,
         })
@@ -288,7 +288,7 @@ pub async fn seed_closed_task(project: i64, closed_at: chrono::DateTime<chrono::
             ci_state: None,
             ci_url: None,
             ci_checked_at: None,
-            ci_failing_json: None,
+            ci_failing_json: None, workflow: None, workflow_step: None,
             updated_at: None,
             status_column: None,
         })
@@ -500,5 +500,16 @@ impl TestApp {
         let token = self.tokens.lock().expect("tokens poisoned").get(&user_id).cloned().expect("no bearer token seeded");
         self.client.set_default_header(AUTHORIZATION, HeaderValue::from_str(&format!("Bearer {token}")).expect("bearer header"));
         TestResponse { inner: self.client.post_json(path, &body).await }
+    }
+
+    /// PATCH JSON to `path` authenticated as `user_id` (#1475).
+    pub async fn patch_as(&self, user_id: i64, path: &str, body: serde_json::Value) -> TestResponse {
+        let token = self.tokens.lock().expect("tokens poisoned").get(&user_id).cloned().expect("no bearer token seeded");
+        self.client.set_default_header(AUTHORIZATION, HeaderValue::from_str(&format!("Bearer {token}")).expect("bearer header"));
+        self.client
+            .set_default_header(http::header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        TestResponse {
+            inner: self.client.send(http::Method::PATCH, path, axum::body::Body::from(body.to_string())).await,
+        }
     }
 }

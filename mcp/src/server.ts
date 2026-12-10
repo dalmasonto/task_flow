@@ -1619,6 +1619,90 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   );
 
   server.tool(
+    "create_workflow",
+    "Define a workflow (#1475): a named, ordered checklist (design → build → verify) any task in this project can be assigned to and worked through step by step. Steps need unique keys; the definition is a template other tasks reuse.",
+    {
+      name: z.string().min(1).max(120).describe("Workflow name (unique in the project)."),
+      description: z.string().max(2000).optional().describe("What this workflow is for."),
+      steps: z
+        .array(z.object({ key: z.string().min(1).max(60), title: z.string().min(1).max(200), detail: z.string().max(2000).optional() }))
+        .min(1)
+        .max(50)
+        .describe("Ordered steps: {key, title, detail?}."),
+      ...profileArg,
+    },
+    async ({ name, description, steps, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.createWorkflow({ name, description, steps }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "list_workflows",
+    "List this project's workflow definitions (#1475) with their steps.",
+    {
+      ...profileArg,
+    },
+    async ({ profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.listWorkflows());
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "assign_task_workflow",
+    "Assign a workflow to a task (#1475), starting at `step_key` or the first step. The task's progress then rides `get_task` as `workflow` (steps annotated done/current/upcoming).",
+    {
+      task: z.number().int().describe("Task id."),
+      workflow_id: z.number().int().describe("Workflow id (from list_workflows)."),
+      step_key: z.string().optional().describe("Step key to start at (default: first step)."),
+      ...profileArg,
+    },
+    async ({ task, workflow_id, step_key, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.assignTaskWorkflow(task, { workflow_id, step_key }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "advance_task_workflow",
+    "Move a task to its next workflow step (#1475), or to `to_step` when named. Advancing past the last step completes the workflow (the assignment clears). A task following no workflow is a 400.",
+    {
+      task: z.number().int().describe("Task id."),
+      to_step: z.string().optional().describe("Step key to move to (default: the next step)."),
+      ...profileArg,
+    },
+    async ({ task, to_step, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const { client } = picked;
+        return ok(await client.advanceTaskWorkflow(task, to_step));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
     "mark_read",
     "Mark how far this agent has read in a channel (advance the read cursor forward).",
     {

@@ -456,6 +456,8 @@ async fn a_review_on_a_roomless_project_still_reports_back() {
             ci_url: None,
             ci_checked_at: None,
             ci_failing_json: None,
+            workflow: None,
+            workflow_step: None,
             updated_at: None,
             status_column: None,
         })

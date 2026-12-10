@@ -54,6 +54,8 @@ async fn seed_task(project: i64) -> i64 {
             ci_url: None,
             ci_checked_at: None,
             ci_failing_json: None,
+            workflow: None,
+            workflow_step: None,
             updated_at: None,
             status_column: None,
         })

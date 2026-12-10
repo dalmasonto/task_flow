@@ -2,7 +2,8 @@
 /// plainly when it has none; sections whose backend isn't built yet (approval
 /// gate, handoff, code/CI, lease) are not drawn at all.
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
-import { CircleCheckIcon, CircleXIcon, ClockIcon, FileTextIcon, GitPullRequestIcon, LinkIcon, PencilIcon, PlusIcon, StickyNoteIcon, Trash2Icon, UploadIcon } from "lucide-react"
+import { CircleCheckIcon, CircleDotIcon, CircleXIcon, ClockIcon, FileTextIcon, GitPullRequestIcon, LinkIcon, PencilIcon, PlusIcon, StickyNoteIcon, Trash2Icon, UploadIcon } from "lucide-react"
+import { toast } from "sonner"
 
 import type { TaskflowWorkspace } from "@/lib/taskflow-api"
 import { MarkdownRenderer } from "@/components/markdown-renderer"
@@ -27,8 +28,8 @@ import { guessModel } from "../components/actor-models"
 import { timeAgo } from "../lib/time"
 import { fetchTaskEvidence, type Evidence } from "./task-api"
 import { bucketCostLabel, fetchTaskUsage, tokens, totalTokens, type TaskUsageResponse } from "../usage/usage-api"
-import { fetchTaskHandoff, setTaskHandoff } from "@/lib/taskflow-api"
-import type { TaskflowTask } from "@/api/client"
+import { advanceTaskWorkflow, assignTaskWorkflow, fetchTaskHandoff, fetchWorkflows, setTaskHandoff } from "@/lib/taskflow-api"
+import type { TaskflowTask, TaskflowWorkflow } from "@/api/client"
 import { ciSummary, groupRelations, parseTaskNumber, RELATION_LABEL, relationToCreate, taskTimeline, type RelationGroup } from "./task-logic"
 import { TaskLink } from "../components/task-link"
 
@@ -395,6 +396,125 @@ export function HandoffSection({ taskId }: { taskId: number }) {
       ) : loaded ? (
         <p className="text-sm text-muted-foreground">No handoff yet — leave one for whoever picks this up next.</p>
       ) : null}
+    </Section>
+  )
+}
+
+/// #1475: the workflow this task is being worked through — its steps with
+/// done/current/upcoming state, an assign picker when unassigned, and
+/// advance (next step, or complete past the last).
+export function WorkflowSection({ taskId, raw, projectId }: { taskId: number; raw: TaskflowTask | undefined; projectId: number }) {
+  const [workflows, setWorkflows] = useState<TaskflowWorkflow[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [pick, setPick] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [localStep, setLocalStep] = useState<string | null>(raw?.workflow_step ?? null)
+  const [seenStep, setSeenStep] = useState<string | null>(raw?.workflow_step ?? null)
+  if ((raw?.workflow_step ?? null) !== seenStep) {
+    setSeenStep(raw?.workflow_step ?? null)
+    setLocalStep(raw?.workflow_step ?? null)
+  }
+
+  useEffect(() => {
+    const ctl = new AbortController()
+    fetchWorkflows(projectId, ctl.signal)
+      .then((rows) => {
+        setWorkflows(rows)
+        setLoadError(null)
+      })
+      .catch((e: unknown) => {
+        if (!ctl.signal.aborted) setLoadError(e instanceof Error ? e.message : "Couldn't load workflows.")
+      })
+    return () => ctl.abort()
+  }, [projectId])
+
+  const workflow = workflows?.find((w) => w.id === raw?.workflow) ?? null
+  const steps = workflow?.steps ?? []
+  const currentIdx = steps.findIndex((s) => s.key === localStep)
+  const nextStep = currentIdx >= 0 && currentIdx + 1 < steps.length ? steps[currentIdx + 1] : null
+
+  async function act(run: () => Promise<TaskflowTask>, done: string) {
+    setBusy(true)
+    setLoadError(null)
+    try {
+      const saved = await run()
+      setLocalStep(saved.workflow_step ?? null)
+      toast.success(done)
+    } catch (e: unknown) {
+      setLoadError(e instanceof Error ? e.message : "That didn't work.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!raw) return null
+  return (
+    <Section title="Workflow" count={workflow ? currentIdx + 1 || undefined : undefined}>
+      {loadError && workflows ? <p className="text-sm text-destructive">{loadError}</p> : null}
+      {!workflows && !loadError ? (
+        <div className="space-y-2" aria-busy="true" aria-label="Loading workflows">
+          <Skeleton className="h-5 w-2/3" />
+        </div>
+      ) : null}
+      {workflows && !raw.workflow ? (
+        workflows.length ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Select items={Object.fromEntries(workflows.map((w) => [String(w.id), w.name]))} value={pick} onValueChange={(v) => setPick(v ?? "")}>
+              <SelectTrigger className="h-9 w-56" aria-label="Workflow">
+                <SelectValue placeholder="Pick a workflow…" />
+              </SelectTrigger>
+              <SelectContent>
+                {workflows.map((w) => (
+                  <SelectItem key={w.id} value={String(w.id)}>
+                    {w.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              size="sm"
+              disabled={!pick || busy}
+              onClick={() => void act(() => assignTaskWorkflow(taskId, Number(pick)), "Workflow assigned")}
+            >
+              Assign
+            </Button>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">No workflow definitions in this project yet — define one (MCP create_workflow) to work tasks through a checklist.</p>
+        )
+      ) : null}
+      {workflow ? (
+        <>
+          <p className="text-sm font-medium">{workflow.name}</p>
+          <ul className="mt-2 space-y-1.5">
+            {steps.map((s, i) => {
+              const state = currentIdx < 0 ? "upcoming" : i < currentIdx ? "done" : i === currentIdx ? "current" : "upcoming"
+              return (
+                <li key={s.key} className="flex items-start gap-2 text-sm">
+                  {state === "done" ? (
+                    <CircleCheckIcon className="mt-0.5 size-4 shrink-0 text-done" aria-hidden />
+                  ) : state === "current" ? (
+                    <CircleDotIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                  ) : (
+                    <span className="mt-0.5 inline-block size-4 shrink-0 rounded-full border border-muted-foreground/40" aria-hidden />
+                  )}
+                  <span className={cn(state === "upcoming" && "text-muted-foreground", state === "current" && "font-medium")}>
+                    {s.title}
+                    {s.detail ? <span className="block text-xs text-muted-foreground">{s.detail}</span> : null}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="mt-3">
+            <Button size="sm" disabled={busy} onClick={() => void act(() => advanceTaskWorkflow(taskId), nextStep ? `Moved to ${nextStep.title}` : "Workflow complete")}>
+              {busy ? <Spinner /> : null}
+              {nextStep ? `Mark “${steps[currentIdx]?.title}” done — next: ${nextStep.title}` : "Complete workflow"}
+            </Button>
+          </div>
+        </>
+      ) : null}
+      {loadError && !workflows ? <p className="text-sm text-muted-foreground">{loadError}</p> : null}
     </Section>
   )
 }

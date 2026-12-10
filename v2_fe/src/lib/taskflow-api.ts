@@ -27,6 +27,7 @@ import type {
   TaskflowTaskUpdate,
   TaskflowUserSettings,
   TaskflowUserSettingsTheme,
+  TaskflowWorkflow,
 } from "@/api/client"
 import { API_BASE_URL, getStoredToken, readJson } from "@/lib/auth-api"
 import { normalizeInstructions, type InstructionsBlock } from "@/lib/agent-instructions"
@@ -1237,6 +1238,42 @@ export async function setTaskHandoff(taskId: number, bodyMarkdown: string): Prom
     body: JSON.stringify({ body_markdown: bodyMarkdown }),
   })
   if (!response.ok) throw new Error((await readErrorDetail(response, `Couldn't save the handoff (${response.status}).`)) as string)
+}
+
+/// #1475: this project's workflow definitions.
+export async function fetchWorkflows(projectId: number, signal?: AbortSignal): Promise<TaskflowWorkflow[]> {
+  const response = await fetch(`${API_BASE_URL}/api/taskflow/projects/${projectId}/workflows`, {
+    credentials: "include",
+    headers: bearerHeaders(),
+    signal,
+  })
+  if (!response.ok) throw new Error((await readErrorDetail(response, `Couldn't load workflows (${response.status}).`)) as string)
+  const body = (await readJson(response)) as { workflows?: TaskflowWorkflow[] }
+  return body.workflows ?? []
+}
+
+/// #1475: assign a workflow to a task (first step unless `stepKey` given).
+export async function assignTaskWorkflow(taskId: number, workflowId: number, stepKey?: string): Promise<TaskflowTask> {
+  const response = await fetch(`${API_BASE_URL}/api/taskflow/tasks/${taskId}/workflow`, {
+    method: "POST",
+    credentials: "include",
+    headers: bearerHeaders(),
+    body: JSON.stringify({ workflow_id: workflowId, ...(stepKey ? { step_key: stepKey } : {}) }),
+  })
+  if (!response.ok) throw new Error((await readErrorDetail(response, `Couldn't assign the workflow (${response.status}).`)) as string)
+  return readJson<TaskflowTask>(response)
+}
+
+/// #1475: advance a task to its next step (or a named one); past the last clears.
+export async function advanceTaskWorkflow(taskId: number, toStep?: string): Promise<TaskflowTask> {
+  const response = await fetch(`${API_BASE_URL}/api/taskflow/tasks/${taskId}/workflow/advance`, {
+    method: "POST",
+    credentials: "include",
+    headers: bearerHeaders(),
+    body: JSON.stringify(toStep ? { to_step: toStep } : {}),
+  })
+  if (!response.ok) throw new Error((await readErrorDetail(response, `Couldn't advance the workflow (${response.status}).`)) as string)
+  return readJson<TaskflowTask>(response)
 }
 /// #1496: active "answering…" claims for a page of messages in a channel
 /// (the #1095 claims backend; ids outside the channel are ignored there).

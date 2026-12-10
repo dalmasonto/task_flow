@@ -673,8 +673,28 @@ export interface TaskflowTask {
   ci_url?: string | null;
   ci_checked_at?: string | null;
   ci_failing_json?: string | null;
+  /** #1475: workflow this task follows + its current step key. Hand-added until the client is regenerated. */
+  workflow?: number | null;
+  workflow_step?: string | null;
   created_at: string | null;
   updated_at: string | null;
+}
+
+/** #1475: a named step checklist (steps is `[{key,title,detail?}]`). Hand-added until the client is regenerated. */
+export interface TaskflowWorkflowStep {
+  key: string;
+  title: string;
+  detail?: string | null;
+}
+
+export interface TaskflowWorkflow {
+  id: number;
+  project: number;
+  name: string;
+  description: string | null;
+  steps: TaskflowWorkflowStep[];
+  created_by: number | null;
+  created_at: string | null;
 }
 
 /** Table `taskflow_task_activity`, from the `app` plugin. */

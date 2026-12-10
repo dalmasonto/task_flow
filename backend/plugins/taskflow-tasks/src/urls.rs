@@ -19,6 +19,19 @@ pub fn router() -> Router {
         .route("/api/taskflow/tasks/{task}/activity", post(crate::activity_write::create))
         // #1129: the checked relation create (cycle-guarded blocks edges).
         .route("/api/taskflow/tasks/{task}/relations", post(crate::relations::create_for_task))
+        // #1475: workflow definitions + per-task assignment/advance.
+        .route(
+            "/api/taskflow/projects/{project}/workflows",
+            get(crate::workflows::list_workflows).post(crate::workflows::create_workflow_handler),
+        )
+        .route(
+            "/api/taskflow/projects/{project}/workflows/{id}",
+            get(crate::workflows::get_workflow)
+                .patch(crate::workflows::patch_workflow)
+                .delete(crate::workflows::delete_workflow),
+        )
+        .route("/api/taskflow/tasks/{task}/workflow", post(crate::workflows::assign_handler))
+        .route("/api/taskflow/tasks/{task}/workflow/advance", post(crate::workflows::advance_handler))
         // #56: distinct action names, so the activity page's tool filter has a
         // stable option list that does not depend on the filter's own result.
         .route(

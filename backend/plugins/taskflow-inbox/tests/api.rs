@@ -187,6 +187,8 @@ async fn an_open_review_request_naming_me_is_in_needs_you_and_leaves_when_closed
             ci_url: None,
             ci_checked_at: None,
             ci_failing_json: None,
+            workflow: None,
+            workflow_step: None,
             status_column: None,
         })
         .await

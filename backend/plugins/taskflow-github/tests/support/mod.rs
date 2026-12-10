@@ -408,6 +408,8 @@ async fn seed_task_inner(project: i64, title: &str, issue_number: Option<i64>) -
             ci_url: None,
             ci_checked_at: None,
             ci_failing_json: None,
+            workflow: None,
+            workflow_step: None,
             updated_at: None,
             status_column: None,
         })

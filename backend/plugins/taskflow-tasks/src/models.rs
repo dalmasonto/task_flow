@@ -147,6 +147,13 @@ pub struct TaskflowTask {
     /// #1128: JSON array of failing check names (display only).
     #[umbral(privileged, widget = "textarea")]
     pub ci_failing_json: Option<String>,
+    /// #1475: the workflow definition this task is being worked through, and
+    /// the step it currently sits on (`TaskflowWorkflow` step key). Both
+    /// null when the task follows no workflow.
+    #[umbral(on_delete = "set_null")]
+    pub workflow: Option<ForeignKey<TaskflowWorkflow>>,
+    #[umbral(string, max_length = 60)]
+    pub workflow_step: Option<String>,
     /// #5907 1b: the board column (a `TaskflowProjectStatus.key`, or a kind
     /// name while the project uses the default columns). `status` stays the
     /// truth: `crate::statuses` keeps this pointing at a column of the task's
@@ -185,6 +192,29 @@ pub struct TaskflowProjectStatus {
     pub hidden: bool,
     #[umbral(default = "1")]
     pub version: i64,
+}
+
+/// #1475: a named, ordered checklist a task is worked through ("build the
+/// feature": design → implement → test → review). Steps are JSON
+/// (`[{key, title, detail?}]`, validated on write); definitions are
+/// project-scoped templates any task can be assigned to, and deleting one
+/// unlinks its tasks (`workflow` is set-null there).
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+#[umbral(unique_together = [["project", "name"]])]
+pub struct TaskflowWorkflow {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    #[umbral(string, max_length = 120)]
+    pub name: String,
+    #[umbral(string, max_length = 2000, widget = "textarea")]
+    pub description: Option<String>,
+    #[umbral(string, max_length = 20000, widget = "textarea")]
+    pub steps_json: String,
+    #[umbral(on_delete = "set_null")]
+    pub created_by: Option<ForeignKey<AuthUser>>,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]

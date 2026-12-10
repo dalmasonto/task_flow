@@ -415,6 +415,8 @@ async fn human_review_notifies_the_operator_agent_when_not_assigned() {
             ci_url: None,
             ci_checked_at: None,
             ci_failing_json: None,
+            workflow: None,
+            workflow_step: None,
             updated_at: None,
             status_column: None,
         })
