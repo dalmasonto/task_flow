@@ -1,5 +1,5 @@
 /// The organisation sub-navigation (the design's `tf-org-nav`), plus an org
-/// switcher when you belong to more than one. Agents, Licence and Audit log
+/// switcher when you belong to more than one. Agents, Hosting and Audit log
 /// are honest empty-state pages until their backend exists (#36) — they
 /// show each project's real surface instead of inventing org-wide data.
 import { Link, useSearchParams } from "react-router-dom"
@@ -13,7 +13,7 @@ const ORG_NAV = [
   { id: "overview", label: "Overview", href: "/v3/org" },
   { id: "members", label: "Members", href: "/v3/org-members" },
   { id: "agents", label: "Agents", href: "/v3/org-agents" },
-  { id: "licence", label: "Licence", href: "/v3/org-licence" },
+  { id: "licence", label: "Hosting", href: "/v3/org-licence" },
   { id: "audit", label: "Audit log", href: "/v3/org-audit" },
   { id: "settings", label: "Settings", href: "/v3/org-settings" },
 ] as const

@@ -44,9 +44,9 @@ export function AuthLayout({ aside, children }: { aside?: ReactNode; children: R
           {children}
         </main>
         <footer className="text-xs text-muted-foreground">
-          Free for noncommercial use under the PolyForm Noncommercial License.{" "}
+          Open source under the MIT License — free to use, copy and distribute. Hosting on request: VPS + maintenance only.{" "}
           <Link to="/v3/pricing" className="underline underline-offset-4 hover:text-foreground">
-            Licences
+            Pricing &amp; hosting
           </Link>
         </footer>
       </div>

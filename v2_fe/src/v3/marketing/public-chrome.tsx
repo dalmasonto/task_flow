@@ -190,7 +190,7 @@ export function PublicFooter() {
       </div>
       <div className="border-t border-border">
         <p className="mx-auto w-full max-w-6xl px-5 py-6 text-sm text-muted-foreground">
-          Free for noncommercial use under the PolyForm Noncommercial License 1.0.0. Commercial use needs a licence.
+          Open source under the MIT License — free to use, copy, modify and distribute, commercially or not. Want it hosted for you? On request: you cover VPS + maintenance costs only.
         </p>
       </div>
     </footer>

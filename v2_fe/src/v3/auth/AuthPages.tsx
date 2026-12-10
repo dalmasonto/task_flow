@@ -223,11 +223,11 @@ export function SignupPage() {
             Create account
           </SubmitButton>
           <p className="text-xs text-muted-foreground">
-            TaskFlow is free for personal and noncommercial use. Using it for a business needs a{" "}
+            TaskFlow is open source (MIT) — free to use, copy and distribute, commercially or not.{" "}
             <Link to="/v3/pricing" className="underline underline-offset-4 hover:text-foreground">
-              commercial licence
+              Hosting is on request
             </Link>
-            .
+            : you cover VPS + maintenance only.
           </p>
         </FieldGroup>
       </form>

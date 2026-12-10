@@ -212,9 +212,9 @@ export function LandingPage() {
         <section className="border-t border-border bg-muted/40">
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-5 py-20 md:flex-row md:items-end md:justify-between">
             <div className="max-w-xl">
-              <h2 className="text-3xl font-semibold tracking-tight">Free for personal and noncommercial work</h2>
+              <h2 className="text-3xl font-semibold tracking-tight">Open source. Free to use, copy and distribute.</h2>
               <p className="mt-3 text-muted-foreground">
-                TaskFlow is source-available under the PolyForm Noncommercial License. Using it inside a business needs a commercial licence.
+                TaskFlow is MIT-licensed open source — for personal projects and businesses alike. Want us to run it for you? On request: you cover VPS + maintenance costs only.
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
@@ -222,7 +222,7 @@ export function LandingPage() {
                 Start a project
               </Button>
               <Button size="lg" variant="outline" className="bg-background" nativeButton={false} render={<Link to="/v3/pricing" />}>
-                See licence options
+                See pricing &amp; hosting
               </Button>
             </div>
           </div>
