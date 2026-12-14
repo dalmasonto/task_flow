@@ -10,6 +10,8 @@ import {
   fetchWorkspaceChat,
   setAgentInstructions,
   setProjectAgentInstructions,
+  shiftStatusCount,
+  groupCounts,
   taskflowTables,
 } from "./taskflow-api"
 
@@ -392,5 +394,30 @@ describe("instruction PUTs", () => {
     await setAgentInstructions(1, "  ## Role\n")
     await setProjectAgentInstructions(2, "Use pnpm.")
     expect(bodies).toEqual([{ markdown: "  ## Role\n" }, { markdown: "Use pnpm." }])
+  })
+})
+
+describe("board totals follow a task (#1523)", () => {
+  const ws = () => ({ statusCounts: { not_started: 3, in_progress: 1, partial_done: 0, blocked: 2, paused: 1, done: 5, archived: 0 }, taskCounts: groupCounts({ not_started: 3, in_progress: 1, partial_done: 0, blocked: 2, paused: 1, done: 5, archived: 0 }) })
+
+  it("a move takes one from the old status and adds one to the new, groups included", () => {
+    const out = shiftStatusCount(ws(), "not_started", "in_progress")
+    expect([out.statusCounts!.not_started, out.statusCounts!.in_progress]).toEqual([2, 2])
+    expect([out.taskCounts.not_started, out.taskCounts.in_progress]).toEqual([2, 2])
+    // paused sits in the Blocked group with blocked.
+    expect(shiftStatusCount(ws(), "in_progress", "paused").taskCounts.blocked).toBe(4)
+  })
+
+  it("a new task only adds, a deleted one only removes, and never below zero", () => {
+    expect(shiftStatusCount(ws(), null, "done").statusCounts!.done).toBe(6)
+    expect(shiftStatusCount(ws(), "blocked", null).statusCounts!.blocked).toBe(1)
+    expect(shiftStatusCount(ws(), "partial_done", null).statusCounts!.partial_done).toBe(0)
+  })
+
+  it("is the same object when nothing changes or totals aren't loaded", () => {
+    const w = ws()
+    expect(shiftStatusCount(w, "done", "done")).toBe(w)
+    const bare = { taskCounts: w.taskCounts }
+    expect(shiftStatusCount(bare, "done", "blocked")).toBe(bare)
   })
 })

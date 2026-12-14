@@ -822,6 +822,33 @@ export async function fetchWorkspaceBoard(projectId: number): Promise<WorkspaceB
 /// One server page of a project's tasks under any filter the REST layer takes
 /// (`status`, `priority__in`, `assigned_user`, `title__icontains`, …), newest
 /// first. The v3 board pages each column through this.
+/// #1523: the per-status task totals alone (one row per status is asked for;
+/// only its `count` is read), plus the v2 group totals summed from them. The
+/// board's headers and "N left" follow these, so they are re-read whenever a
+/// task is created, moved, closed or deleted.
+export async function fetchStatusCounts(projectId: number): Promise<Pick<TaskflowWorkspace, "taskCounts" | "statusCounts">> {
+  const counts = await Promise.all(BOARD_STATUSES.map(async (status) => [status, (await fetchTaskPage(projectId, { status, page_size: 1 })).count] as const))
+  const statusCounts = Object.fromEntries(counts) as Record<TaskflowTaskStatus, number>
+  return { statusCounts, taskCounts: groupCounts(statusCounts) }
+}
+
+/// The v2 column-group totals: each group is the sum of its statuses.
+export function groupCounts(statusCounts: Partial<Record<TaskflowTaskStatus, number>>): Record<BoardColumnId, number> {
+  return Object.fromEntries(BOARD_COLUMN_IDS.map((c) => [c, columnStatuses(c).reduce((n, st) => n + (statusCounts[st] ?? 0), 0)])) as Record<BoardColumnId, number>
+}
+
+/// #1523: move one task between status totals at once (before the server's
+/// totals are re-read): `from` loses one, `to` gains one. A side that is
+/// unknown (a task this client never loaded) is left alone; the re-read
+/// settles it. Returns the same object when nothing changes.
+export function shiftStatusCount<W extends Pick<TaskflowWorkspace, "taskCounts" | "statusCounts">>(ws: W, from: TaskflowTaskStatus | null, to: TaskflowTaskStatus | null): W {
+  if (!ws.statusCounts || from === to) return ws
+  const next = { ...ws.statusCounts }
+  if (from != null && next[from] != null) next[from] = Math.max(0, next[from]! - 1)
+  if (to != null && next[to] != null) next[to] = next[to]! + 1
+  return { ...ws, statusCounts: next, taskCounts: groupCounts(next) }
+}
+
 export async function fetchTaskPage(
   projectId: number,
   params: Record<string, string | number | boolean>,

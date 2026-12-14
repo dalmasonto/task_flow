@@ -63,20 +63,24 @@ export function useColumnFeeds(kinds: TaskStatus[], filter: BoardFilter) {
     [key, sig, patch],
   )
 
-  // A filter: page 1 of every visible column under it.
+  // A filter: page 1 of every visible column under it. Re-read when the
+  // board's totals move (#1523), so filtered counts follow task changes too.
+  const totalsSig = JSON.stringify(board.statusCounts ?? null)
   useEffect(() => {
     if (!filtered || project == null) return
     const t = setTimeout(() => {
       for (const kind of kindsSig.split(",") as TaskStatus[]) fetchPage(kind, 1)
     }, DEBOUNCE_MS)
     return () => clearTimeout(t)
-  }, [filtered, project, kindsSig, fetchPage])
+  }, [filtered, project, kindsSig, fetchPage, totalsSig])
 
   /// The column's total (null = not known), and whether more pages exist,
   /// given how many of its rows are loaded and match.
   const stat = (kind: TaskStatus, loaded: number) => {
     const f = current[kind]
-    const count = filtered ? (f?.count ?? null) : (f?.count ?? board.statusCounts?.[kind] ?? null)
+    // #1523: unfiltered, the workspace's totals win: they follow every task
+    // change, where a page's own count is as old as that page.
+    const count = filtered ? (f?.count ?? null) : (board.statusCounts?.[kind] ?? f?.count ?? null)
     return { count, more: count != null && loaded < count, loading: !!f?.loading, pending: filtered && f?.count == null }
   }
   const loadMore = (kind: TaskStatus, loaded: number) => {

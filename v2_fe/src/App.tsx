@@ -26,7 +26,7 @@ import { emitDesignRealtimeEvent } from "@/lib/design-realtime"
 import { publishThreadEvent } from "@/lib/thread-bus"
 import { publishTyping } from "@/lib/typing"
 import { BATCH_LIVE, batchGroups, batchKindOf, publishBatchEvent } from "@/lib/batch-live"
-import { emptyWorkspaceFor, createTaskflowTaskActivity, createTaskflowTask, createTaskflowProject, fetchTaskflowProjectSummary, fetchTaskflowWorkspace, fetchBoardColumn, fetchTaskPage, fetchWorkspaceBoard, fetchWorkspacePresence, fetchWorkspaceChat, fetchWorkspaceChannels, fetchWorkspaceTerminalFrames, fetchWorkspaceSettings, fetchWorkspaceReviews, fetchWorkspaceTaskDetail, openTaskflowRealtimeStream, taskflowRealtimeGroups, isScopeDenial, realtimeEventHasInlineRow, taskflowApi, taskflowTables, updateTaskflowTask, uploadTaskAttachment, umbralErrorMessage, type RealtimeStatus, type TaskflowRealtimeEvent, type TaskflowWorkspace, type WorkspaceTaskDetailSlice, type PersonActivityAction } from "@/lib/taskflow-api"
+import { emptyWorkspaceFor, createTaskflowTaskActivity, createTaskflowTask, createTaskflowProject, fetchTaskflowProjectSummary, fetchTaskflowWorkspace, fetchBoardColumn, fetchStatusCounts, fetchTaskPage, fetchWorkspaceBoard, shiftStatusCount, fetchWorkspacePresence, fetchWorkspaceChat, fetchWorkspaceChannels, fetchWorkspaceTerminalFrames, fetchWorkspaceSettings, fetchWorkspaceReviews, fetchWorkspaceTaskDetail, openTaskflowRealtimeStream, taskflowRealtimeGroups, isScopeDenial, realtimeEventHasInlineRow, taskflowApi, taskflowTables, updateTaskflowTask, uploadTaskAttachment, umbralErrorMessage, type RealtimeStatus, type TaskflowRealtimeEvent, type TaskflowWorkspace, type WorkspaceTaskDetailSlice, type PersonActivityAction } from "@/lib/taskflow-api"
 import { reconcile, removeMessage } from "@/lib/message-store"
 
 /// The shared room every project gets. Named in one place so the auto-open
@@ -482,6 +482,38 @@ function App() {
     []
   )
 
+  // #1523: the board's column totals are the SERVER's (a column shows a page,
+  // not every task), so they are re-read whenever any loaded task appears,
+  // leaves or changes status: here, or by anyone over realtime. Debounced, so
+  // a burst of changes is one read. Realtime rows also shift the totals at
+  // once (shiftStatusCount); this settles what that can't know, such as a
+  // task that moved out of a status without ever being loaded here.
+  const boardCountsProject = liveWorkspace?.statusCounts ? liveWorkspace.project.id : null
+  const taskStatusSignature = useMemo(() => (liveWorkspace?.tasks ?? []).map((t) => `${t.id}:${t.status}`).join(","), [liveWorkspace?.tasks])
+  const settledSignature = useRef<string | null>(null)
+  useEffect(() => {
+    if (boardCountsProject == null) return
+    const key = `${boardCountsProject}|${taskStatusSignature}`
+    // The first signature after a board load is that load's own answer.
+    if (settledSignature.current == null || !settledSignature.current.startsWith(`${boardCountsProject}|`)) {
+      settledSignature.current = key
+      return
+    }
+    if (settledSignature.current === key) return
+    const projectId = boardCountsProject
+    const t = window.setTimeout(() => {
+      settledSignature.current = key
+      void fetchStatusCounts(projectId)
+        .then((counts) =>
+          applyWorkspaceUpdate(projectId, (workspace) =>
+            JSON.stringify(workspace.statusCounts) === JSON.stringify(counts.statusCounts) ? workspace : { ...workspace, ...counts },
+          ),
+        )
+        .catch(() => undefined)
+    }, 700)
+    return () => window.clearTimeout(t)
+  }, [boardCountsProject, taskStatusSignature, applyWorkspaceUpdate])
+
   const applyRealtimeDeletion = useCallback(
     (event: TaskflowRealtimeEvent, rowId: number, projectId: number | null) => {
       if (event.table === taskflowTables.projects) {
@@ -512,7 +544,11 @@ function App() {
           applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, apiEndpoints: removeById(workspace.apiEndpoints, rowId) }))
           break
         case taskflowTables.tasks:
-          applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, tasks: removeById(workspace.tasks, rowId) }))
+          // #1523: its column's total drops with it.
+          applyWorkspaceUpdate(projectId, (workspace) => {
+            const before = workspace.tasks.find((t) => t.id === rowId)
+            return { ...(before ? shiftStatusCount(workspace, before.status, null) : workspace), tasks: removeById(workspace.tasks, rowId) }
+          })
           setTasks((current) => current.filter((task) => task.id !== String(rowId)))
           break
         case taskflowTables.taskRelations:
@@ -610,7 +646,14 @@ function App() {
             liveWorkspaceRef.current?.members ?? [],
             liveWorkspaceRef.current?.agents ?? []
           )
-          applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, tasks: upsertById(workspace.tasks, task) }))
+          // #1523: the column totals move with the task, at once. A task this
+          // client had loaded shifts from its old status; a new one (event
+          // "created") only adds. The re-read below settles anything else.
+          applyWorkspaceUpdate(projectId, (workspace) => {
+            const before = workspace.tasks.find((t) => t.id === task.id)
+            const shifted = before ? shiftStatusCount(workspace, before.status, task.status) : event.action === "created" ? shiftStatusCount(workspace, null, task.status) : workspace
+            return { ...shifted, tasks: upsertById(workspace.tasks, task) }
+          })
           setTasks((current) => {
             const index = current.findIndex((item) => item.id === mappedTask.id)
             return index >= 0
