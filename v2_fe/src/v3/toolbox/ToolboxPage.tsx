@@ -6,11 +6,15 @@
 /// refused; people can also add and edit here (#1476) through the same
 /// server-side scan. People here approve a draft, retire an entry with a
 /// reason, restore or delete a version, or delete it; the server decides
-/// who may. The toolbox isn't on App's stream, so the list reloads on
-/// Refresh and after every action.
-import { useEffect, useMemo, useState } from "react"
+/// who may. The toolbox isn't on App's stream, so the list re-reads itself
+/// every few seconds while the tab is visible (#1510: an entry an agent just
+/// saved shows up on its own), and the open entry follows its version.
+///
+/// Layout (#1510): the kinds are tabs across the top, the list and the open
+/// entry share the page below them.
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { ArchiveIcon, ArrowLeftIcon, CheckCircle2Icon, HistoryIcon, PencilIcon, PlusIcon, RefreshCwIcon, SearchIcon, Trash2Icon, WrenchIcon, BrainIcon, SquareTerminalIcon, NotebookTextIcon, SparklesIcon, type LucideIcon } from "lucide-react"
+import { ArchiveIcon, ArrowLeftIcon, CheckCircle2Icon, HistoryIcon, PencilIcon, PlusIcon, RefreshCwIcon, SearchIcon, SearchXIcon, Trash2Icon, WrenchIcon, BrainIcon, SquareTerminalIcon, NotebookTextIcon, SparklesIcon, type LucideIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { MarkdownRenderer } from "@/components/markdown-renderer"
@@ -56,19 +60,24 @@ import {
 import { cn } from "@/lib/utils"
 
 import { CopyBlock } from "../components/copy-block"
+import { StateView } from "../components/state-view"
+import { useAutoRefresh } from "../lib/use-auto-refresh"
 import { useLoad } from "../lib/use-load"
 import { timeAgo } from "../lib/time"
 import { V3Shell } from "../shell/V3Shell"
 import { useWorkspace } from "../workspace"
-import { KIND_ORDER, countKinds, filterEntries, initialKind, statusLabel, versionRows } from "./toolbox-logic"
+import { KIND_ORDER, countKinds, filterEntries, initialKind, stampOf, statusLabel, versionRows } from "./toolbox-logic"
 
 /// How each kind reads on the page: menu label, one-line hint, icon.
-const KIND_META: Record<ToolboxKind, { label: string; one: string; hint: string; icon: LucideIcon }> = {
-  memory: { label: "Memories", one: "memory", hint: "Facts and gotchas", icon: BrainIcon },
-  script: { label: "Scripts", one: "script", hint: "Code agents run", icon: SquareTerminalIcon },
-  note: { label: "Notes", one: "note", hint: "Longer write-ups", icon: NotebookTextIcon },
-  skill: { label: "Skills", one: "skill", hint: "How to do a job well here", icon: SparklesIcon },
+const KIND_META: Record<ToolboxKind, { label: string; one: string; hint: string; icon: LucideIcon; empty: string }> = {
+  memory: { label: "Memories", one: "memory", hint: "Facts and gotchas", icon: BrainIcon, empty: "Project facts and gotchas an agent learned the hard way land here, so the next one starts knowing them." },
+  script: { label: "Scripts", one: "script", hint: "Code agents run", icon: SquareTerminalIcon, empty: "Scripts an agent built and tested land here, ready for the next agent to run instead of rewriting." },
+  note: { label: "Notes", one: "note", hint: "Longer write-ups", icon: NotebookTextIcon, empty: "Longer write-ups (a review, a plan, an investigation) land here when an agent or a person saves one." },
+  skill: { label: "Skills", one: "skill", hint: "How to do a job well here", icon: SparklesIcon, empty: "A skill says how to do one kind of job well in this project. Agents load the ones that apply before they start." },
 }
+
+/// How often the page re-reads the toolbox while it is on screen.
+const REFRESH_MS = 8_000
 
 const STARTER_PROMPT = "Save this repo's base branch, merge rule and\ndeploy steps to the TaskFlow toolbox."
 
@@ -255,9 +264,17 @@ function EntryFormDialog({
   )
 }
 
-function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number; name: string; onBack: () => void; onChanged: () => void }) {
+function EntryDetail({ projectId, name, stamp, onBack, onChanged }: { projectId: number; name: string; /** The list's version and status for this entry: when it moves, someone saved it, so re-read. */ stamp: string | null; onBack: () => void; onChanged: () => void }) {
   const now = useLivenessNow()
   const data = useLoad(`toolbox:${projectId}:${name}`, () => Promise.all([fetchToolboxEntry(projectId, name), fetchToolboxVersions(projectId, name)]))
+  const reloadEntry = data.reload
+  const seenStamp = useRef(stamp)
+  useEffect(() => {
+    if (stamp == null || seenStamp.current === stamp) return
+    const first = seenStamp.current == null
+    seenStamp.current = stamp
+    if (!first) reloadEntry()
+  }, [stamp, reloadEntry])
   const [busy, setBusy] = useState(false)
   const [retireOpen, setRetireOpen] = useState(false)
   const [reason, setReason] = useState("")
@@ -269,7 +286,24 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
   // one below the header until you go back (#1476: versions you can read).
   const [viewing, setViewing] = useState<(ToolboxVersionFull & { name: string }) | null>(null)
 
-  if (data.error && !data.data) return <p className="p-6 text-sm text-destructive">{data.error}</p>
+  if (data.error && !data.data)
+    return (
+      <StateView
+        tone="error"
+        title="Couldn't open this entry"
+        description={data.error}
+        action={
+          <>
+            <Button size="sm" variant="outline" onClick={data.reload}>
+              Try again
+            </Button>
+            <Button size="sm" variant="ghost" onClick={onBack}>
+              Back to the list
+            </Button>
+          </>
+        }
+      />
+    )
   if (!data.data) return <Skeleton className="h-96 w-full rounded-xl" />
   const [entry, history] = data.data
   const rows = versionRows(entry, history.current_version, history.versions)
@@ -600,12 +634,44 @@ function EntryDetail({ projectId, name, onBack, onChanged }: { projectId: number
   )
 }
 
-function EntryList({ entries, kind, selected, onSelect }: { entries: ToolboxIndexEntry[]; kind: ToolboxKind; selected: string | null; onSelect: (name: string) => void }) {
+function EntryList({ entries, kind, total, query, selected, onSelect, onClearQuery, onNew }: {
+  entries: ToolboxIndexEntry[]
+  kind: ToolboxKind
+  /// How many entries of this kind exist before the search narrows them.
+  total: number
+  query: string
+  selected: string | null
+  onSelect: (name: string) => void
+  onClearQuery: () => void
+  onNew: () => void
+}) {
+  const meta = KIND_META[kind]
   if (!entries.length)
-    return (
-      <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-        No {KIND_META[kind].label.toLowerCase()} match.
-      </p>
+    return total === 0 ? (
+      <StateView
+        size="sm"
+        icon={meta.icon}
+        title={`No ${meta.label.toLowerCase()} yet`}
+        description={meta.empty}
+        action={
+          <Button size="sm" variant="outline" onClick={onNew}>
+            <PlusIcon />
+            Add a {meta.one}
+          </Button>
+        }
+      />
+    ) : (
+      <StateView
+        size="sm"
+        icon={SearchXIcon}
+        title={`No ${meta.label.toLowerCase()} match “${query.trim()}”`}
+        description="Search looks at the name, title, description and tags."
+        action={
+          <Button size="sm" variant="outline" onClick={onClearQuery}>
+            Clear search
+          </Button>
+        }
+      />
     )
   return (
     <ul className="grid gap-1">
@@ -647,6 +713,8 @@ export function ToolboxPage() {
   const kind = kindChoice ?? initialKind(entries, selected)
   const counts = countKinds(entries)
   const visible = filterEntries(entries, kind, query)
+  // #1510: no realtime group for the toolbox, so re-read it while on screen.
+  useAutoRefresh(index.reload, REFRESH_MS, projectId != null)
 
   function select(name: string | null) {
     const next = new URLSearchParams(params)
@@ -664,7 +732,7 @@ export function ToolboxPage() {
             <PlusIcon />
             New entry
           </Button>
-          <Button size="sm" variant="outline" onClick={index.reload} disabled={index.loading}>
+          <Button size="sm" variant="outline" onClick={index.reload} disabled={index.loading} title="The toolbox also refreshes itself every few seconds">
             <RefreshCwIcon className={index.loading ? "animate-spin" : undefined} />
             Refresh
           </Button>
@@ -672,43 +740,56 @@ export function ToolboxPage() {
       }
     >
       {index.error && !index.data ? (
-        <div className="mx-auto max-w-xl rounded-xl border p-6 text-sm">
-          <p className="text-destructive">{index.error}</p>
-          <Button size="sm" variant="outline" className="mt-3" onClick={index.reload}>
-            Try again
-          </Button>
-        </div>
+        <StateView
+          size="lg"
+          tone="error"
+          title="Couldn't load the toolbox"
+          description={index.error}
+          action={
+            <Button size="sm" variant="outline" onClick={index.reload}>
+              Try again
+            </Button>
+          }
+        />
       ) : !index.data ? (
-        <div className="grid gap-6 lg:grid-cols-[20rem_1fr]" aria-label="Loading the toolbox">
-          <div className="grid content-start gap-2">
-            {Array.from({ length: 5 }, (_, i) => (
-              <Skeleton key={i} className="h-14 w-full rounded-lg" />
-            ))}
+        <div className="grid gap-4" aria-label="Loading the toolbox" aria-busy>
+          <Skeleton className="h-[60px] w-full rounded-xl" />
+          <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+            <div className="grid content-start gap-2">
+              {Array.from({ length: 5 }, (_, i) => (
+                <Skeleton key={i} className="h-14 w-full rounded-lg" />
+              ))}
+            </div>
+            <Skeleton className="hidden h-96 w-full rounded-xl lg:block" />
           </div>
-          <Skeleton className="hidden h-96 w-full rounded-xl lg:block" />
         </div>
       ) : !entries.length ? (
-        <div className="mx-auto mt-10 grid max-w-xl gap-4 text-center">
-          <span className="mx-auto inline-flex size-12 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-            <WrenchIcon className="size-6" />
-          </span>
-          <h2 className="text-lg font-semibold">Nothing saved yet</h2>
-          <p className="text-sm text-muted-foreground">When an agent learns a project fact or builds a script that works, it saves it here, so the next agent starts from it instead of rediscovering it.</p>
-          <div className="text-left">
-            <p className="mb-2 text-sm font-medium">Ask an agent to start. Paste this into an agent&apos;s chat:</p>
-            <CopyBlock label="Prompt" text={STARTER_PROMPT} />
-          </div>
-          <Button variant="outline" className="justify-self-center" nativeButton={false} render={<Link to="/chat" />}>
-            Open chat
-          </Button>
-        </div>
+        <StateView
+          size="lg"
+          icon={WrenchIcon}
+          title="Nothing saved yet"
+          description="When an agent learns a project fact or builds a script that works, it saves it here, so the next agent starts from it instead of rediscovering it."
+          action={
+            <>
+              <Button size="sm" onClick={() => setNewOpen(true)}>
+                <PlusIcon />
+                New entry
+              </Button>
+              <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/chat" />}>
+                Open chat
+              </Button>
+            </>
+          }
+        >
+          <p className="mb-2 text-sm font-medium">Or ask an agent to start. Paste this into its chat:</p>
+          <CopyBlock label="Prompt" text={STARTER_PROMPT} />
+        </StateView>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
-          <aside className={cn("grid content-start gap-3", selected && "hidden lg:grid")}>
-            <p className="text-sm text-muted-foreground">
-              What your agents learned and built, saved so the next agent doesn&apos;t rediscover it. Agents write here with <code className="rounded bg-muted px-1 font-mono text-xs">toolbox_save</code>.
-            </p>
-            <nav aria-label="Toolbox kinds" className="grid gap-0.5 rounded-xl border bg-card p-1.5">
+        <div className="grid gap-4">
+          {/* The kinds, as tabs across the top (60px tall): icon, name, what
+              it holds, and how many. */}
+          <div className={cn("flex flex-col gap-3 lg:flex-row lg:items-center", selected && "hidden lg:flex")}>
+            <div role="tablist" aria-label="Toolbox kinds" className="flex h-[60px] min-w-0 flex-1 items-stretch gap-1 overflow-x-auto rounded-xl border bg-card p-1">
               {KIND_ORDER.map((k) => {
                 const meta = KIND_META[k]
                 const on = k === kind
@@ -716,50 +797,53 @@ export function ToolboxPage() {
                   <button
                     key={k}
                     type="button"
-                    aria-current={on || undefined}
+                    role="tab"
+                    aria-selected={on}
                     onClick={() => setKindChoice(k)}
                     className={cn(
-                      "grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors",
-                      on ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                      "flex min-w-36 flex-1 items-center gap-2.5 rounded-lg px-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                      on ? "bg-accent text-accent-foreground shadow-[inset_0_-2px_0_var(--primary)]" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                     )}
                   >
-                    <span className={cn("flex size-7 items-center justify-center rounded-md", on ? "bg-primary/10 text-primary" : "bg-muted")}>
+                    <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-md", on ? "bg-primary/10 text-primary" : "bg-muted")}>
                       <meta.icon className="size-4" />
                     </span>
-                    <span className="min-w-0">
-                      <span className={cn("block text-sm", on && "font-medium text-foreground")}>{meta.label}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className={cn("block truncate text-sm", on && "font-medium text-foreground")}>{meta.label}</span>
                       <span className="block truncate text-xs text-muted-foreground">{meta.hint}</span>
                     </span>
-                    <span className={cn("min-w-6 rounded-full px-1.5 text-center text-xs tabular-nums", on ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>{counts[k]}</span>
+                    <span className={cn("min-w-6 shrink-0 rounded-full px-1.5 text-center text-xs tabular-nums", on ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>{counts[k]}</span>
                   </button>
                 )
               })}
-            </nav>
-            <InputGroup>
+            </div>
+            <InputGroup className="lg:w-72">
               <InputGroupAddon>
                 <SearchIcon />
               </InputGroupAddon>
               <InputGroupInput placeholder={`Search ${KIND_META[kind].label.toLowerCase()}`} aria-label="Search the toolbox" value={query} onChange={(e) => setQuery(e.target.value)} />
             </InputGroup>
-            <EntryList entries={visible} kind={kind} selected={selected} onSelect={select} />
-          </aside>
-          <div className={cn("min-w-0", !selected && "hidden lg:block")}>
-            {selected && projectId != null ? (
-              <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
-                <EntryDetail key={selected} projectId={projectId} name={selected} onBack={() => select(null)} onChanged={index.reload} />
-              </div>
-            ) : (
-              <div className="flex h-72 flex-col items-center justify-center gap-3 rounded-xl border bg-card text-center shadow-xs">
-                <span className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-                  {(() => {
-                    const Icon = KIND_META[kind].icon
-                    return <Icon className="size-5" />
-                  })()}
-                </span>
-                <p className="text-sm font-medium">Pick a {KIND_META[kind].one} to read it</p>
-                <p className="max-w-xs text-xs text-muted-foreground">Agents load these with toolbox_list and toolbox_get before they work.</p>
-              </div>
-            )}
+          </div>
+          <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+            <aside className={cn("min-w-0 content-start rounded-xl border bg-card p-1.5", selected ? "hidden lg:block" : "block")}>
+              <EntryList entries={visible} kind={kind} total={counts[kind]} query={query} selected={selected} onSelect={select} onClearQuery={() => setQuery("")} onNew={() => setNewOpen(true)} />
+            </aside>
+            <div className={cn("min-w-0", !selected && "hidden lg:block")}>
+              {selected && projectId != null ? (
+                <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
+                  <EntryDetail key={selected} projectId={projectId} name={selected} stamp={stampOf(entries, selected)} onBack={() => select(null)} onChanged={index.reload} />
+                </div>
+              ) : (
+                <div className="rounded-xl border bg-card shadow-xs">
+                  <StateView
+                    icon={KIND_META[kind].icon}
+                    title={counts[kind] ? `Pick a ${KIND_META[kind].one} to read it` : `No ${KIND_META[kind].label.toLowerCase()} to read yet`}
+                    description="Agents load these with toolbox_list and toolbox_get before they work. Agents write here with toolbox_save."
+                    className="min-h-72"
+                  />
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

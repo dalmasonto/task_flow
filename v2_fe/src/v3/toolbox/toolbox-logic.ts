@@ -56,3 +56,11 @@ export function statusLabel(status: ToolboxIndexEntry["status"]): string | null 
   if (status === "draft") return "Draft"
   return null
 }
+
+/// #1510: what the list knows about one entry that changes when it is saved
+/// or its status moves. The open entry re-reads itself when this changes.
+/// `null` while the entry isn't in the list (not loaded, or deleted).
+export function stampOf(entries: ToolboxIndexEntry[], name: string | null): string | null {
+  const e = name ? entries.find((x) => x.name === name) : undefined
+  return e ? `${e.version}|${e.status}|${e.updated_at ?? ""}` : null
+}
