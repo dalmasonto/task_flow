@@ -85,6 +85,8 @@ export function AgentsConversationView({
   senderBadge,
   renderBody,
   renderActions,
+  renderMenuItems,
+  liveReadMessageId,
   renderFooter,
   renderMeta,
   bare = false,
@@ -130,6 +132,13 @@ export function AgentsConversationView({
   senderBadge?: (from: string) => string | null
   renderBody?: (message: AgentMessage) => ReactNode | null
   renderActions?: (message: AgentMessage) => ReactNode
+  /// #1503: items for a row's "More" menu; passing it folds the toolbar down
+  /// to three actions (see AgentChatBubble).
+  renderMenuItems?: (message: AgentMessage) => ReactNode
+  /// #1503: the viewer's read cursor as it is NOW (it advances as messages
+  /// scroll into view). The frozen `initialReadMessageId` keeps the divider
+  /// where it was; this keeps the counts honest about what is still unread.
+  liveReadMessageId?: number | null
   renderFooter?: (message: AgentMessage) => ReactNode
   renderMeta?: (message: AgentMessage) => ReactNode
   /// v3 draws its own room header and details panel, so this view drops its
@@ -458,6 +467,12 @@ export function AgentsConversationView({
   const lastReadSnapshot = openAtLastRead ? (initialReadMessageId ?? null) : null
   const boundaryIndex = lastReadSnapshot == null ? -1 : firstUnreadIndex(messages ?? [], lastReadSnapshot)
   const boundaryUnread = lastReadSnapshot == null ? 0 : unreadCountFrom(messages ?? [], lastReadSnapshot)
+  // #1503: how many of those are STILL unread. The boundary is frozen for the
+  // visit, but its label and the "new messages" pill kept saying "7 unread"
+  // after all seven had been read.
+  const stillUnread = lastReadSnapshot == null || liveReadMessageId == null ? null : unreadCountFrom(messages ?? [], Math.max(lastReadSnapshot, liveReadMessageId))
+  const dividerLabel =
+    stillUnread == null ? (boundaryUnread === 1 ? "1 unread message" : `${boundaryUnread} unread messages`) : stillUnread === 0 ? "New since your last visit" : stillUnread === 1 ? "1 unread message" : `${stillUnread} unread messages`
   const boundaryMessageId = boundaryIndex >= 0 ? messages![boundaryIndex].id : null
   // Bumped when a conversation opens at its boundary: the layout effect below
   // scrolls the divider into place once the (possibly grown) window renders.
@@ -471,6 +486,8 @@ export function AgentsConversationView({
   // where the reader was BEFORE this change.
   const [atBottom, setAtBottom] = useState(true)
   const [unseenCount, setUnseenCount] = useState(0)
+  // #1503: never more than is really still unread (read elsewhere, or by sight).
+  const pillCount = stillUnread == null ? unseenCount : Math.min(unseenCount, stillUnread)
   // Bumped to ask the layout effect below to scroll to the bottom.
   const [pinRequest, setPinRequest] = useState(0)
   const [tail, setTail] = useState<{ chatKey: string; lastId: string | null }>({ chatKey, lastId: null })
@@ -1083,9 +1100,16 @@ export function AgentsConversationView({
                 senderBadge={senderBadge}
                 renderBody={renderBody}
                 renderActions={renderActions}
+                renderMenuItems={renderMenuItems}
                 renderFooter={renderFooter}
                 renderMeta={renderMeta}
-                highlight={messageHighlight?.(item.message) ?? null}
+                // #1503: what arrived since I last read this room keeps a mark
+                // for the visit, so "1 unread" can be found by eye after the
+                // cursor has moved past it.
+                highlight={
+                  messageHighlight?.(item.message) ??
+                  (lastReadSnapshot != null && item.message.from !== "user" && /^\d+$/.test(item.message.id) && Number(item.message.id) > lastReadSnapshot ? "new" : null)
+                }
                 // #644: the card inside the bubble reads the question's state
                 // from the thread, and its Answer button targets THIS message.
                 questionState={
@@ -1104,12 +1128,12 @@ export function AgentsConversationView({
                 <div
                   data-unread-divider=""
                   role="separator"
-                  aria-label={boundaryUnread === 1 ? "1 unread message below" : `${boundaryUnread} unread messages below`}
+                  aria-label={`${dividerLabel} below`}
                   className="flex items-center gap-3 py-1 text-primary"
                 >
                   <span className="h-px flex-1 bg-primary/40" />
                   <span className="text-[11px] font-semibold tracking-wide">
-                    {boundaryUnread === 1 ? "1 unread message" : `${boundaryUnread} unread messages`}
+                    {dividerLabel}
                   </span>
                   <span className="h-px flex-1 bg-primary/40" />
                 </div>
@@ -1122,7 +1146,7 @@ export function AgentsConversationView({
           {/* #661/#644: the bottom row of the thread — the "new messages"
               pill and the red "needs an answer" control share one sticky
               container so neither can cover the other. */}
-          {unseenCount > 0 || openQuestions.length || !atBottom ? (
+          {pillCount > 0 || openQuestions.length || !atBottom ? (
             <div className="pointer-events-none sticky bottom-1 z-20 flex flex-col items-center gap-1">
               {openQuestions.length ? (
                 <QuestionActionButton
@@ -1132,14 +1156,14 @@ export function AgentsConversationView({
                   }
                 />
               ) : null}
-              {unseenCount > 0 ? (
+              {pillCount > 0 ? (
                 <button
                   type="button"
                   onClick={scrollToBottom}
                   className="pointer-events-auto flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-primary/30 transition hover:bg-primary/90"
                 >
                   <ChevronDownIcon className="size-3.5" />
-                  {unseenCount === 1 ? "1 new message" : `${unseenCount} new messages`}
+                  {pillCount === 1 ? "1 new message" : `${pillCount} new messages`}
                 </button>
               ) : !atBottom ? (
                 // Scrolled up with nothing new: a way back down all the same.

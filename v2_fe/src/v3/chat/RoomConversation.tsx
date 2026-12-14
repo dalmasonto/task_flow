@@ -10,9 +10,12 @@
 /// comment cards, selection chip and page mentions through `viewProps`.
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react"
 import { useNavigate } from "react-router-dom"
+import { CheckCheckIcon, CheckIcon, CircleDashedIcon, PinIcon, PinOffIcon, SmileIcon } from "lucide-react"
 
 import { AgentsConversationView } from "@/components/chat/conversation-view"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { ActorMentionContext, ActorNameContext } from "@/lib/markdown-contexts"
 import { subscribeThreadEvents } from "@/lib/thread-bus"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
@@ -31,8 +34,9 @@ import { useLoad } from "../lib/use-load"
 import { useMayDrive } from "../lib/use-may-drive"
 import { useWorkspace } from "../workspace"
 import { mentionsUser } from "./chat-logic"
-import { DeliveredLine, SeenLine, MessageExtraActions, PinBar, PinnedMark, ReactionRow, ToolsLine, TypingLine } from "./pins"
+import { DeliveredLine, SeenLine, PinBar, PinnedMark, ReactionRow, ToolsLine, TypingLine } from "./pins"
 import { reactionIds } from "./pins-logic"
+import { receiptRows, receiptSummary, type ReceiptRow } from "./receipts-logic"
 import { ThreadPanel } from "./ThreadPanel"
 import { useDeliveries } from "./use-deliveries"
 import { useMessageTools } from "./use-message-tools"
@@ -40,6 +44,51 @@ import { useRoomExtras } from "./use-room-extras"
 import { useTypers } from "./use-typing"
 
 type ViewProps = ComponentProps<typeof AgentsConversationView>
+
+/// #1503: who has read one message. Scrolls inside the dialog, so a project
+/// with hundreds of agents stays one screen tall.
+function Receipts({ message, rows, now }: { message: AgentMessage; rows: ReceiptRow[]; now: number }) {
+  const excerpt = message.body.replace(/\s+/g, " ").trim()
+  return (
+    <>
+      <DialogHeader className="border-b border-border px-4 py-3">
+        <DialogTitle>Read receipts</DialogTitle>
+        <DialogDescription>
+          {receiptSummary(rows)}
+          {excerpt ? `. “${excerpt.length > 70 ? `${excerpt.slice(0, 69)}…` : excerpt}”` : ""}
+        </DialogDescription>
+      </DialogHeader>
+      {rows.length ? (
+        <ul className="max-h-[min(24rem,60vh)] overflow-y-auto p-2">
+          {rows.map((r) => (
+            <li key={r.key} className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
+              <ActorAvatar name={r.name} model={r.agent ? guessModel(r.name) : null} size="sm" />
+              <span className="min-w-0 flex-1 truncate text-sm">{r.name}</span>
+              {r.state === "read" ? (
+                <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
+                  <CheckCheckIcon className="size-3.5" aria-hidden />
+                  Read
+                </span>
+              ) : r.state === "delivered" ? (
+                <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={r.at ? new Date(r.at).toLocaleString() : undefined}>
+                  <CheckIcon className="size-3.5" aria-hidden />
+                  Delivered{r.at ? ` ${timeAgo(r.at, now) ?? ""}` : ""}
+                </span>
+              ) : (
+                <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                  <CircleDashedIcon className="size-3.5" aria-hidden />
+                  Not yet
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="px-4 py-6 text-center text-sm text-muted-foreground">Nobody else is in this conversation.</p>
+      )}
+    </>
+  )
+}
 
 /// #1498: the room's pinned current state (#1096) — what this room is
 /// working on, read first on joining. Anyone who can see the room may set
@@ -207,6 +256,11 @@ export function RoomConversation({
     setReadSnap({ channel: channelId, user: myUserId, lastRead: cursor?.last_read_message ?? 0 })
   }
   const initialReadMessageId = openAtLastRead && readSnap.channel === channelId ? readSnap.lastRead : undefined
+  // #1503: the same cursor as it stands now, so the unread counts follow it.
+  const liveReadMessageId =
+    openAtLastRead && channelId != null && myUserId != null
+      ? ((live?.channelReadCursors ?? []).find((c) => c.channel === channelId && c.member_kind === "user" && c.member_user === myUserId)?.last_read_message ?? 0)
+      : undefined
   const box = useRef<HTMLDivElement>(null)
   const messages = useMemo(() => context.selectedChat?.messages ?? [], [context.selectedChat?.messages])
   // The bubble's own "Seen" (on every read message of mine) gives way to one
@@ -240,15 +294,38 @@ export function RoomConversation({
   // Pins and reactions (hidden on a server without them).
   const extras = useRoomExtras(channelId, reactionIds(messages))
   const [pickerFor, setPickerFor] = useState<string | null>(null)
-  const renderActions =
-    extras.supported && !readOnly
-      ? (m: AgentMessage) => {
-          const id = Number(m.id)
-          const pinned = extras.pinned.has(id)
-          // Only a room's own messages can be pinned, not thread replies.
-          return <MessageExtraActions pinned={pinned} canPin={!m.threadRoot} onReact={() => setPickerFor(m.id)} onPin={() => void extras.togglePin(id, !pinned)} />
-        }
-      : undefined
+  // #1503: the row toolbar shows copy markdown, reply and reply-in-thread;
+  // react, pin and read receipts live in its "More" menu.
+  const [receiptsFor, setReceiptsFor] = useState<AgentMessage | null>(null)
+  const renderMenuItems = (m: AgentMessage) => {
+    const id = Number(m.id)
+    const pinned = extras.pinned.has(id)
+    return (
+      <>
+        {extras.supported && !readOnly ? (
+          <>
+            <DropdownMenuItem onClick={() => setPickerFor(m.id)}>
+              <SmileIcon />
+              Add reaction
+            </DropdownMenuItem>
+            {/* Only a room's own messages can be pinned, not thread replies. */}
+            {!m.threadRoot ? (
+              <DropdownMenuItem onClick={() => void extras.togglePin(id, !pinned)}>
+                {pinned ? <PinOffIcon /> : <PinIcon />}
+                {pinned ? "Unpin" : "Pin"}
+              </DropdownMenuItem>
+            ) : null}
+          </>
+        ) : null}
+        {channelId != null && Number.isInteger(id) && id > 0 ? (
+          <DropdownMenuItem onClick={() => setReceiptsFor(m)}>
+            <CheckCheckIcon />
+            Read receipts
+          </DropdownMenuItem>
+        ) : null}
+      </>
+    )
+  }
   // #1496: active claims for the visible messages (server filters to active;
   // the expiry check here is belt-and-braces for a claim that lapses while
   // this page sits open).
@@ -320,6 +397,32 @@ export function RoomConversation({
           : (live?.members.find((mm) => mm.user === c.member_user)?.display_name ?? "Someone"),
       )
   }
+  // #1503: everyone on the roster against one message: read, delivered, or
+  // neither yet. The sender is left out (my own when it is mine).
+  const receiptsOf = (m: AgentMessage) => {
+    const id = Number(m.id)
+    const sender =
+      m.from === "user"
+        ? currentUser ? `user:${currentUser.id}` : null
+        : agentNames.has(m.from)
+          ? `agent:${agentNames.get(m.from)!.id}`
+          : (() => {
+              const who = (live?.members ?? []).find((mm) => mm.display_name === m.from && mm.user != null)
+              return who ? `user:${who.user}` : null
+            })()
+    return receiptRows(
+      id,
+      (live?.agentChannelMembers ?? []).filter((mm) => mm.channel === channelId),
+      (live?.channelReadCursors ?? []).filter((c) => c.channel === channelId),
+      deliveries[m.id] ?? [],
+      (key) => {
+        const [kind, raw] = key.split(":")
+        const n = Number(raw)
+        return kind === "agent" ? (live?.agents.find((a) => a.id === n)?.display_name ?? null) : (live?.members.find((mm) => mm.user === n)?.display_name ?? null)
+      },
+      sender,
+    )
+  }
   const renderFooter = (m: AgentMessage) => (
     <>
       <ToolsLine tools={tools[m.id]} />
@@ -377,7 +480,8 @@ export function RoomConversation({
           composerStyle="v3"
           renderAvatar={renderAvatar}
           senderBadge={senderBadge}
-          renderActions={renderActions}
+          renderMenuItems={renderMenuItems}
+          liveReadMessageId={liveReadMessageId}
           renderFooter={renderFooter}
           renderMeta={renderMeta}
           messageHighlight={(m) => (currentUser && m.from !== "user" && mentionsUser(m.body, currentUser.id) ? "me" : m.priority === "blocking" ? "urgent" : null)}
@@ -393,6 +497,11 @@ export function RoomConversation({
         />
       </ActorMentionContext.Provider>
       </ActorNameContext.Provider>
+      <Dialog open={receiptsFor != null} onOpenChange={(o) => !o && setReceiptsFor(null)}>
+        <DialogContent className="gap-0 p-0 sm:max-w-sm">
+          {receiptsFor ? <Receipts message={receiptsFor} rows={receiptsOf(receiptsFor)} now={now} /> : null}
+        </DialogContent>
+      </Dialog>
       {!onOpenThread && channelId != null ? (
         <Sheet open={sheetThread != null} onOpenChange={(o) => !o && setSheetThread(null)}>
           <SheetContent side="right" showCloseButton={false} className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md">

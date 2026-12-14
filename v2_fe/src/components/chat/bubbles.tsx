@@ -1,7 +1,8 @@
 import { MessageAttachments } from "@/components/message-attachments"
 import { QuestionCard } from "@/components/chat/structured-question"
 import { Button } from "@/components/ui/button"
-import { CheckCheckIcon, CheckIcon, CopyIcon, CrosshairIcon, FileIcon, ImageIcon, MessagesSquareIcon, PencilIcon, ReplyIcon, RotateCcwIcon, XIcon } from "lucide-react"
+import { CheckCheckIcon, CheckIcon, CopyIcon, CrosshairIcon, EllipsisIcon, FileIcon, ImageIcon, ListPlusIcon, MessagesSquareIcon, PencilIcon, ReplyIcon, RotateCcwIcon, XIcon } from "lucide-react"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { MarkdownRenderer } from "@/components/markdown-renderer"
 import { cn } from "@/lib/utils"
 import { formatBytes } from "@/lib/attachment-kind"
@@ -186,13 +187,19 @@ export function AgentChatBubble({
   senderBadge,
   renderBody,
   renderActions,
+  renderMenuItems,
   renderFooter,
   renderMeta,
   highlight = null,
 }: {
   /// Row layout (tf-message): "me" for a message that mentions or targets
-  /// you (tinted, with a ring on its left edge), "urgent" for an urgent one.
-  highlight?: "me" | "urgent" | null
+  /// you (tinted, with a ring on its left edge), "urgent" for an urgent one,
+  /// "new" (#1503) for one that arrived since you last read the room.
+  highlight?: "me" | "urgent" | "new" | null
+  /// #1503, row layout: extra items for the toolbar's "More" menu (v3: react,
+  /// pin, read receipts). With it the toolbar shows three actions (copy
+  /// markdown, reply, reply in thread) and folds the rest into that menu.
+  renderMenuItems?: (message: AgentMessage) => ReactNode
   message: AgentMessage
   onRetry?: (nonce: string) => void
   onCancel?: (nonce: string) => void
@@ -268,9 +275,62 @@ export function AgentChatBubble({
     }
   }
 
-  const actionsEl = (
+  const startEdit = () => {
+    setDraft(message.body)
+    setEditError(null)
+    setEditing(true)
+  }
+  const posted = message.status === "posted"
+  // #1503: three actions on show, the rest one click away. The bar stays up
+  // while its menu is open (the pointer has left the row by then).
+  const compactActions = (
+    <span className="absolute -top-3 right-3 z-10 hidden items-center gap-0.5 rounded-lg border border-border bg-popover p-0.5 shadow-sm group-focus-within:flex group-hover:flex has-[[data-popup-open]]:flex">
+      <BubbleAction
+        title="Copy markdown"
+        icon={<span className="block px-0.5 font-mono text-[9px] font-bold leading-[0.875rem]">MD</span>}
+        run={() => navigator.clipboard.writeText(message.body)}
+      />
+      {onReply && posted ? <BubbleAction title="Reply" icon={<ReplyIcon className="size-3.5" />} run={() => onReply(message)} /> : null}
+      {onOpenThread && posted ? (
+        <BubbleAction title="Reply in thread" icon={<MessagesSquareIcon className="size-3.5" />} run={() => onOpenThread(message.threadRoot ?? message.id)} />
+      ) : null}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label="More actions"
+          title="More actions"
+          className="cursor-pointer rounded-md p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground data-[popup-open]:bg-muted data-[popup-open]:text-foreground"
+        >
+          <EllipsisIcon className="size-3.5" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuItem onClick={() => void navigator.clipboard.writeText(renderedRef.current?.innerText ?? message.body).catch(() => undefined)}>
+            <CopyIcon />
+            Copy text
+          </DropdownMenuItem>
+          {posted ? renderMenuItems?.(message) : null}
+          {canEdit && !editing ? (
+            <DropdownMenuItem onClick={startEdit}>
+              <PencilIcon />
+              Edit message
+            </DropdownMenuItem>
+          ) : null}
+          {onCreateTask ? (
+            <DropdownMenuItem onClick={() => onCreateTask(message.body)}>
+              <ListPlusIcon />
+              Create task
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
+  )
+
+  const hasActions = Boolean(message.body.trim()) && message.status !== "sending" && message.status !== "failed"
+  const actionsEl = row && renderMenuItems ? (
+    hasActions ? compactActions : null
+  ) : (
     <>
-          {message.body.trim() && message.status !== "sending" && message.status !== "failed" ? (
+          {hasActions ? (
             <span className={row ? "absolute -top-3 right-3 z-10 hidden items-center gap-0.5 rounded-lg border border-border bg-popover p-0.5 shadow-sm group-focus-within:flex group-hover:flex" : "ml-auto flex items-center gap-0.5"}>
               {/* #107: copy AS RENDERED (what selecting the bubble would give)
                   vs copy the raw markdown source — both one click. */}
@@ -333,7 +393,7 @@ export function AgentChatBubble({
       data-message-id={message.id}
       className={cn(
         row ? "group relative -mx-4 flex gap-3 px-4" : "flex",
-        row && (highlight === "me" ? "bg-accent/60 shadow-[inset_2px_0_0_var(--ring)]" : highlight === "urgent" ? "bg-destructive/5 shadow-[inset_2px_0_0_var(--destructive)]" : "hover:bg-muted/40"),
+        row && (highlight === "me" ? "bg-accent/60 shadow-[inset_2px_0_0_var(--ring)]" : highlight === "urgent" ? "bg-destructive/5 shadow-[inset_2px_0_0_var(--destructive)]" : highlight === "new" ? "bg-primary/[0.07] shadow-[inset_3px_0_0_var(--primary)] hover:bg-primary/[0.12]" : "hover:bg-muted"),
         row ? (continued ? "py-0.5" : "pt-2 pb-0.5") : alignRight ? "justify-end" : "justify-start",
       )}
     >

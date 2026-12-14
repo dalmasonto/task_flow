@@ -226,7 +226,7 @@ function ChatList({ rows, archived, favorites, onMark, onDelete, activeId, onOpe
             )}
             {r.kind === "room" || r.kind === "group" ? <RoomMembers row={r} runtimeOf={runtimeOf} /> : null}
             {badge ? (
-              <span className={cn("shrink-0 rounded-full px-1.5 text-xs font-semibold tabular-nums", badge.mention ? "bg-primary text-primary-foreground" : "bg-muted text-foreground")} aria-label={badge.label}>
+              <span className={cn("shrink-0 rounded-full px-1.5 text-xs font-semibold tabular-nums", "bg-primary text-primary-foreground", badge.mention && "ring-2 ring-primary/30")} aria-label={badge.label}>
                 {badge.text}
               </span>
             ) : null}
