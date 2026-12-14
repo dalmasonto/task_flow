@@ -68,7 +68,7 @@ pub fn router() -> Router {
             post(views::add_channel_member),
         )
         // #5918: room administration (see channel_admin.rs for who may).
-        .route("/api/taskflow/channels/{channel}", patch(crate::channel_admin::patch))
+        .route("/api/taskflow/channels/{channel}", patch(crate::channel_admin::patch).delete(crate::channel_admin::delete_direct))
         .route(
             "/api/taskflow/channels/{channel}/members/{member}",
             delete(crate::channel_admin::remove_member),

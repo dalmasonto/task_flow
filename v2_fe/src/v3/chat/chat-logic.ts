@@ -61,6 +61,21 @@ export function filterChats(rows: ChatRow[], filter: ChatFilter, query: string):
   )
 }
 
+/// The ids of the rows whose channel passes `pred`. Rows are keyed by KIND
+/// (`live:channel:8` for a room, `live:direct:8` for a DM), so a set of marked
+/// rows is built from the rows themselves, never by spelling an id out of a
+/// channel number: that matched rooms only, and a DM marked archived or
+/// favorite stayed where it was (#1502).
+export function rowIdsWhere(rows: ChatRow[], pred: (channel: number) => boolean): Set<string> {
+  return new Set(rows.filter((r) => r.channelId != null && pred(r.channelId)).map((r) => r.id))
+}
+
+/// #1502: a DM with an agent can be deleted by its person. Rooms are archived
+/// instead, and a DM with another person is theirs too (the server refuses).
+export function canDeleteRow(r: ChatRow): boolean {
+  return r.kind === "agent" && r.channelId != null
+}
+
 /// Newest activity first, conversations with nothing yet at the end.
 export function byRecent(a: ChatRow, b: ChatRow): number {
   return (b.at ?? "").localeCompare(a.at ?? "")

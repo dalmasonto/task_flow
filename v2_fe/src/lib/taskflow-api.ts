@@ -2162,6 +2162,8 @@ async function channelAdminError(response: Response, fallback: string): Promise<
   if (code === "title_taken") return new Error("Another room in this project already has that name.")
   if (code === "last_human") return new Error("A group needs at least one person in it, so the last one can't leave.")
   if (code === "archived") return new Error("This room is archived. Unarchive it first.")
+  if (code === "shared_dm") return new Error("This conversation is also someone else's. Archive it to hide it from your list.")
+  if (code === "not_direct") return new Error("Only a direct message can be deleted. Archive a room instead.")
   if (response.status === 403) return new Error("Only the room's creator or a project owner or admin can change this.")
   if (response.status === 404) return new Error("That room no longer exists.")
   if (response.status === 400) return new Error(detail ?? (await readFieldErrorMessage(response, fallback)))
@@ -2228,6 +2230,17 @@ export async function removeChannelMember(channelId: number, memberId: number): 
     headers: bearerHeaders(),
   })
   if (!response.ok) throw await channelAdminError(response, "Couldn't remove them")
+}
+
+/// #1502: delete a DM (with its messages). The server allows it only for a DM
+/// the caller shares with agents alone.
+export async function deleteDirectChannel(channelId: number): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/taskflow/channels/${channelId}`, {
+    method: "DELETE",
+    credentials: "include",
+    headers: bearerHeaders(),
+  })
+  if (!response.ok) throw await channelAdminError(response, "Couldn't delete the conversation")
 }
 
 export async function setChannelArchived(channelId: number, archived: boolean): Promise<TaskflowAgentChannel> {

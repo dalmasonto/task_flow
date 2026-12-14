@@ -4,6 +4,7 @@
 //! |---|---|---|
 //! | `PATCH /api/taskflow/channels/{c}` | `{title?, topic?}` (`topic: null` clears) | 200 channel |
 //! | `DELETE /api/taskflow/channels/{c}/members/{member}` | | 200 `{removed}` |
+//! | `DELETE /api/taskflow/channels/{c}` | | 200 `{deleted}`: a DM with agents only (#1502) |
 //! | `POST /api/taskflow/channels/{c}/archive` | | 200 channel |
 //! | `POST /api/taskflow/channels/{c}/unarchive` | | 200 channel |
 //!
@@ -223,6 +224,33 @@ async fn set_archived(user: i64, channel: i64, archived: bool) -> Result<Respons
     let fresh = reload(channel).await?;
     crate::emit::emit_post_save(&fresh).await;
     Ok(Json(fresh).into_response())
+}
+
+/// `DELETE /api/taskflow/channels/{channel}` (#1502): delete a DM, with its
+/// messages. Only a DM, and only one the caller shares with agents alone: a
+/// room is archived instead, and a DM with another person is theirs as well
+/// (403 `shared_dm`; each of them can archive it for themselves). `caller`
+/// already 404s anyone off the DM's roster.
+pub async fn delete_direct(RequireAuth(user): RequireAuth<i64>, Path(channel): Path<i64>) -> Result<Response, ApiError> {
+    let c = caller(user, channel).await?;
+    if c.channel.kind != TaskflowChannelKind::Direct {
+        return Err(err(StatusCode::BAD_REQUEST, "not_direct", "Only a direct message can be deleted. Archive a room instead."));
+    }
+    let roster = TaskflowAgentChannelMember::objects()
+        .filter(taskflow_agent_channel_member::CHANNEL.eq(channel))
+        .fetch()
+        .await
+        .map_err(internal)?;
+    if roster.iter().any(|m| m.user.as_ref().is_some_and(|u| u.id() != user)) {
+        return Err(err(StatusCode::FORBIDDEN, "shared_dm", "This conversation is also someone else's. Archive it to hide it from your list."));
+    }
+    // The channel's rows (roster, messages, cursors, marks…) cascade.
+    TaskflowAgentChannel::objects()
+        .filter(taskflow_agent_channel::ID.eq(channel))
+        .delete()
+        .await
+        .map_err(internal)?;
+    Ok(Json(json!({ "deleted": channel })).into_response())
 }
 
 /// `POST /api/taskflow/channels/{channel}/archive`

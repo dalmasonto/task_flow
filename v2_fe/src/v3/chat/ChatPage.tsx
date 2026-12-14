@@ -6,12 +6,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { RoomConversation } from "./RoomConversation"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
-import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, ChevronRightIcon, EllipsisIcon, MessagesSquareIcon, MessageSquarePlusIcon, XIcon, SearchIcon, StarIcon, StarOffIcon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, ChevronRightIcon, EllipsisIcon, MessagesSquareIcon, MessageSquarePlusIcon, XIcon, SearchIcon, StarIcon, StarOffIcon, Trash2Icon } from "lucide-react"
 
 import { toast } from "sonner"
 
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 import { NewConversationPanel, type ConversationCandidate } from "@/components/chat/new-conversation"
 import { useAgentChat } from "@/components/chat/use-agent-chat"
@@ -22,7 +23,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 import { useIsBelowLg } from "@/hooks/use-mobile"
 import { chatIdToSlug, findPublicRoomChat, isAgentOnline, liveId, mapLiveTerminalSessions, pickTerminalSession, slugToChatId, upsertById } from "@/lib/live-mappers"
-import { createTaskflowChannel, setChannelArchived } from "@/lib/taskflow-api"
+import { createTaskflowChannel, deleteDirectChannel, setChannelArchived } from "@/lib/taskflow-api"
 import type { Project } from "@/lib/workspace-view"
 import { cn } from "@/lib/utils"
 
@@ -33,11 +34,11 @@ import { timeAgo } from "../lib/time"
 import { V3Shell } from "../shell/V3Shell"
 import { seedTaskFrom } from "../tasks/task-seed"
 import { useWorkspace } from "../workspace"
-import { byRecent, chatRow, filterChats, followLine, listTime, rowBadge, withMentions, type ChatFilter, type ChatRow } from "./chat-logic"
+import { byRecent, canDeleteRow, chatRow, filterChats, followLine, listTime, rowBadge, rowIdsWhere, withMentions, type ChatFilter, type ChatRow } from "./chat-logic"
 import { useChatSummary } from "./use-chat-summary"
 import { useTypers } from "./use-typing"
 import { typingText } from "@/lib/typing"
-import { setChannelMark, type ChannelMark, type FollowedThread } from "@/lib/chat-summary-api"
+import { rememberedMarkSummary, setChannelMark, type ChannelMark, type FollowedThread } from "@/lib/chat-summary-api"
 import { focusComposerIn } from "./focus"
 import { type Actor } from "./ActorDetails"
 import { ThreadPanel } from "./ThreadPanel"
@@ -128,12 +129,14 @@ function RoomMembers({ row, runtimeOf }: { row: ChatRow; runtimeOf: (title: stri
   )
 }
 
-function ChatList({ rows, archived, favorites, onMark, activeId, onOpen, runtimeOf, roomLook, onNew, candidates, onCreate, following, roomTitle, onOpenThread, typingIn }: {
+function ChatList({ rows, archived, favorites, onMark, onDelete, activeId, onOpen, runtimeOf, roomLook, onNew, candidates, onCreate, following, roomTitle, onOpenThread, typingIn }: {
   rows: ChatRow[]
   /// My favorites' chat ids: listed first, under Favorites.
   favorites: Set<string>
   /// Set or clear my own mark on a row's channel.
   onMark: (row: ChatRow, mark: ChannelMark | null) => void
+  /// #1502: ask to delete this DM (the page confirms first).
+  onDelete: (row: ChatRow) => void
   /// "X is writing" for a room, replacing its preview (chat.html, #5988).
   typingIn: (channel: number) => string | null
   /// The server's mention counts are in (#5983): show the Mentions tab.
@@ -254,6 +257,15 @@ function ChatList({ rows, archived, favorites, onMark, activeId, onOpen, runtime
                 {arch ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
                 {arch ? "Unarchive" : "Archive for me"}
               </DropdownMenuItem>
+            ) : null}
+            {canDeleteRow(r) ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onClick={() => onDelete(r)}>
+                  <Trash2Icon />
+                  Delete conversation
+                </DropdownMenuItem>
+              </>
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -649,10 +661,13 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   const typers = useTypers(currentUser ? `user:${currentUser.id}` : null)
   // My own marks (favorite / archived), from the room summary, overlaid by
   // the ones I just set until the summary catches up.
+  // #1511: until the summary loads, last time's marks keep archived chats out
+  // of the main list from the first paint.
+  const rememberedMarks = useMemo(() => rememberedMarkSummary(liveId(project.id)), [project.id])
   const [markEdits, setMarkEdits] = useState<Map<number, ChannelMark | null>>(() => new Map())
   const markOf = (channel: number): ChannelMark | null =>
-    markEdits.has(channel) ? (markEdits.get(channel) ?? null) : (chatSummary.summary?.find((s) => s.channel === channel)?.my_mark ?? null)
-  const idsWhere = (pred: (channel: number) => boolean) => new Set((live?.agentChannels ?? []).filter((c) => pred(c.id)).map((c) => `live:channel:${c.id}`))
+    markEdits.has(channel) ? (markEdits.get(channel) ?? null) : ((chatSummary.summary ?? rememberedMarks)?.find((s) => s.channel === channel)?.my_mark ?? null)
+  const idsWhere = (pred: (channel: number) => boolean) => rowIdsWhere(rows, pred)
   const roomArchived = new Set((live?.agentChannels ?? []).filter((c) => c.archived).map((c) => c.id))
   const archivedIds = idsWhere((id) => roomArchived.has(id) || markOf(id) === "archived")
   const favoriteIds = idsWhere((id) => markOf(id) === "favorite")
@@ -668,6 +683,24 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
         setMarkEdits((m) => new Map(m).set(ch, before))
         toast.error(e instanceof Error ? e.message : "Couldn't update the room.")
       })
+  }
+  // #1502: deleting a DM is confirmed first; it takes the messages with it.
+  const [deleting, setDeleting] = useState<ChatRow | null>(null)
+  const deleteRow = async (row: ChatRow) => {
+    const ch = row.channelId
+    if (ch == null) return
+    try {
+      await deleteDirectChannel(ch)
+      applyLiveUpdate((w) => ({
+        ...w,
+        agentChannels: w.agentChannels.filter((c) => c.id !== ch),
+        agentChannelMembers: w.agentChannelMembers.filter((m) => m.channel !== ch),
+      }))
+      if (selectedId === row.id) navigate("/chat")
+      toast.success("Conversation deleted")
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't delete the conversation.")
+    }
   }
   const listRows = rows.map((r) => (r.channelId != null && roomArchived.has(r.channelId) ? { ...r, roomArchived: true } : r))
   const panelOpen = !!channel && (isWide ? panelPref && !threadOpen : panelSheet)
@@ -724,6 +757,29 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <AlertDialog open={deleting != null} onOpenChange={(o) => (o ? undefined : setDeleting(null))}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete your conversation with {deleting?.title}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its {deleting?.at ? "messages and files are" : "history is"} removed for good, for you and the agent. This can&apos;t be undone. To just tidy your list, archive it instead.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                const row = deleting
+                setDeleting(null)
+                if (row) void deleteRow(row)
+              }}
+            >
+              Delete conversation
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {messageError ? <p className="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{messageError}</p> : null}
       <div
         ref={gridRef}
@@ -737,6 +793,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
               archived={archivedIds}
               favorites={favoriteIds}
               onMark={markRow}
+              onDelete={setDeleting}
               activeId={selectedId}
               onOpen={open}
               runtimeOf={runtimeOf}

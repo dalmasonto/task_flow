@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { AgentChatContext } from "@/lib/workspace-view"
 
-import { byRecent, chatRow, filterChats, followLine, rowBadge, stripChips, withMentions } from "./chat-logic"
+import { byRecent, canDeleteRow, chatRow, filterChats, followLine, rowBadge, rowIdsWhere, stripChips, withMentions, type ChatRow } from "./chat-logic"
 
 const chat = (id: string, extra: Partial<AgentChatContext> = {}) =>
   ({ id, mode: "channel", title: id, detail: "A room.", status: "", members: [], primaryAgent: "", unread: 0, messages: [], ...extra }) as AgentChatContext
@@ -84,5 +84,18 @@ describe("listTime", () => {
     expect(listTime(new Date(2026, 6, 24, 12, 0).toISOString(), now)).toBe("24 Jul")
     expect(listTime(new Date(2025, 6, 24, 12, 0).toISOString(), now)).toBe("24 Jul 2025")
     expect(listTime("nope", now)).toBe("")
+  })
+})
+
+describe("marked rows and deletable DMs (#1502)", () => {
+  const row = (id: string, kind: ChatRow["kind"], channelId: number | null): ChatRow => ({ id, title: id, preview: "", at: null, unread: 0, mentions: 0, channelId, kind, agentName: null, online: false })
+  const rows = [row("live:channel:1", "room", 1), row("live:direct:8", "agent", 8), row("live:direct:9", "person", 9), row("live:agent:3", "agent", null)]
+
+  it("finds a marked DM by its own row id, not a room-shaped one", () => {
+    expect(rowIdsWhere(rows, (c) => c === 8 || c === 1)).toEqual(new Set(["live:channel:1", "live:direct:8"]))
+  })
+
+  it("offers delete only on a DM with an agent that has a channel", () => {
+    expect(rows.filter(canDeleteRow).map((r) => r.id)).toEqual(["live:direct:8"])
   })
 })

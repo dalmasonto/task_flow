@@ -250,3 +250,53 @@ async fn a_rooms_logo() {
     assert_eq!(r.status(), 200);
     assert!(r.json().await["avatar"].is_null());
 }
+
+// #1502: a person deletes a DM they share only with agents. Rooms are archived,
+// never deleted; a DM with another person is theirs too, so neither may delete
+// it for both (each can archive it for themselves).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_deletes_their_dm_with_an_agent_and_nothing_else() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let me = app.create_user().await;
+    make_active_project_member(project, me).await;
+    let friend = app.create_user().await;
+    make_active_project_member(project, friend).await;
+    let stranger = app.create_user().await;
+    make_active_project_member(project, stranger).await;
+    let (_, agent) = mint_agent(&app, project, "Helper").await;
+
+    let dm = app
+        .post_as(me, "/api/taskflow/channels", json!({ "project": project, "kind": "direct", "title": "Helper", "members": [{ "kind": "agent", "agent": agent }] }))
+        .await;
+    assert_eq!(dm.status(), 201, "{}", dm.text());
+    let dm = dm.json().await["id"].as_i64().unwrap();
+    let said = app.post_as(me, "/api/taskflow/agents/messages", json!({ "channel": dm, "body_markdown": "hello" })).await;
+    assert!(matches!(said.status(), 200 | 201), "{}", said.text());
+
+    // Someone not in it can't see it, let alone delete it.
+    assert_eq!(app.delete_as(stranger, &format!("/api/taskflow/channels/{dm}")).await.status(), 404);
+
+    let gone = app.delete_as(me, &format!("/api/taskflow/channels/{dm}")).await;
+    assert_eq!(gone.status(), 200, "{}", gone.text());
+    assert_eq!(app.count_channel_members(dm).await, 0, "the roster goes with it");
+    assert_eq!(app.count_messages(dm).await, 0, "and its messages");
+    assert_eq!(app.delete_as(me, &format!("/api/taskflow/channels/{dm}")).await.status(), 404, "it is gone");
+
+    // A room is archived, not deleted.
+    let room = group(&app, project, me, "Planning", &[friend]).await;
+    let r = app.delete_as(me, &format!("/api/taskflow/channels/{room}")).await;
+    assert_eq!(r.status(), 400, "{}", r.text());
+    assert_eq!(r.json().await["error"], "not_direct");
+
+    // A DM with another person belongs to both.
+    let pair = app
+        .post_as(me, "/api/taskflow/channels", json!({ "project": project, "kind": "direct", "title": "DM", "members": [{ "kind": "user", "user": friend }] }))
+        .await;
+    assert_eq!(pair.status(), 201, "{}", pair.text());
+    let pair = pair.json().await["id"].as_i64().unwrap();
+    let r = app.delete_as(me, &format!("/api/taskflow/channels/{pair}")).await;
+    assert_eq!(r.status(), 403, "{}", r.text());
+    assert_eq!(r.json().await["error"], "shared_dm");
+    assert_eq!(app.count_channel_members(pair).await, 2);
+}
