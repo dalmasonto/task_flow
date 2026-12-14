@@ -54,6 +54,7 @@ import { usePinnedProjects } from "./project-pins"
 import { badgeText, type LiveAgent, type SidebarChat } from "./sidebar-logic"
 import { useSidebarData } from "./use-sidebar-data"
 import { OfflineBanner } from "../system/OfflineBanner"
+import { WaitingAlert } from "./WaitingAlert"
 import { WaitingBanner } from "./WaitingBanner"
 import { useScrollMemory } from "./use-scroll-memory"
 import { AvatarProvider } from "../lib/avatars"
@@ -612,6 +613,7 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
             <Kbd className="ml-auto hidden sm:inline-flex">Ctrl K</Kbd>
           </button>
           <div className="ml-auto flex items-center gap-1.5">
+            <WaitingAlert waiting={side.waitingEverywhere} />
             <LiveStatus />
             <LiveChip agents={side.agents} />
             <HeaderActions />

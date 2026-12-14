@@ -453,7 +453,10 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   const agentParam = params.get("agent")
   const handledAgent = useRef<string | null>(null)
   useEffect(() => {
-    if (!agentParam || handledAgent.current === agentParam || !live?.agentChannelsLoaded) return
+    // #1518: the header's alert switches project and lands here in one go, so
+    // wait for THAT project's rooms: against the one being left, the agent
+    // isn't found and the request would be dropped.
+    if (!agentParam || handledAgent.current === agentParam || !live?.agentChannelsLoaded || live.project.id !== liveId(project.id)) return
     handledAgent.current = agentParam
     const id = Number(agentParam)
     const existing = directChats.find((c) => c.liveAgentId === id)
@@ -463,7 +466,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
     if (existing) open(existing.id)
     else if (agent) void createConversation("direct", agent.display_name, [{ kind: "agent", agent: id }])
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per ?agent= value; the ref guards repeats
-  }, [agentParam, live?.agentChannelsLoaded, directChats])
+  }, [agentParam, live?.agentChannelsLoaded, live?.project.id, project.id, directChats])
 
   // ?channel=<id>[&msg=<id>] (inbox items, links that only know the channel):
   // open whichever room or DM that channel is, keeping ?msg= for the jump.

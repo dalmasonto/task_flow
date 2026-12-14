@@ -25,6 +25,8 @@ const DEBOUNCE_MS = 600
 /// Other projects' messages don't move this tab's signals, so the title's
 /// cross-project totals also refresh on this beat.
 const TITLE_POLL_MS = 60_000
+/// #1518: how often the cross-project "waiting on you" list is re-read.
+const WAITING_POLL_MS = 20_000
 
 /// #1034: an agent paused on a question for THIS person (the inbox's pending
 /// prompt items), for the shell's "waiting on you" banner.
@@ -147,6 +149,29 @@ export function useSidebarData() {
     }
   }, [project, needsSignal])
 
+  // #1518: agents waiting on me in EVERY project (the inbox with no project
+  // named). Other projects' prompts don't move this tab's signals, so this
+  // also polls: an agent blocked elsewhere shows up within the beat.
+  const [everywhere, setEverywhere] = useState<{ user: number; waiting: WaitingPrompt[] } | null>(null)
+  useEffect(() => {
+    if (userId == null) return
+    const ctl = new AbortController()
+    const pull = () =>
+      void fetchInbox("needs_you", null, ctl.signal)
+        .then((page) => {
+          if (ctl.signal.aborted) return
+          setEverywhere({ user: userId, waiting: page.items.filter((i): i is WaitingPrompt => i.kind === "prompt" && i.can_answer !== false) })
+        })
+        .catch(() => {})
+    const t = setTimeout(pull, DEBOUNCE_MS)
+    const iv = setInterval(pull, WAITING_POLL_MS)
+    return () => {
+      clearTimeout(t)
+      clearInterval(iv)
+      ctl.abort()
+    }
+  }, [userId, needsSignal])
+
   const current = remote?.project === project ? remote : null
   // #1511: until the summary loads, the marks remembered from last time keep
   // archived chats out of the sidebar from the first paint.
@@ -162,5 +187,8 @@ export function useSidebarData() {
   const agents = useMemo(() => liveAgents(live, projectTasks, now), [live, projectTasks, now])
   const chat = useMemo(() => chatBadge([...allRooms, ...allDms]), [allRooms, allDms])
 
-  return { favorites, rooms, dms, agents, chat, inbox: current?.inbox ?? 0, decisions: current?.decisions ?? 0, waiting: current?.waiting ?? [] }
+  const waiting = current?.waiting ?? []
+  // Until the all-projects read answers, this project's own are what is known.
+  const waitingEverywhere = everywhere?.user === userId ? everywhere.waiting : waiting
+  return { favorites, rooms, dms, agents, chat, inbox: current?.inbox ?? 0, decisions: current?.decisions ?? 0, waiting, waitingEverywhere }
 }
