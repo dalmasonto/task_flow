@@ -71,8 +71,45 @@ export async function fetchRoomSummaries(project: number, signal?: AbortSignal):
     summaryInFlight.set(project, p)
   }
   const out = await p
+  if (out) rememberMarks(project, out)
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
   return out
+}
+
+/// #1511: my marks from the last summary, kept in localStorage (read
+/// synchronously, so the FIRST render already knows what is archived). The
+/// summary arrives a debounce and a request after the chat list paints; with
+/// nothing to go on until then, archived chats were drawn in the main list
+/// and then pulled out.
+const marksKey = (project: number) => `taskflow:channel-marks:${project}`
+
+export function marksOf(summary: RoomSummary[]): Record<string, ChannelMark> {
+  const marks: Record<string, ChannelMark> = {}
+  for (const s of summary) if (s.my_mark) marks[s.channel] = s.my_mark
+  return marks
+}
+
+function rememberMarks(project: number, summary: RoomSummary[]) {
+  try {
+    localStorage.setItem(marksKey(project), JSON.stringify(marksOf(summary)))
+  } catch {
+    // Storage full or unavailable: the list just waits for the summary.
+  }
+}
+
+/// The remembered marks as a stand-in summary (no counts), for use until the
+/// real one loads. `null` when nothing is remembered.
+export function rememberedMarkSummary(project: number | null): RoomSummary[] | null {
+  if (project == null) return null
+  try {
+    const marks = JSON.parse(localStorage.getItem(marksKey(project)) ?? "null") as Record<string, ChannelMark> | null
+    if (!marks) return null
+    return Object.entries(marks)
+      .filter(([, mark]) => mark === "favorite" || mark === "archived")
+      .map(([channel, my_mark]) => ({ channel: Number(channel), is_design: false, archived: false, unread: 0, mentions: 0, my_mark, last: null }))
+  } catch {
+    return null
+  }
 }
 
 export async function fetchFollowedThreads(project: number, signal?: AbortSignal): Promise<FollowedThread[] | null> {

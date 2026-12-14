@@ -11,7 +11,7 @@ import { useLocation } from "react-router-dom"
 import { sectionOf } from "@/v3/routes"
 
 import { useLivenessNow } from "@/hooks/use-liveness-now"
-import { CHANNEL_MARKS_EVENT, fetchMyUnread, fetchRoomSummaries, unreadTitle, type RoomSummary } from "@/lib/chat-summary-api"
+import { CHANNEL_MARKS_EVENT, fetchMyUnread, fetchRoomSummaries, rememberedMarkSummary, unreadTitle, type RoomSummary } from "@/lib/chat-summary-api"
 import { loadMeta, saveMeta } from "@/lib/local-cache"
 import { liveId } from "@/lib/live-mappers"
 
@@ -148,7 +148,10 @@ export function useSidebarData() {
   }, [project, needsSignal])
 
   const current = remote?.project === project ? remote : null
-  const summary = current?.summary ?? null
+  // #1511: until the summary loads, the marks remembered from last time keep
+  // archived chats out of the sidebar from the first paint.
+  const remembered = useMemo(() => rememberedMarkSummary(project), [project])
+  const summary = current?.summary ?? remembered
   const dbRoomId = useDbRoomId(project)
   const allRooms = useMemo(() => sidebarRooms(live, currentUser, summary, dbRoomId), [live, currentUser, summary, dbRoomId])
   const allDms = useMemo(() => sidebarDms(live, currentUser, summary, now), [live, currentUser, summary, now])
