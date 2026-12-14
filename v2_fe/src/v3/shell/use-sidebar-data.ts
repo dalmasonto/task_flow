@@ -11,20 +11,21 @@ import { useLocation } from "react-router-dom"
 import { sectionOf } from "@/v3/routes"
 
 import { useLivenessNow } from "@/hooks/use-liveness-now"
-import { CHANNEL_MARKS_EVENT, fetchMyUnread, fetchRoomSummaries, rememberedMarkSummary, unreadTitle, type RoomSummary } from "@/lib/chat-summary-api"
+import { CHANNEL_MARKS_EVENT, fetchMyUnread, fetchRoomSummaries, unreadTitle, type ProjectUnread, type RoomSummary } from "@/lib/chat-summary-api"
 import { loadMeta, saveMeta } from "@/lib/local-cache"
 import { liveId } from "@/lib/live-mappers"
 
 import { listDecisions } from "../decisions/decisions-api"
 import { fetchInbox, type InboxItem } from "../inbox/inbox-api"
 import { useWorkspace } from "../workspace"
-import { chatBadge, liveAgents, sidebarDms, sidebarRooms } from "./sidebar-logic"
+import { chatBadge, liveAgents, sidebarDms, sidebarRooms, unreadEverywhere } from "./sidebar-logic"
 import { useDbRoomId } from "../chat/use-db-room"
+import { useRememberedMarks } from "../chat/use-remembered-marks"
 
 const DEBOUNCE_MS = 600
 /// Other projects' messages don't move this tab's signals, so the title's
 /// cross-project totals also refresh on this beat.
-const TITLE_POLL_MS = 60_000
+const TITLE_POLL_MS = 30_000
 /// #1518: how often the cross-project "waiting on you" list is re-read.
 const WAITING_POLL_MS = 20_000
 
@@ -35,7 +36,7 @@ export type WaitingPrompt = Extract<InboxItem, { prompt: number }> & { kind: "pr
 type Remote = { project: number; summary: RoomSummary[] | null; inbox: number | null; decisions: number | null; waiting: WaitingPrompt[] | null }
 
 export function useSidebarData() {
-  const { live, currentUser, projectTasks, activeProject } = useWorkspace()
+  const { live, currentUser, projectTasks, activeProject, projects } = useWorkspace()
   const { pathname } = useLocation()
   const now = useLivenessNow()
   const project = activeProject ? liveId(activeProject.id) : null
@@ -93,6 +94,8 @@ export function useSidebarData() {
   // The tab title: "(4) TaskFlow · 4 unread in 3 projects", painted from the
   // cached totals at once, then from the server on every read/arrival.
   const userId = currentUser?.id ?? null
+  // #1518: the same read also names the rooms holding unread, in every project.
+  const [unreadRows, setUnreadRows] = useState<{ user: number; rows: ProjectUnread[] } | null>(null)
   useEffect(() => {
     if (userId == null) return
     let alive = true
@@ -110,6 +113,7 @@ export function useSidebarData() {
       void fetchMyUnread(ctl.signal)
         .then((rows) => {
           if (!rows || ctl.signal.aborted) return
+          setUnreadRows({ user: userId, rows })
           document.title = unreadTitle(rows)
           void saveMeta(userId, "unread", rows)
         })
@@ -173,13 +177,15 @@ export function useSidebarData() {
   }, [userId, needsSignal])
 
   const current = remote?.project === project ? remote : null
-  // #1511: until the summary loads, the marks remembered from last time keep
-  // archived chats out of the sidebar from the first paint.
-  const remembered = useMemo(() => rememberedMarkSummary(project), [project])
-  const summary = current?.summary ?? remembered
+  // #1511: until the summary loads, the marks remembered from last time
+  // (IndexedDB) keep archived chats out of the sidebar; rooms and DMs wait
+  // for that read rather than paint unmarked.
+  const remembered = useRememberedMarks(userId, project, current?.summary ?? null)
+  const summary = remembered.marks
   const dbRoomId = useDbRoomId(project)
-  const allRooms = useMemo(() => sidebarRooms(live, currentUser, summary, dbRoomId), [live, currentUser, summary, dbRoomId])
-  const allDms = useMemo(() => sidebarDms(live, currentUser, summary, now), [live, currentUser, summary, now])
+  const marksReady = remembered.ready
+  const allRooms = useMemo(() => (marksReady ? sidebarRooms(live, currentUser, summary, dbRoomId) : []), [marksReady, live, currentUser, summary, dbRoomId])
+  const allDms = useMemo(() => (marksReady ? sidebarDms(live, currentUser, summary, now) : []), [marksReady, live, currentUser, summary, now])
   // My favorites get their own section; they leave Rooms and DMs.
   const favorites = useMemo(() => [...allRooms, ...allDms].filter((r) => r.favorite), [allRooms, allDms])
   const rooms = useMemo(() => allRooms.filter((r) => !r.favorite), [allRooms])
@@ -190,5 +196,9 @@ export function useSidebarData() {
   const waiting = current?.waiting ?? []
   // Until the all-projects read answers, this project's own are what is known.
   const waitingEverywhere = everywhere?.user === userId ? everywhere.waiting : waiting
-  return { favorites, rooms, dms, agents, chat, inbox: current?.inbox ?? 0, decisions: current?.decisions ?? 0, waiting, waitingEverywhere }
+  const unreadEverywhereRows = useMemo(
+    () => unreadEverywhere(unreadRows?.user === userId ? unreadRows.rows : [], (p) => projects.find((x) => liveId(x.id) === p)?.name ?? null, project),
+    [unreadRows, userId, projects, project],
+  )
+  return { favorites, rooms, dms, agents, chat, inbox: current?.inbox ?? 0, decisions: current?.decisions ?? 0, waiting, waitingEverywhere, unreadEverywhere: unreadEverywhereRows }
 }

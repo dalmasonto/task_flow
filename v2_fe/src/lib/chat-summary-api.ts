@@ -71,45 +71,16 @@ export async function fetchRoomSummaries(project: number, signal?: AbortSignal):
     summaryInFlight.set(project, p)
   }
   const out = await p
-  if (out) rememberMarks(project, out)
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
   return out
 }
 
-/// #1511: my marks from the last summary, kept in localStorage (read
-/// synchronously, so the FIRST render already knows what is archived). The
-/// summary arrives a debounce and a request after the chat list paints; with
-/// nothing to go on until then, archived chats were drawn in the main list
-/// and then pulled out.
-const marksKey = (project: number) => `taskflow:channel-marks:${project}`
-
+/// My marks out of a summary, by channel id (what gets remembered for the
+/// next visit's first paint: see v3/chat/use-remembered-marks.ts).
 export function marksOf(summary: RoomSummary[]): Record<string, ChannelMark> {
   const marks: Record<string, ChannelMark> = {}
   for (const s of summary) if (s.my_mark) marks[s.channel] = s.my_mark
   return marks
-}
-
-function rememberMarks(project: number, summary: RoomSummary[]) {
-  try {
-    localStorage.setItem(marksKey(project), JSON.stringify(marksOf(summary)))
-  } catch {
-    // Storage full or unavailable: the list just waits for the summary.
-  }
-}
-
-/// The remembered marks as a stand-in summary (no counts), for use until the
-/// real one loads. `null` when nothing is remembered.
-export function rememberedMarkSummary(project: number | null): RoomSummary[] | null {
-  if (project == null) return null
-  try {
-    const marks = JSON.parse(localStorage.getItem(marksKey(project)) ?? "null") as Record<string, ChannelMark> | null
-    if (!marks) return null
-    return Object.entries(marks)
-      .filter(([, mark]) => mark === "favorite" || mark === "archived")
-      .map(([channel, my_mark]) => ({ channel: Number(channel), is_design: false, archived: false, unread: 0, mentions: 0, my_mark, last: null }))
-  } catch {
-    return null
-  }
 }
 
 export async function fetchFollowedThreads(project: number, signal?: AbortSignal): Promise<FollowedThread[] | null> {
@@ -134,7 +105,9 @@ export async function markThreadRead(channel: number, root: number, lastReadRepl
 
 /// Unread totals for every project I'm in (`GET /api/taskflow/me/unread`),
 /// for the page title. `null` on a server without the route.
-export type ProjectUnread = { project: number; unread: number; mentions: number; rooms: number }
+/// One room holding unread, named as I would see it (a DM by the other party).
+export type UnreadChannel = { channel: number; title: string; kind: string; unread: number; mentions: number }
+export type ProjectUnread = { project: number; unread: number; mentions: number; rooms: number; /** #1518: the rooms holding the unread. Absent on an older server. */ channels?: UnreadChannel[] }
 
 let meUnreadMissing = false
 export async function fetchMyUnread(signal?: AbortSignal): Promise<ProjectUnread[] | null> {

@@ -19,7 +19,7 @@ import { resolveActiveProject } from "@/lib/active-project"
 import { createLoadSequence } from "@/lib/load-sequence"
 import { readDefaultProjectId, writeDefaultProjectId } from "@/lib/site-config"
 import { type BoardColumnId } from "@/lib/board-columns"
-import { clearLocalCache, loadProjects, loadWorkspace, mergeChatSlice, saveProjects, saveWorkspace, withCached } from "@/lib/local-cache"
+import { clearLocalCache, forgetChannel, loadProjects, loadWorkspace, mergeChatSlice, saveProjects, saveWorkspace, withCached, withoutChannel } from "@/lib/local-cache"
 import { fetchCurrentUser, hasStoredAuthSession, getStoredUser, logoutUser, type AuthUser } from "@/lib/auth-api"
 import type { TaskflowAgentMessage, TaskflowMessageAttachment, TaskflowTaskCreate, TaskflowTaskStatus, TaskflowTaskUpdate } from "@/api/client"
 import { emitDesignRealtimeEvent } from "@/lib/design-realtime"
@@ -537,12 +537,10 @@ function App() {
           applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, agentSessions: removeById(workspace.agentSessions, rowId) }))
           break
         case taskflowTables.agentChannels:
-          applyWorkspaceUpdate(projectId, (workspace) => ({
-            ...workspace,
-            agentChannels: removeById(workspace.agentChannels, rowId),
-            agentMessages: workspace.agentMessages.filter((message) => message.channel !== rowId),
-            agentChannelMembers: workspace.agentChannelMembers.filter((member) => member.channel !== rowId),
-          }))
+          // Everything that hangs off the channel goes with it (messages,
+          // attachments, cursors), in memory and so in the IndexedDB snapshot.
+          applyWorkspaceUpdate(projectId, (workspace) => withoutChannel(workspace, rowId))
+          if (currentUserIdRef.current != null && projectId != null) void forgetChannel(currentUserIdRef.current, projectId, rowId)
           break
         case taskflowTables.agentChannelMembers:
           applyWorkspaceUpdate(projectId, (workspace) => ({ ...workspace, agentChannelMembers: removeById(workspace.agentChannelMembers, rowId) }))

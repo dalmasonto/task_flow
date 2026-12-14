@@ -40,3 +40,39 @@ describe("clearLocalCache", () => {
     expect(await names()).not.toContain(name)
   })
 })
+
+describe("a deleted channel leaves nothing behind", () => {
+  it("withoutChannel drops the channel and everything hanging off it", async () => {
+    const { withoutChannel } = await import("@/lib/local-cache")
+    const ws = {
+      agentChannels: [{ id: 8 }, { id: 9 }],
+      agentChannelMembers: [{ id: 1, channel: 8 }, { id: 2, channel: 9 }],
+      agentMessages: [{ id: 10, channel: 8 }, { id: 11, channel: 9 }],
+      messageAttachments: [{ id: 20, channel: 8, message: 10 }, { id: 21, channel: 9, message: 11 }],
+      channelReadCursors: [{ id: 30, channel: 8 }, { id: 31, channel: 9 }],
+      tasks: ["kept"],
+    } as never
+    const out = withoutChannel(ws, 8) as unknown as Record<string, { id: number }[]>
+    expect(out.agentChannels.map((r) => r.id)).toEqual([9])
+    expect(out.agentChannelMembers.map((r) => r.id)).toEqual([2])
+    expect(out.agentMessages.map((r) => r.id)).toEqual([11])
+    expect(out.messageAttachments.map((r) => r.id)).toEqual([21])
+    expect(out.channelReadCursors.map((r) => r.id)).toEqual([31])
+    expect(out.tasks).toEqual(["kept"])
+  })
+
+  it("forgetChannel clears the remembered last chat and mark in IndexedDB, and only that channel's", async () => {
+    const { forgetChannel } = await import("@/lib/local-cache")
+    await saveMeta(5, "last-chat:2", "live:direct:8")
+    await saveMeta(5, "channel-marks:2", { "8": "archived", "9": "favorite" })
+    await saveMeta(5, "last-chat:4", "live:direct:18")
+    await forgetChannel(5, 2, 8)
+    expect(await loadMeta(5, "last-chat:2")).toBeNull()
+    expect(await loadMeta(5, "channel-marks:2")).toEqual({ "9": "favorite" })
+    // Another project's memory, and a channel whose id merely ends the same, stay.
+    expect(await loadMeta(5, "last-chat:4")).toBe("live:direct:18")
+    await saveMeta(5, "last-chat:2", "live:channel:9")
+    await forgetChannel(5, 2, 8)
+    expect(await loadMeta(5, "last-chat:2")).toBe("live:channel:9")
+  })
+})

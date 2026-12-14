@@ -23,7 +23,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 import { useIsBelowLg } from "@/hooks/use-mobile"
 import { chatIdToSlug, findPublicRoomChat, isAgentOnline, liveId, mapLiveTerminalSessions, pickTerminalSession, slugToChatId, upsertById } from "@/lib/live-mappers"
-import { loadMeta, saveMeta } from "@/lib/local-cache"
+import { forgetChannel, loadMeta, saveMeta, withoutChannel } from "@/lib/local-cache"
 import { createTaskflowChannel, deleteDirectChannel, setChannelArchived } from "@/lib/taskflow-api"
 import type { Project } from "@/lib/workspace-view"
 import { cn } from "@/lib/utils"
@@ -39,12 +39,13 @@ import { byRecent, canDeleteRow, chatRow, defaultChatId, filterChats, followLine
 import { useChatSummary } from "./use-chat-summary"
 import { useTypers } from "./use-typing"
 import { typingText } from "@/lib/typing"
-import { rememberedMarkSummary, setChannelMark, type ChannelMark, type FollowedThread } from "@/lib/chat-summary-api"
+import { setChannelMark, type ChannelMark, type FollowedThread } from "@/lib/chat-summary-api"
 import { focusComposerIn } from "./focus"
 import { type Actor } from "./ActorDetails"
 import { ThreadPanel } from "./ThreadPanel"
 import { channelIdOf } from "./thread-logic"
 import { useDetail } from "../lib/use-detail"
+import { useRememberedMarks } from "./use-remembered-marks"
 import { useIsWide } from "../lib/use-wide"
 import { myMembership } from "../invites/invites-logic"
 import { mayManageKeys } from "../api-keys/api-keys-logic"
@@ -717,12 +718,12 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   const typers = useTypers(currentUser ? `user:${currentUser.id}` : null)
   // My own marks (favorite / archived), from the room summary, overlaid by
   // the ones I just set until the summary catches up.
-  // #1511: until the summary loads, last time's marks keep archived chats out
-  // of the main list from the first paint.
-  const rememberedMarks = useMemo(() => rememberedMarkSummary(liveId(project.id)), [project.id])
+  // #1511: until the summary loads, last time's marks (IndexedDB) keep
+  // archived chats out of the main list; the list waits for that read.
+  const markMemory = useRememberedMarks(currentUser?.id ?? null, liveId(project.id), chatSummary.summary)
   const [markEdits, setMarkEdits] = useState<Map<number, ChannelMark | null>>(() => new Map())
   const markOf = (channel: number): ChannelMark | null =>
-    markEdits.has(channel) ? (markEdits.get(channel) ?? null) : ((chatSummary.summary ?? rememberedMarks)?.find((s) => s.channel === channel)?.my_mark ?? null)
+    markEdits.has(channel) ? (markEdits.get(channel) ?? null) : (markMemory.marks?.find((s) => s.channel === channel)?.my_mark ?? null)
   const idsWhere = (pred: (channel: number) => boolean) => rowIdsWhere(rows, pred)
   const roomArchived = new Set((live?.agentChannels ?? []).filter((c) => c.archived).map((c) => c.id))
   const archivedIds = idsWhere((id) => roomArchived.has(id) || markOf(id) === "archived")
@@ -747,18 +748,18 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
     if (ch == null) return
     try {
       await deleteDirectChannel(ch)
-      applyLiveUpdate((w) => ({
-        ...w,
-        agentChannels: w.agentChannels.filter((c) => c.id !== ch),
-        agentChannelMembers: w.agentChannelMembers.filter((m) => m.channel !== ch),
-      }))
+      // Its messages, files and cursors go too, from memory and (the snapshot
+      // is re-saved whole) from IndexedDB; so do the choices remembered about it.
+      applyLiveUpdate((w) => withoutChannel(w, ch))
+      if (userId != null) void forgetChannel(userId, project.id, ch)
       if (selectedId === row.id) navigate("/chat")
       toast.success("Conversation deleted")
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't delete the conversation.")
     }
   }
-  const listRows = rows.map((r) => (r.channelId != null && roomArchived.has(r.channelId) ? { ...r, roomArchived: true } : r))
+  // Held (empty) for the few ms the remembered marks take to read.
+  const listRows = (markMemory.ready ? rows : []).map((r) => (r.channelId != null && roomArchived.has(r.channelId) ? { ...r, roomArchived: true } : r))
   const panelOpen = !!channel && (isWide ? panelPref && !threadOpen : panelSheet)
   const panel =
     channel && members && powers ? (

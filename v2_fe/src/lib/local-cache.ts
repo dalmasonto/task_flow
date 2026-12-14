@@ -156,6 +156,50 @@ export async function clearLocalCache(userId: number, server?: string): Promise<
   await import("@/pages/design/design-cache").then((m) => m.clearDesignCache()).catch(() => undefined)
 }
 
+/// A workspace without one channel and everything that hangs off it: its
+/// roster, messages, their attachments and its read cursors. Used when a
+/// channel is deleted (here or by anyone, over realtime), so nothing of it
+/// lingers in memory — and, because the snapshot is re-saved whole after every
+/// change, nothing of it lingers in IndexedDB either.
+export function withoutChannel<W extends Pick<TaskflowWorkspace, "agentChannels" | "agentChannelMembers" | "agentMessages" | "messageAttachments" | "channelReadCursors">>(ws: W, channel: number): W {
+  return {
+    ...ws,
+    agentChannels: ws.agentChannels.filter((c) => c.id !== channel),
+    agentChannelMembers: ws.agentChannelMembers.filter((m) => m.channel !== channel),
+    agentMessages: ws.agentMessages.filter((m) => m.channel !== channel),
+    messageAttachments: ws.messageAttachments.filter((a) => a.channel !== channel),
+    channelReadCursors: ws.channelReadCursors.filter((c) => c.channel !== channel),
+  }
+}
+
+/// Drop one keyed value (a remembered choice that points at something gone).
+export async function deleteMeta(userId: number, key: string): Promise<void> {
+  try {
+    await dbFor(userId).meta.delete(key)
+  } catch {
+    /* best effort */
+  }
+}
+
+/// Forget what was remembered ABOUT a deleted channel: the project's
+/// "last open conversation" if it was this one, and its archive/favorite mark.
+export async function forgetChannel(userId: number, project: number | string, channel: number): Promise<void> {
+  try {
+    const db = dbFor(userId)
+    const last = await withTimeout(db.meta.get(`last-chat:${project}`), undefined)
+    if (typeof last?.value === "string" && new RegExp(`:${channel}$`).test(last.value)) await db.meta.delete(`last-chat:${project}`)
+    const marks = await withTimeout(db.meta.get(`channel-marks:${project}`), undefined)
+    const value = marks?.value as Record<string, unknown> | undefined
+    if (value && String(channel) in value) {
+      const next = { ...value }
+      delete next[String(channel)]
+      await db.meta.put({ key: `channel-marks:${project}`, value: next })
+    }
+  } catch {
+    /* best effort */
+  }
+}
+
 /// Small keyed values (the cross-project unread totals, sync marks).
 export async function saveMeta(userId: number, key: string, value: unknown): Promise<void> {
   try {

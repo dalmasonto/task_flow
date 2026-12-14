@@ -35,23 +35,10 @@ describe("chat summary reads (#5983)", () => {
   })
 })
 
-describe("remembered marks (#1511)", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-    vi.resetModules()
-  })
-
-  it("a loaded summary's marks are there before the next one loads", async () => {
-    const store = new Map<string, string>()
-    vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) })
-    vi.stubGlobal("fetch", vi.fn(async () => json(200, [{ channel: 8, unread: 3, mentions: 1, my_mark: "archived" }, { channel: 9, unread: 0, mentions: 0, my_mark: null }, { channel: 4, unread: 0, mentions: 0, my_mark: "favorite" }])))
-    const { fetchRoomSummaries, rememberedMarkSummary } = await import("./chat-summary-api")
-    expect(rememberedMarkSummary(2)).toBeNull()
-    await fetchRoomSummaries(2)
-    const remembered = rememberedMarkSummary(2)!
-    expect(remembered.map((s) => [s.channel, s.my_mark]).sort()).toEqual([[4, "favorite"], [8, "archived"]])
-    // Marks only: stale counts would draw badges for messages already read.
-    expect(remembered.every((s) => s.unread === 0 && s.mentions === 0)).toBe(true)
-    expect(rememberedMarkSummary(3)).toBeNull()
+describe("marksOf (#1511)", () => {
+  it("keeps only the rooms I marked", async () => {
+    const { marksOf } = await import("./chat-summary-api")
+    const row = (channel: number, my_mark: "archived" | "favorite" | null) => ({ channel, is_design: false, archived: false, unread: 3, mentions: 1, my_mark, last: null })
+    expect(marksOf([row(8, "archived"), row(9, null), row(4, "favorite")])).toEqual({ "8": "archived", "4": "favorite" })
   })
 })
