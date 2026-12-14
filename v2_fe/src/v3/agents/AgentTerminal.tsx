@@ -38,7 +38,11 @@ export function AgentTerminal({ agentId, tall = false }: { agentId: number; tall
         <span className="truncate font-mono">{term.cwd || term.agent}</span>
         <Badge variant="outline">{term.connected ? "Connected" : term.sessionId != null ? "Past session · read-only" : "Not connected"}</Badge>
       </div>
-      <div className={cn("overflow-hidden rounded-lg border border-border bg-muted/30", tall ? "max-h-[60svh]" : "max-h-[28rem]")}>
+      {/* A flex column, so the transcript (h-full, its own scroller) is held to
+          this max height and scrolls. As a plain block its "100%" was its whole
+          content: it was clipped here instead, showing the OLDEST scrollback
+          while the live screen updated out of sight below the cut. */}
+      <div className={cn("flex flex-col overflow-hidden rounded-lg border border-border bg-muted/30", tall ? "max-h-[60svh]" : "max-h-[28rem]")}>
         <TerminalTranscript session={term} />
       </div>
       {mayDrive ? <TerminalKeypad agentId={agentId} disabled={!term.connected} /> : <TerminalWatchOnly />}

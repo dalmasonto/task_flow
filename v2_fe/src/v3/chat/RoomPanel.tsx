@@ -379,7 +379,7 @@ export function RoomPanel({
           <Section title="Live in this room" action={<span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className="size-1.5 rounded-full bg-running" />{working.length} working</span>}>
             <div className="grid gap-2">
               {liveTerms.map((t) => (
-                <div key={t.agentId} className="max-h-48 overflow-hidden rounded-lg">
+                <div key={t.agentId} className="flex max-h-48 flex-col overflow-hidden rounded-lg">
                   <TerminalTranscript session={t} preview />
                 </div>
               ))}
