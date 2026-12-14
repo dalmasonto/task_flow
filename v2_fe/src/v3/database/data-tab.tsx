@@ -3,13 +3,14 @@
 /// Saving writes the rows into the schema as the next version.
 
 import { useState } from "react"
-import { PlusIcon, Trash2Icon } from "lucide-react"
+import { PlusIcon, Trash2Icon, Rows3Icon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { DbModel } from "@/lib/db-api"
 
 import { parseCell } from "./db-cells"
+import { StateView } from "../components/state-view"
 
 function cellText(value: unknown): string {
   if (value === null || value === undefined) return ""
@@ -87,9 +88,7 @@ export function DataTab({
           </tbody>
         </table>
         {rows.length === 0 ? (
-          <p className="p-6 text-center text-sm text-muted-foreground">
-            No sample rows for {model.name} yet. Add some, or ask an agent to write them.
-          </p>
+          <StateView size="sm" icon={Rows3Icon} title={`No sample rows for ${model.name}`} description="Add a row above, or ask an agent to write some realistic ones." />
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2 border-t p-3">

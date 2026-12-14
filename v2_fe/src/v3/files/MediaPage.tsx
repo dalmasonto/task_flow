@@ -30,6 +30,7 @@ import { timeAgo } from "../lib/time"
 import { V3Shell } from "../shell/V3Shell"
 import { useWorkspace } from "../workspace"
 import { countTabs, filterMedia, mergeCutoff, sortNewest, sourcesToLoad, withinCutoff, type MediaTab, type SourceState } from "./media-logic"
+import { StateView } from "../components/state-view"
 
 const PAGE_SIZE = 48
 const VIEW_KEY = "v3.media.view"
@@ -211,12 +212,7 @@ export function MediaPage() {
         </p>
 
         {current?.error ? (
-          <div className="rounded-xl border p-6 text-sm">
-            <p className="text-destructive">{current.error}</p>
-            <Button size="sm" variant="outline" className="mt-3" onClick={() => setReloadTick((n) => n + 1)}>
-              Try again
-            </Button>
-          </div>
+          <StateView tone="error" title="Couldn't load the files" description={current.error} action={<Button size="sm" variant="outline" onClick={() => setReloadTick((n) => n + 1)}>Try again</Button>} className="rounded-xl border" />
         ) : nothingAtAll ? (
           <Empty className="rounded-xl border border-dashed">
             <EmptyHeader>
@@ -317,9 +313,13 @@ export function MediaPage() {
                 </div>
               )
             ) : (
-              <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-                {searching ? "No file names match." : hasMore ? "None of the files loaded so far are this type. Load more to look further back." : "No files of this type."}
-              </p>
+              <StateView
+                size="sm"
+                icon={searching ? SearchIcon : FileIcon}
+                title={searching ? "No file name matches your search" : "No files of this type"}
+                description={searching ? "Search looks at file names only." : hasMore ? "None of the files loaded so far are this type. Load more to look further back." : "Files of this type show up here when someone attaches one."}
+                className="rounded-xl border border-dashed"
+              />
             )}
 
             {hasMore ? (

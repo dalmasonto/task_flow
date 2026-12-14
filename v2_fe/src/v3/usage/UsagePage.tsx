@@ -32,6 +32,7 @@ import { useWorkspace } from "../workspace"
 import { bucketCostLabel, fetchUsage, fetchUsageSettings, money, saveUsageSettings, tokens, totalTokens, type UsageSettings } from "./usage-api"
 import { RANGES, cacheHitRate, change, dailySeries, toCsv, toMicros, windows, type RangeId } from "./usage-logic"
 import { TaskLink } from "../components/task-link"
+import { StateView } from "../components/state-view"
 
 const ALL = "all"
 
@@ -198,7 +199,7 @@ export function UsagePage() {
           <p className="ml-auto text-xs text-muted-foreground">Self-reported by each agent&apos;s MCP. For awareness, not billing.</p>
         </div>
 
-        {byDay.error ? <p className="text-sm text-destructive">{byDay.error}</p> : null}
+        {byDay.error ? <StateView size="sm" tone="error" title="Couldn't load usage" description={byDay.error} action={<Button size="sm" variant="outline" onClick={byDay.reload}>Try again</Button>} className="rounded-xl border" /> : null}
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
           <section className="min-w-0 rounded-xl border border-border bg-card p-4">

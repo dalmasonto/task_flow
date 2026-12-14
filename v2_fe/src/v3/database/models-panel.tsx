@@ -31,6 +31,7 @@ import { timeAgo } from "../lib/time"
 import { effectiveGroups, groupTone, type EffectiveGroup } from "./db-groups"
 import { isJoinModel } from "./db-graph"
 import { matchModels } from "./db-search"
+import { StateView } from "../components/state-view"
 
 const UNGROUPED = "__ungrouped__"
 
@@ -174,7 +175,7 @@ export function ModelsPanel({
             )
           })
         )}
-        {searching && shown.size === 0 && doc.models.length ? <p className="px-2 py-6 text-center text-xs text-muted-foreground">No model or field matches.</p> : null}
+        {searching && shown.size === 0 && doc.models.length ? <StateView size="sm" icon={SearchIcon} title="No model or field matches" description="Search looks at model names and field names." /> : null}
       </div>
 
       {schema && schema.version > 0 ? (

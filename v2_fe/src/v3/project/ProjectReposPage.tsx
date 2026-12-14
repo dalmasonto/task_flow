@@ -31,6 +31,7 @@ import { useLoad } from "../lib/use-load"
 import { useWorkspace } from "../workspace"
 import { projectPowers } from "./project-logic"
 import { ProjectShell, Section } from "./ProjectShell"
+import { StateView } from "../components/state-view"
 
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
@@ -72,7 +73,7 @@ export function ProjectReposPage() {
       <div className="grid gap-10">
         <Section title="Repositories" description="Every task belongs to one repo, so publishing a task opens its issue in the right place, and agents know where to push.">
           {status.error && !status.data ? (
-            <p className="text-sm text-destructive">{status.error}</p>
+            <StateView size="sm" tone="error" title="Couldn't load the repositories" description={status.error} action={<Button size="sm" variant="outline" onClick={status.reload}>Try again</Button>} className="rounded-xl border" />
           ) : !status.data ? (
             <Skeleton className="h-28 w-full rounded-xl" />
           ) : repos.length ? (

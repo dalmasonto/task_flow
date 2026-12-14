@@ -31,6 +31,7 @@ import { myMembership } from "../invites/invites-logic"
 import { useLoad } from "../lib/use-load"
 import { projectPowers } from "../project/project-logic"
 import { ProjectShell } from "../project/ProjectShell"
+import { StateView } from "../components/state-view"
 import { useWorkspace } from "../workspace"
 import { createRemoteMachine, deleteRemoteMachine, fetchRemoteMachines, startRemoteMachine, updateRemoteMachine, type RemoteMachine } from "./remote-api"
 import { MAX_EXTRA_HEADERS, machineFormError, profileSlug, startFormError, type HeaderRow } from "./remote-logic"
@@ -343,12 +344,7 @@ export function RemoteMachinesPage() {
       </p>
 
       {machines.error && !machines.data ? (
-        <div className="mt-6 max-w-xl rounded-xl border p-6 text-sm">
-          <p className="text-destructive">{machines.error}</p>
-          <Button size="sm" variant="outline" className="mt-3" onClick={machines.reload}>
-            Try again
-          </Button>
-        </div>
+        <StateView tone="error" title="Couldn't load the machines" description={machines.error} action={<Button size="sm" variant="outline" onClick={machines.reload}>Try again</Button>} className="mt-6 rounded-xl border" />
       ) : !machines.data ? (
         <div className="mt-6 grid gap-2" aria-label="Loading machines">
           {Array.from({ length: 3 }, (_, i) => (
@@ -356,24 +352,20 @@ export function RemoteMachinesPage() {
           ))}
         </div>
       ) : rows.length === 0 ? (
-        <div className="mx-auto mt-10 grid max-w-xl gap-4 text-center">
-          <span className="mx-auto inline-flex size-12 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-            <ServerIcon className="size-6" />
-          </span>
-          <h2 className="text-lg font-semibold">No remote machines yet</h2>
-          <p className="text-sm text-muted-foreground">
-            On a server with your agents installed (a VPS, a spare box), run the small machine agent with a secret
-            token, then register its address here:
-          </p>
-          <div className="text-left">
-            <CopyBlock label="On the server" text={"TASKFLOW_MACHINE_TOKEN=<your token> taskflow-machine"} />
-          </div>
-          <Button className="justify-self-center" disabled={!canManage || projectId == null} onClick={() => setFormOpen(true)}>
-            <PlusIcon />
-            Add a machine
-          </Button>
-          {!canManage ? <p className="text-xs text-muted-foreground">Only owners and admins can register machines.</p> : null}
-        </div>
+        <StateView
+          size="lg"
+          icon={ServerIcon}
+          title="No remote machines"
+          description={canManage ? "On a server with your agents installed (a VPS, a spare box), run the small machine agent with a secret token, then register its address here." : "Only owners and admins can register machines. Once one is added, everyone in the project can see it here."}
+          action={
+            <Button disabled={!canManage || projectId == null} onClick={() => setFormOpen(true)}>
+              <PlusIcon />
+              Add a machine
+            </Button>
+          }
+        >
+          <CopyBlock label="On the server" text={"TASKFLOW_MACHINE_TOKEN=<your token> taskflow-machine"} />
+        </StateView>
       ) : (
         <ul className="mt-6 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {rows.map((m) => (

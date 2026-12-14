@@ -38,6 +38,7 @@ import { ciSummary } from "../tasks/task-logic"
 import { useWorkspace } from "../workspace"
 import { unnamedInReview } from "./reviews-logic"
 import { TaskLink } from "../components/task-link"
+import { StateView } from "../components/state-view"
 
 type Tab = "waiting" | "mine" | "open" | "closed"
 const PAGE_SIZES = [10, 20, 50] as const
@@ -284,7 +285,7 @@ export function ReviewsPage() {
           ))}
         </div>
 
-        {current?.error ? <p className="text-sm text-destructive">{current.error}</p> : null}
+        {current?.error ? <StateView size="sm" tone="error" title="Couldn't load the review requests" description={current.error} action={<Button size="sm" variant="outline" onClick={load}>Try again</Button>} className="rounded-xl border" /> : null}
 
         {rows && count === 0 && page === 1 ? (
           <Empty className="mt-6">

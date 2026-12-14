@@ -31,6 +31,7 @@ import { AskDecisionDialog } from "./AskDecisionDialog"
 import { commentOnDecision, getDecision, listDecisions, ruleDecision, type Decision, type DecisionStatus } from "./decisions-api"
 import { countByStatus, recommended, sortFor, waitingOnMe } from "./decisions-logic"
 import { TaskLink } from "../components/task-link"
+import { StateView } from "../components/state-view"
 
 const TABS: { id: DecisionStatus; label: string }[] = [
   { id: "open", label: "Open" },
@@ -74,7 +75,7 @@ function Detail({ project, decisionKey, me, memberName, onChanged }: { project: 
     return () => ctl.abort()
   }, [project, decisionKey, tick])
 
-  if (error) return <p className="text-sm text-destructive">{error}</p>
+  if (error) return <StateView tone="error" title="Couldn't load this decision" description={error} action={<Button size="sm" variant="outline" onClick={() => setTick((t) => t + 1)}>Try again</Button>} />
   if (!d) return <Skeleton className="h-72 w-full rounded-xl" />
 
   const rec = recommended(d)
@@ -289,7 +290,7 @@ export function DecisionsPage() {
           <p className="mt-1 text-sm text-muted-foreground">Questions that block work, with options, a recommendation and a ruling on record. Agents check a decision by its key before they act.</p>
         </div>
 
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        {error ? <StateView tone="error" title="Couldn't load the decisions" description={error} className="rounded-xl border" /> : null}
         {!all && !error ? <Skeleton className="h-48 w-full rounded-xl" /> : null}
 
         {all && all.length === 0 ? (

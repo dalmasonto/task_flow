@@ -436,9 +436,14 @@ export function BoardPage() {
                       </div>
                     ))}
                     {!inColumn.length ? (
-                      <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-                        {loading ? "Loading…" : filterIsActive(filter) ? "Nothing here matches." : "Nothing here yet."}
-                      </p>
+                      loading ? (
+                        <div className="grid gap-2 px-1 py-1" aria-busy aria-label="Loading tasks">
+                          <Skeleton className="h-16 w-full rounded-lg" />
+                          <Skeleton className="h-16 w-full rounded-lg" />
+                        </div>
+                      ) : (
+                        <p className="px-2 py-6 text-center text-xs text-muted-foreground">{filterIsActive(filter) ? "No task here matches the filter" : "No tasks in this column"}</p>
+                      )
                     ) : null}
                     {more && inColumn.length ? (
                       <Button variant="ghost" size="sm" className="w-full" disabled={loading} onClick={() => feeds.loadMore(col.kind, kindShown)}>

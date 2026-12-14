@@ -32,6 +32,7 @@ import { useWorkspace } from "../workspace"
 import { AccountShell } from "./AccountShell"
 import { endOtherSessions, endSession, listSessions } from "./account-api"
 import { MIN_PASSWORD_LENGTH, describeAgent, passwordError } from "./account-logic"
+import { StateView } from "../components/state-view"
 
 function Section({ icon, title, description, children }: { icon: React.ReactNode; title: string; description: string; children?: React.ReactNode }) {
   return (
@@ -118,7 +119,7 @@ function SessionsList() {
   }
 
   if (list.loading) return <Skeleton className="mt-4 h-24" />
-  if (list.error) return <p className="mt-3 text-sm text-destructive">{list.error}</p>
+  if (list.error) return <StateView size="sm" tone="error" title="Couldn't load your sessions" description={list.error} action={<Button size="sm" variant="outline" onClick={list.reload}>Try again</Button>} />
   const rows = [...(list.data ?? [])].sort((a, b) => Number(b.current) - Number(a.current) || (b.last_used_at ?? b.created_at ?? "").localeCompare(a.last_used_at ?? a.created_at ?? ""))
   const others = rows.filter((r) => !r.current).length
 

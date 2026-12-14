@@ -29,6 +29,7 @@ import { useWorkspace } from "../workspace"
 import { liveRowFits, matchesSearch, mergeActivity, verbOf, type ActorFilter } from "./activity-logic"
 import { TaskLink } from "../components/task-link"
 import { useDetail } from "../lib/use-detail"
+import { StateView } from "../components/state-view"
 
 const ANY = "any"
 
@@ -175,7 +176,7 @@ export function ActivityPage() {
           </label>
         </div>
 
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        {error ? <StateView size="sm" tone="error" title="Couldn't load the activity" description={error} className="rounded-xl border" /> : null}
 
         {rows && shown.length === 0 && !filtered && count === 0 ? (
           <Empty className="mt-10">

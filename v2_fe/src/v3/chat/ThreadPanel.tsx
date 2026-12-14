@@ -6,7 +6,7 @@
 /// here opens a stream. A reply's audience is computed by the server: the
 /// root's author, earlier repliers and anyone mentioned by chip.
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react"
-import { BellIcon, BellOffIcon, SendIcon, XIcon } from "lucide-react"
+import { BellIcon, BellOffIcon, SendIcon, XIcon, MessageSquareOffIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import type { AuthUser } from "@/lib/auth-api"
@@ -33,6 +33,7 @@ import { useWorkspace } from "../workspace"
 import { focusComposerIn } from "./focus"
 import { mergeThread } from "./thread-logic"
 import { RoomConversation } from "./RoomConversation"
+import { StateView } from "../components/state-view"
 
 function Row({ m, me, now }: { m: ThreadMessage; me: number | null; now: number }) {
   const own = m.sender_kind === "user" && m.sender_user === me
@@ -261,9 +262,9 @@ export function ThreadPanel({ channel, root, currentUser, onClose, following = n
       <>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         {rootDeleted ? (
-          <p className="text-sm text-muted-foreground">This message was deleted. Its replies are back in the channel; reopen the conversation to see them.</p>
+          <StateView size="sm" icon={MessageSquareOffIcon} title="This message was deleted" description="Its replies are back in the channel; reopen the conversation to see them." />
         ) : error ? (
-          <p className="text-sm text-destructive">{error}</p>
+          <StateView size="sm" tone="error" title="Couldn't load this thread" description={error} />
         ) : !thread ? (
           <div className="space-y-3">
             <Skeleton className="h-16" />

@@ -18,6 +18,7 @@ import { useLoad } from "../lib/use-load"
 import { useWorkspace } from "../workspace"
 import { AccountShell } from "./AccountShell"
 import { expiresLine, roleArticle } from "./account-logic"
+import { StateView } from "../components/state-view"
 
 export function InvitationsPage() {
   const { refresh } = useWorkspace()
@@ -54,7 +55,7 @@ export function InvitationsPage() {
           <Skeleton className="h-20 rounded-xl" />
         </div>
       ) : list.error ? (
-        <p className="text-sm text-destructive">{list.error}</p>
+        <StateView tone="error" title="Couldn't load your invitations" description={list.error} action={<Button size="sm" variant="outline" onClick={list.reload}>Try again</Button>} />
       ) : open.length === 0 ? (
         <Empty className="py-12">
           <EmptyHeader>

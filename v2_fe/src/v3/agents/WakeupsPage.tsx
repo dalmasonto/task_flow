@@ -29,6 +29,7 @@ import { useWorkspace } from "../workspace"
 import { describeRule } from "./agents-logic"
 import { useAgentSlices } from "./use-agent-slices"
 import { actOnWakeRule, createWakeRule, listWakeRules, type WakeRule } from "./wake-api"
+import { StateView } from "../components/state-view"
 
 const STATUS: Record<TaskflowWakeRuleStatus, { tone: "running" | "done" | "blocked" | "paused" | "idle"; label: string }> = {
   armed: { tone: "running", label: "Armed" },
@@ -299,7 +300,7 @@ export function WakeupsPage() {
             </SelectContent>
           </Select>
         </div>
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        {error ? <StateView size="sm" tone="error" title="Couldn't load the wake-ups" description={error} className="rounded-xl border" /> : null}
         {rules && !shown.length ? (
           <Empty className="rounded-2xl border border-dashed py-12">
             <EmptyHeader>

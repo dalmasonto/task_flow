@@ -31,6 +31,7 @@ import { V3Shell } from "../shell/V3Shell"
 import { fetchUsage, money } from "../usage/usage-api"
 import { useWorkspace } from "../workspace"
 import { DashboardTitle } from "./DashboardTitle"
+import { StateView } from "../components/state-view"
 
 type Status = "not_started" | "in_progress" | "paused" | "blocked" | "partial_done" | "done"
 /// The states a card is drawn for, in the order work flows.
@@ -222,7 +223,7 @@ export function DashboardPage() {
         {/* Pace and cost */}
         <div className="grid gap-3 lg:grid-cols-2">
           <Card title="Tasks closed per day" icon={<ActivityIcon />} action={<span className="text-xs text-muted-foreground">last 30 days</span>}>
-            {stats.data ? closed30 ? <Columns data={closed.map((d) => ({ key: d.day, label: d.label, value: d.count }))} label="Tasks closed per day, last 30 days" /> : <p className="py-10 text-center text-sm text-muted-foreground">No tasks closed in the last 30 days.</p> : <Skeleton className="h-36 w-full" />}
+            {stats.data ? closed30 ? <Columns data={closed.map((d) => ({ key: d.day, label: d.label, value: d.count }))} label="Tasks closed per day, last 30 days" /> : <StateView size="sm" icon={ActivityIcon} title="No tasks closed in the last 30 days" description="Closed tasks are charted here, a column per day." /> : <Skeleton className="h-36 w-full" />}
           </Card>
           <Card title="Agent spend per day" icon={<CoinsIcon />} action={<More to="/dashboard/usage">Usage</More>}>
             {!usage.data ? (
@@ -230,10 +231,7 @@ export function DashboardPage() {
             ) : reports ? (
               <Columns data={spendDays.map((d) => ({ key: d.day, label: d.label, value: d.count }))} label="Agent spend per day, last 14 days" format={(n) => money(n)} />
             ) : (
-              <div className="py-8 text-center">
-                <p className="text-sm font-medium">No spend reported yet</p>
-                <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">Costs come from what agents report after each turn (token counts priced per model). Agents on the latest TaskFlow MCP report automatically.</p>
-              </div>
+              <StateView size="sm" icon={CoinsIcon} title="No spend reported" description="Costs come from what agents report after each turn (token counts priced per model). Agents on the latest TaskFlow MCP report automatically." />
             )}
           </Card>
         </div>
@@ -269,7 +267,7 @@ export function DashboardPage() {
                 </div>
               </>
             ) : (
-              <p className="py-6 text-sm text-muted-foreground">No open tasks.</p>
+              <StateView size="sm" icon={CircleDotIcon} title="No open tasks" description="Everything on the board is closed, or nothing has been added yet." />
             )}
           </Card>
           <Card title="Time worked, last 30 days" icon={<ActivityIcon />}>
@@ -289,7 +287,7 @@ export function DashboardPage() {
                 ))}
               </ul>
             ) : (
-              <p className="py-6 text-sm text-muted-foreground">No tracked time yet. Time is counted from task sessions.</p>
+              <StateView size="sm" icon={UsersIcon} title="No tracked time" description="Time is counted from task sessions, as people and agents work on tasks." />
             )}
           </Card>
         </div>
@@ -332,7 +330,7 @@ export function DashboardPage() {
                 ))}
               </ul>
             ) : (
-              <p className="py-6 text-sm text-muted-foreground">Nothing is waiting on you.</p>
+              <StateView size="sm" icon={EyeIcon} title="Nothing is waiting on you" description="Reviews, questions and decisions that need you are listed here." />
             )}
           </Card>
           <Card title="Recent activity" icon={<ActivityIcon />} action={<More to="/activity">All activity</More>}>

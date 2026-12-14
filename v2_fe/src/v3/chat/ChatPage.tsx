@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { RoomConversation } from "./RoomConversation"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
-import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, ChevronRightIcon, EllipsisIcon, MessagesSquareIcon, MessageSquarePlusIcon, XIcon, SearchIcon, StarIcon, StarOffIcon, Trash2Icon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, ChevronRightIcon, EllipsisIcon, MessagesSquareIcon, MessageSquarePlusIcon, XIcon, SearchIcon, StarIcon, StarOffIcon, Trash2Icon, SearchXIcon } from "lucide-react"
 
 import { toast } from "sonner"
 
@@ -58,6 +58,7 @@ import { RoomIcon, type RoomLook } from "./room-icon"
 import { useDbRoomId } from "./use-db-room"
 import { linkedTaskIds, roomMembers, roomPowers } from "./room-logic"
 import { statusOf } from "../lib/task-status"
+import { StateView } from "../components/state-view"
 
 
 /// The chat page's right column (room details or a thread): slides in.
@@ -321,7 +322,11 @@ function ChatList({ rows, archived, favorites, onMark, onDelete, activeId, onOpe
               <ul className="space-y-0.5">{threads.map(threadItem)}</ul>
             </>
           ) : (
-            <p className="px-2.5 py-6 text-center text-xs text-muted-foreground">{q ? "Nothing matches." : "You aren't following any threads. Reply in one, or open it and choose Follow."}</p>
+            q ? (
+              <StateView size="sm" icon={SearchXIcon} title={`No followed thread matches “${query.trim()}”`} action={<Button size="sm" variant="outline" onClick={() => setQuery("")}>Clear search</Button>} />
+            ) : (
+              <StateView size="sm" icon={MessagesSquareIcon} title="You aren't following any threads" description="Reply in a thread, or open one and choose Follow, and it is listed here with its new replies." />
+            )
           )
         ) : null}
         {favored.length ? (
@@ -361,7 +366,15 @@ function ChatList({ rows, archived, favorites, onMark, onDelete, activeId, onOpe
             </CollapsibleContent>
           </Collapsible>
         ) : null}
-        {active !== "threads" && !favored.length && !rooms.length && !dms.length && !archivedRows.length ? <p className="px-2.5 py-6 text-center text-xs text-muted-foreground">{query || active !== "all" ? "Nothing matches." : "No conversations yet."}</p> : null}
+        {active !== "threads" && !favored.length && !rooms.length && !dms.length && !archivedRows.length ? (
+          query.trim() ? (
+            <StateView size="sm" icon={SearchXIcon} title={`No conversation matches “${query.trim()}”`} description="Search looks at names and the last message." action={<Button size="sm" variant="outline" onClick={() => setQuery("")}>Clear search</Button>} />
+          ) : active !== "all" ? (
+            <StateView size="sm" icon={MessagesSquareIcon} title={active === "unread" ? "Nothing unread" : active === "mentions" ? "No mentions waiting" : "No agent conversations"} description="You're caught up here." action={<Button size="sm" variant="outline" onClick={() => setFilter("all")}>Show all</Button>} />
+          ) : (
+            <StateView size="sm" icon={MessageSquarePlusIcon} title="No conversations yet" description="Message a person or an agent, or start a room for a piece of work." action={<Button size="sm" variant="outline" onClick={() => { setNewMode("direct"); setNewOpen(true) }}>New conversation</Button>} />
+          )
+        ) : null}
       </div>
     </div>
   )

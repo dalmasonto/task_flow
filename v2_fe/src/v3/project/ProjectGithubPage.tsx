@@ -21,6 +21,7 @@ import { useLoad } from "../lib/use-load"
 import { useWorkspace } from "../workspace"
 import { projectPowers } from "./project-logic"
 import { ProjectShell, Section } from "./ProjectShell"
+import { StateView } from "../components/state-view"
 
 function ToggleRow({ id, title, note, checked, disabled, onChange }: { id: string; title: string; note: string; checked: boolean; disabled: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -59,7 +60,7 @@ export function ProjectGithubPage() {
   return (
     <ProjectShell>
       {status.error && !s ? (
-        <p className="text-sm text-destructive">{status.error}</p>
+        <StateView tone="error" title="Couldn't load the GitHub connection" description={status.error} action={<Button size="sm" variant="outline" onClick={status.reload}>Try again</Button>} className="rounded-xl border" />
       ) : !s || !project ? (
         <Skeleton className="h-48 w-full rounded-xl" />
       ) : (

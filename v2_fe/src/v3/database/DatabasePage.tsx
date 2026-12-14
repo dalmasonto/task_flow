@@ -51,6 +51,7 @@ import { GroupDialog } from "./group-dialog"
 import { ModelEditor } from "./model-editor"
 import { ModelsPanel } from "./models-panel"
 import { RoomConversation } from "../chat/RoomConversation"
+import { StateView } from "../components/state-view"
 
 const NODE_TYPES = { table: DbTableNode, lane: DbLaneNode }
 
@@ -389,7 +390,7 @@ function DatabaseWorkspace({ project, reload }: { project: Project; reload: numb
         {/* MIDDLE: the schema map, or the open model's sample rows */}
         <main className="relative min-w-0 flex-1 bg-muted/30">
           {loadError ? (
-            <p className="p-8 text-sm text-destructive">{loadError}</p>
+            <StateView tone="error" title="Couldn't load the data model" description={loadError} className="h-full" />
           ) : tab === "schema" ? (
             doc.models.length === 0 && !draftNew ? (
               <Empty className="h-full">
@@ -796,7 +797,7 @@ function DbRoom({ projectId, project, onClose }: { projectId: number; project: P
         </Button>
       </div>
       {roomError ? (
-        <p className="p-4 text-sm text-destructive">{roomError}</p>
+        <StateView size="sm" tone="error" title="Couldn't open the database room" description={roomError} />
       ) : !chat || !room || chat.id !== `live:channel:${room.id}` ? (
         <p className="p-4 text-sm text-muted-foreground">Opening the database room…</p>
       ) : (
