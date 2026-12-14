@@ -796,9 +796,22 @@ function App() {
           case taskflowTables.agentChannels:
             applyRealtimeRow(event, await taskflowApi.get(taskflowTables.agentChannels, rowId), projectId)
             break
-          case taskflowTables.agentChannelMembers:
-            applyRealtimeRow(event, await taskflowApi.get(taskflowTables.agentChannelMembers, rowId), projectId)
+          case taskflowTables.agentChannelMembers: {
+            const member = await taskflowApi.get(taskflowTables.agentChannelMembers, rowId)
+            // #1505: a private room's own "created" event reaches me BEFORE I am
+            // on its roster, so that read is denied and dropped; my seat is the
+            // first event I am allowed to see. Take the room with it, or the
+            // member row lands on a channel the workspace doesn't hold and the
+            // room an agent just opened with me only appears after a reload.
+            try {
+              const channel = await taskflowApi.get(taskflowTables.agentChannels, member.channel)
+              applyRealtimeRow({ ...event, table: taskflowTables.agentChannels }, channel, projectId)
+            } catch (error) {
+              if (!isScopeDenial(error)) throw error
+            }
+            applyRealtimeRow(event, member, projectId)
             break
+          }
         }
       } catch (error) {
         // A denial means the row belongs to a channel this user is not on. That
