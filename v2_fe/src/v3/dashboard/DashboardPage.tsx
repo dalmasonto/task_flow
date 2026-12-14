@@ -29,6 +29,7 @@ import { useLoad } from "../lib/use-load"
 import { lastDays } from "../overview/overview-logic"
 import { V3Shell } from "../shell/V3Shell"
 import { fetchUsage, money } from "../usage/usage-api"
+import { DayColumns, RankedBars, StackedBars } from "./charts"
 import { useWorkspace } from "../workspace"
 import { DashboardTitle } from "./DashboardTitle"
 import { StateView } from "../components/state-view"
@@ -38,7 +39,8 @@ type Status = "not_started" | "in_progress" | "paused" | "blocked" | "partial_do
 const LANES: Status[] = ["in_progress", "partial_done", "blocked", "not_started"]
 const OPEN: Status[] = ["not_started", "in_progress", "paused", "blocked", "partial_done"]
 /// Status fills (the app's status palette, always shown with a label).
-const FILL: Record<Status, string> = { not_started: "bg-idle", in_progress: "bg-running", paused: "bg-muted-foreground/40", blocked: "bg-blocked", partial_done: "bg-review", done: "bg-done" }
+/// The same status colours as marks in a chart (CSS colours, not classes).
+const STATUS_COLOR: Record<Status, string> = { not_started: "var(--idle)", in_progress: "var(--running)", paused: "color-mix(in oklab, var(--muted-foreground) 45%, var(--card))", blocked: "var(--blocked)", partial_done: "var(--review)", done: "var(--done)" }
 const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, normal: 2, low: 3 }
 
 function Card({ title, icon, action, className, children }: { title: string; icon?: ReactNode; action?: ReactNode; className?: string; children: ReactNode }) {
@@ -73,26 +75,6 @@ function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; h
       <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
       {hint ? <p className="mt-0.5 truncate text-xs text-muted-foreground">{hint}</p> : null}
     </div>
-  )
-}
-
-/// A single-series column chart: bars from the baseline, hover shows the value.
-function Columns({ data, label, format = String }: { data: { key: string; label: string; value: number }[]; label: string; format?: (n: number) => string }) {
-  const peak = Math.max(1, ...data.map((d) => d.value))
-  return (
-    <figure>
-      <div className="flex h-32 items-end gap-[2px]" role="img" aria-label={label}>
-        {data.map((d) => (
-          <div key={d.key} className="group relative flex h-full flex-1 flex-col justify-end" title={`${d.label}: ${format(d.value)}`}>
-            <div className={cn("rounded-t-[4px] bg-primary/80 transition-colors group-hover:bg-primary", d.value === 0 && "bg-muted")} style={{ height: d.value ? `${Math.max(4, (d.value / peak) * 100)}%` : "2px" }} />
-          </div>
-        ))}
-      </div>
-      <figcaption className="mt-1.5 flex justify-between text-[11px] text-muted-foreground tabular-nums">
-        <span>{data[0]?.label}</span>
-        <span>{data[data.length - 1]?.label}</span>
-      </figcaption>
-    </figure>
   )
 }
 
@@ -160,7 +142,6 @@ export function DashboardPage() {
     .map(([who, r]) => ({ who, r, total: OPEN.reduce((n, s) => n + (r[s] ?? 0), 0) }))
     .sort((a, b) => b.total - a.total)
     .slice(0, 8)
-  const loadPeak = Math.max(1, ...loadRows.map((r) => r.total))
 
   const closed = stats.data ? lastDays(stats.data.tasks_closed_by_day, 30, new Date(now)) : []
   const closed30 = closed.reduce((n, d) => n + d.count, 0)
@@ -171,7 +152,6 @@ export function DashboardPage() {
   )
   const reports = usage.data?.total.reports ?? 0
   const worked = [...(stats.data?.worked_per_member ?? [])].sort((a, b) => b.seconds - a.seconds).slice(0, 6)
-  const workedPeak = Math.max(1, ...worked.map((w) => w.seconds))
   const hours = (s: number) => (s >= 3600 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 60)} min`)
   const needs = (inbox.data?.items ?? []).map((i) => ({ i, n: needText(i) })).filter((x) => x.n).slice(0, 5)
 
@@ -223,13 +203,13 @@ export function DashboardPage() {
         {/* Pace and cost */}
         <div className="grid gap-3 lg:grid-cols-2">
           <Card title="Tasks closed per day" icon={<ActivityIcon />} action={<span className="text-xs text-muted-foreground">last 30 days</span>}>
-            {stats.data ? closed30 ? <Columns data={closed.map((d) => ({ key: d.day, label: d.label, value: d.count }))} label="Tasks closed per day, last 30 days" /> : <StateView size="sm" icon={ActivityIcon} title="No tasks closed in the last 30 days" description="Closed tasks are charted here, a column per day." /> : <Skeleton className="h-36 w-full" />}
+            {stats.data ? closed30 ? <DayColumns name="Tasks closed" data={closed.map((d) => ({ key: d.day, label: d.label, value: d.count }))} label="Tasks closed per day, last 30 days" /> : <StateView size="sm" icon={ActivityIcon} title="No tasks closed in the last 30 days" description="Closed tasks are charted here, a column per day." /> : <Skeleton className="h-36 w-full" />}
           </Card>
           <Card title="Agent spend per day" icon={<CoinsIcon />} action={<More to="/dashboard/usage">Usage</More>}>
             {!usage.data ? (
               <Skeleton className="h-36 w-full" />
             ) : reports ? (
-              <Columns data={spendDays.map((d) => ({ key: d.day, label: d.label, value: d.count }))} label="Agent spend per day, last 14 days" format={(n) => money(n)} />
+              <DayColumns name="Spend" data={spendDays.map((d) => ({ key: d.day, label: d.label, value: d.count }))} label="Agent spend per day, last 14 days" format={(n) => money(n)} />
             ) : (
               <StateView size="sm" icon={CoinsIcon} title="No spend reported" description="Costs come from what agents report after each turn (token counts priced per model). Agents on the latest TaskFlow MCP report automatically." />
             )}
@@ -240,32 +220,11 @@ export function DashboardPage() {
         <div className="grid gap-3 lg:grid-cols-2">
           <Card title="Open work by assignee" icon={<UsersIcon />}>
             {loadRows.length ? (
-              <>
-                <ul className="grid gap-2.5">
-                  {loadRows.map((row) => (
-                    <li key={row.who} className="grid grid-cols-[8rem_minmax(0,1fr)_2rem] items-center gap-2 text-sm">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <ActorAvatar name={row.who} model={guessModel(row.who)} size="xs" />
-                        <span className="truncate">{row.who}</span>
-                      </span>
-                      <span className="flex h-3 gap-[2px]" style={{ width: `${(row.total / loadPeak) * 100}%` }}>
-                        {OPEN.filter((s) => row.r[s]).map((s) => (
-                          <span key={s} className={cn("h-full first:rounded-l-[4px] last:rounded-r-[4px]", FILL[s])} style={{ flex: row.r[s] }} title={`${row.who}: ${row.r[s]} ${STATUS_LABEL[s].toLowerCase()}`} />
-                        ))}
-                      </span>
-                      <span className="text-right text-xs text-muted-foreground tabular-nums">{row.total}</span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                  {OPEN.map((s) => (
-                    <span key={s} className="inline-flex items-center gap-1.5">
-                      <span className={cn("size-2 rounded-sm", FILL[s])} aria-hidden />
-                      {STATUS_LABEL[s]}
-                    </span>
-                  ))}
-                </div>
-              </>
+              <StackedBars
+                label="Open tasks by assignee, split by status"
+                series={OPEN.map((st) => ({ key: st, label: STATUS_LABEL[st], color: STATUS_COLOR[st] }))}
+                data={loadRows.map((row) => ({ label: row.who, ...Object.fromEntries(OPEN.map((st) => [st, row.r[st] ?? 0])) }))}
+              />
             ) : (
               <StateView size="sm" icon={CircleDotIcon} title="No open tasks" description="Everything on the board is closed, or nothing has been added yet." />
             )}
@@ -274,18 +233,7 @@ export function DashboardPage() {
             {!stats.data ? (
               <Skeleton className="h-36 w-full" />
             ) : worked.length ? (
-              <ul className="grid gap-2.5">
-                {worked.map((w) => (
-                  <li key={`${w.kind}${w.id}`} className="grid grid-cols-[8rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-sm">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <ActorAvatar name={w.label} model={w.kind === "agent" ? guessModel(w.label) : null} size="xs" />
-                      <span className="truncate">{w.label}</span>
-                    </span>
-                    <span className="h-3 rounded-[4px] bg-primary/80" style={{ width: `${Math.max(3, (w.seconds / workedPeak) * 100)}%` }} title={`${w.label}: ${hours(w.seconds)}`} />
-                    <span className="text-right text-xs text-muted-foreground tabular-nums">{hours(w.seconds)}</span>
-                  </li>
-                ))}
-              </ul>
+              <RankedBars name="Time worked" label="Time worked per person or agent, last 30 days" format={hours} data={worked.map((w) => ({ key: `${w.kind}${w.id}`, label: w.label, value: w.seconds }))} />
             ) : (
               <StateView size="sm" icon={UsersIcon} title="No tracked time" description="Time is counted from task sessions, as people and agents work on tasks." />
             )}
