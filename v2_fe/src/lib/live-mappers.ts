@@ -1070,6 +1070,8 @@ export function mapLiveChannelMessages(
       return {
         id: String(message.id),
         from: own ? "user" : message.sender_label,
+        sender: messageSender(message),
+        targets: messageTargets(message),
         to: channelTitle,
         time: formatMessageTime(message.created_at, "Live"),
         createdAt: message.created_at,
@@ -1091,6 +1093,30 @@ export function mapLiveChannelMessages(
     })
 }
 
+
+/// #1509: the row's sender as `{kind, id}`, or null when it names none (a
+/// system notice).
+export function messageSender(message: { sender_kind?: string | null; sender_user?: number | null; sender_agent?: number | null }): { kind: "user" | "agent"; id: number } | null {
+  if (message.sender_kind === "agent" && message.sender_agent != null) return { kind: "agent", id: message.sender_agent }
+  if (message.sender_kind === "user" && message.sender_user != null) return { kind: "user", id: message.sender_user }
+  return null
+}
+
+/// #1509: who a row is addressed to. `targets` is a JSON string of
+/// `{kind, id}`; rows older than it carry only `target_agent`.
+export function messageTargets(message: { targets?: string | null; target_agent?: number | null }): { kind: "user" | "agent"; id: number }[] {
+  let parsed: unknown
+  try {
+    parsed = message.targets ? JSON.parse(message.targets) : null
+  } catch {
+    parsed = null
+  }
+  const out = Array.isArray(parsed)
+    ? parsed.flatMap((t) => (t && (t.kind === "user" || t.kind === "agent") && Number.isInteger(t.id) ? [{ kind: t.kind as "user" | "agent", id: t.id as number }] : []))
+    : []
+  if (!out.length && message.target_agent != null) out.push({ kind: "agent", id: message.target_agent })
+  return out
+}
 
 export function liveChannelStatus(channel: TaskflowWorkspace["agentChannels"][number]) {
   if (channel.archived) return "Archived"

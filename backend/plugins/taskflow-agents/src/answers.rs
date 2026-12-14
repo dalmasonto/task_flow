@@ -33,7 +33,7 @@ use crate::models::{
     TaskflowMessageAnswer, TaskflowMessagePriority, taskflow_agent_channel, taskflow_agent_message,
     taskflow_message_answer,
 };
-use crate::questions::{self, Question, QuestionSet};
+use crate::questions::{self, AnswerBy, Question, QuestionSet};
 
 pub(crate) type ApiError = (StatusCode, Json<Value>);
 pub(crate) type Reply = Result<Response, ApiError>;
@@ -146,8 +146,14 @@ fn targets_of(message: &TaskflowAgentMessage) -> Vec<MessageTarget> {
 }
 
 /// The answering rules (module doc). `Err` is a 403 naming why.
-fn may_answer(message: &TaskflowAgentMessage, who: &Answerer) -> Result<(), ApiError> {
+fn may_answer(message: &TaskflowAgentMessage, set: &QuestionSet, who: &Answerer) -> Result<(), ApiError> {
     let targets = targets_of(message);
+    // #1509: the set's own say on who answers comes first.
+    match (set.answer_by, who) {
+        (Some(AnswerBy::People), Answerer::Agent { .. }) => return Err(err(StatusCode::FORBIDDEN, "people_only")),
+        (Some(AnswerBy::Agents), Answerer::User { .. }) => return Err(err(StatusCode::FORBIDDEN, "agents_only")),
+        _ => {}
+    }
     match who {
         Answerer::User { id, .. } => {
             if message.sender_kind == TaskflowChannelMemberKind::User
@@ -166,7 +172,15 @@ fn may_answer(message: &TaskflowAgentMessage, who: &Answerer) -> Result<(), ApiE
             {
                 return Err(err(StatusCode::FORBIDDEN, "own_question"));
             }
-            if !targets.iter().any(|t| t.kind == "agent" && t.id == *id) {
+            let named: Vec<i64> = targets.iter().filter(|t| t.kind == "agent").map(|t| t.id).collect();
+            // Unsaid: only an agent the message is addressed to. `anyone`: any
+            // agent. `agents`: the named ones, or any when none is named.
+            let open_to_agents = match set.answer_by {
+                Some(AnswerBy::Anyone) => true,
+                Some(AnswerBy::Agents) => named.is_empty(),
+                _ => false,
+            };
+            if !open_to_agents && !named.contains(id) {
                 return Err(err(StatusCode::FORBIDDEN, "not_a_target"));
             }
         }
@@ -234,7 +248,7 @@ async fn submit(
     input: AnswerInput,
 ) -> Result<Value, ApiError> {
     let set = question_set(&message)?;
-    may_answer(&message, &who)?;
+    may_answer(&message, &set, &who)?;
     if input.answers.is_empty() {
         return Err(bad("answers", "answer at least one question"));
     }

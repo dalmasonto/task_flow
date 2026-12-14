@@ -295,3 +295,66 @@ async fn a_multiline_text_answer_cannot_forge_an_extra_reply_line() {
     // The stored answer keeps its line breaks; only the reply is flattened.
     assert_eq!(state["answers"]["notes"]["value"], forged.trim());
 }
+
+// #1509: a question set may say who answers it. Left unsaid, it is people plus
+// the agents the message is addressed to (the rule above). `people` shuts
+// every agent out, addressed or not; `agents` shuts people out; `anyone`
+// lets an unaddressed agent in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_set_can_say_who_answers_it() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let room = seed_channel_of_kind(project, TaskflowChannelKind::Project).await;
+    let (asker_key, _) = mint_agent(&app, project, "Asker").await;
+    let (peer_key, peer) = mint_agent(&app, project, "Peer").await;
+    let person = app.create_user().await;
+    make_active_project_member(project, person).await;
+
+    let ask = |answer_by: &'static str, targets: Value| {
+        let app = &app;
+        let asker_key = &asker_key;
+        async move {
+            let mut questions = set();
+            questions["answer_by"] = json!(answer_by);
+            let posted = app
+                .post_as_agent(asker_key, "/api/taskflow/agents/agent/messages", json!({ "channel": room, "body_markdown": "Quick call.", "questions": questions, "targets": targets }))
+                .await;
+            assert_eq!(posted.status(), 200, "{}", posted.text());
+            posted.json().await["id"].as_i64().unwrap()
+        }
+    };
+    let as_peer = |id: i64| {
+        let app = &app;
+        let peer_key = &peer_key;
+        async move { app.post_as_agent(peer_key, &format!("/api/taskflow/agents/messages/{id}/answers"), json!({ "answers": { "ship": true } })).await }
+    };
+    let as_person = |id: i64| {
+        let app = &app;
+        async move { app.post_as(person, &format!("/api/taskflow/messages/{id}/answers"), json!({ "answers": { "ship": true } })).await }
+    };
+
+    // people: an agent may not, even one the message is addressed to.
+    let q = ask("people", json!([{ "kind": "agent", "id": peer }])).await;
+    let refused = as_peer(q).await;
+    assert_eq!(refused.status(), 403, "{}", refused.text());
+    assert_eq!(refused.json().await["error"], "people_only");
+    assert_eq!(as_person(q).await.status(), 201);
+
+    // agents: a person may not; any agent in the room may when none is named.
+    let q = ask("agents", json!([])).await;
+    let refused = as_person(q).await;
+    assert_eq!(refused.status(), 403, "{}", refused.text());
+    assert_eq!(refused.json().await["error"], "agents_only");
+    assert_eq!(as_peer(q).await.status(), 201);
+
+    // anyone: an agent nobody addressed may answer, and so may a person.
+    let q = ask("anyone", json!([])).await;
+    assert_eq!(as_peer(q).await.status(), 201);
+    assert_eq!(as_person(q).await.status(), 201);
+
+    // Unknown value: refused on send, naming the field.
+    let mut bad = set();
+    bad["answer_by"] = json!("nobody");
+    let posted = app.post_as_agent(&asker_key, "/api/taskflow/agents/agent/messages", json!({ "channel": room, "body_markdown": "x", "questions": bad })).await;
+    assert_eq!(posted.status(), 400, "{}", posted.text());
+}

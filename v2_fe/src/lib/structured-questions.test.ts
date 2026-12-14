@@ -7,6 +7,7 @@ import {
   missingRequired,
   parseQuestionSet,
   questionState,
+  replyAnswers,
   type QuestionSet,
 } from "./structured-questions"
 import type { AgentMessage } from "./workspace-view"
@@ -129,5 +130,47 @@ describe("questionState", () => {
   it("ignores replies that point at other messages", () => {
     const reply = message({ id: "11", from: "user", replyTo: { id: "9", from: "Claude", excerpt: "…" } })
     expect(questionState(question, [question, reply])).toBe("open")
+  })
+})
+
+describe("who may answer a question (#1509)", () => {
+  const message = (overrides: Partial<AgentMessage> & { id: string }): AgentMessage =>
+    ({ from: "Claude", body: "", status: "posted", time: "", ...overrides }) as AgentMessage
+  const quote = { id: "10", from: "Claude", excerpt: "…" }
+  const withBy = (answer_by?: string) => JSON.stringify({ ...JSON.parse(SET_JSON), ...(answer_by ? { answer_by } : {}) })
+  const ask = (answer_by?: string, targets: AgentMessage["targets"] = []) =>
+    message({ id: "10", sender: { kind: "agent", id: 3 }, targets, questions: withBy(answer_by) })
+  const fromAgent = (id: number) => message({ id: "11", from: "codex", sender: { kind: "agent", id }, replyTo: quote })
+  const fromMe = message({ id: "12", from: "user", sender: { kind: "user", id: 1 }, replyTo: quote })
+  const fromPerson = message({ id: "13", from: "kamau", sender: { kind: "user", id: 6 }, replyTo: quote })
+
+  it("another agent's reply no longer closes a question meant for a person", () => {
+    const q = ask()
+    expect(questionState(q, [q, fromAgent(4)])).toBe("open")
+    expect(questionState(q, [q, fromAgent(4), fromMe])).toBe("answered")
+    expect(questionState(q, [q, fromPerson])).toBe("answered")
+  })
+
+  it("an agent the question is addressed to may answer it, unless it says people", () => {
+    const addressed = ask(undefined, [{ kind: "agent", id: 4 }])
+    expect(questionState(addressed, [addressed, fromAgent(4)])).toBe("answered")
+    expect(questionState(addressed, [addressed, fromAgent(5)])).toBe("open")
+    const peopleOnly = ask("people", [{ kind: "agent", id: 4 }])
+    expect(questionState(peopleOnly, [peopleOnly, fromAgent(4)])).toBe("open")
+  })
+
+  it("agents: any agent when none is named, never a person; anyone: either", () => {
+    const agents = ask("agents")
+    expect(questionState(agents, [agents, fromMe])).toBe("open")
+    expect(questionState(agents, [agents, fromAgent(4)])).toBe("answered")
+    const anyone = ask("anyone")
+    expect(questionState(anyone, [anyone, fromAgent(4)])).toBe("answered")
+    expect(questionState(anyone, [anyone, fromMe])).toBe("answered")
+  })
+
+  it("the asker's own reply never answers it, and my unsent reply is mine", () => {
+    const q = ask("anyone")
+    expect(replyAnswers(parseQuestionSet(q.questions), q, fromAgent(3))).toBe(false)
+    expect(replyAnswers(parseQuestionSet(q.questions), q, message({ id: "pending", from: "user", replyTo: quote }))).toBe(true)
   })
 })

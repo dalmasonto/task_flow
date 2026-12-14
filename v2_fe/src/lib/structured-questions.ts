@@ -29,7 +29,12 @@ export type QuestionSet = {
   questions: StructuredQuestion[]
   submitLabel?: string
   cancelLabel?: string
+  /// #1509: who may answer. Absent: people, plus the agents the message is
+  /// addressed to (the server's rule).
+  answerBy?: AnswerBy
 }
+
+export type AnswerBy = "people" | "agents" | "anyone"
 
 /// Prefix of the cancellation message, so the chat can tell a cancelled
 /// question from an answered one. The agent reads the same sentence.
@@ -95,6 +100,7 @@ export function parseQuestionSet(raw: unknown): QuestionSet | null {
     questions,
     submitLabel: typeof record.submit_label === "string" ? record.submit_label : undefined,
     cancelLabel: typeof record.cancel_label === "string" ? record.cancel_label : undefined,
+    answerBy: record.answer_by === "people" || record.answer_by === "agents" || record.answer_by === "anyone" ? record.answer_by : undefined,
   }
 }
 
@@ -141,12 +147,46 @@ export function isCancelBody(body: string): boolean {
 
 export type QuestionState = "open" | "answered" | "cancelled"
 
+/// #1509: may this reply stand as the question's answer? The same rule the
+/// server applies to in-place answers. Before it, ANY reply closed the
+/// question, so another agent chiming in marked it answered while the asker
+/// was still waiting on a person.
+///
+/// - `people`: a person. `agents`: an agent the question is addressed to (any
+///   agent when it names none). `anyone`: either.
+/// - Unsaid: a person, or an agent the question is addressed to.
+/// - The asker's own reply never answers it; a reply with no known sender (an
+///   optimistic bubble) is mine.
+export function replyAnswers(set: QuestionSet | null, question: AgentMessage, reply: AgentMessage): boolean {
+  const sender = reply.sender ?? null
+  const kind: "user" | "agent" | null = reply.from === "user" ? "user" : (sender?.kind ?? null)
+  // An older row shape that names no sender: keep the old reading.
+  if (kind == null) return true
+  if (sender && question.sender && sender.kind === question.sender.kind && sender.id === question.sender.id) return false
+  const by = set?.answerBy
+  if (by === "anyone") return true
+  if (kind === "user") return by !== "agents"
+  if (by === "people") return false
+  const named = (question.targets ?? []).filter((t) => t.kind === "agent").map((t) => t.id)
+  if (by === "agents" && named.length === 0) return true
+  return sender != null && named.includes(sender.id)
+}
+
+/// Whether a PERSON may answer this set at all (the card hides its Answer
+/// button otherwise).
+export function peopleMayAnswer(set: QuestionSet | null): boolean {
+  return set?.answerBy !== "agents"
+}
+
 /// A question's state, derived from the thread itself — no extra field, no
 /// extra write (the owner's "no new infra"): a reply to the question message
-/// answers it, and one that opens with the cancel sentence cancels it.
+/// from someone who may answer it answers it, and one that opens with the
+/// cancel sentence cancels it.
 export function questionState(question: AgentMessage, messages: AgentMessage[]): QuestionState {
+  const set = parseQuestionSet(question.questions)
   for (const message of messages) {
     if (message.replyTo?.id !== question.id) continue
+    if (!replyAnswers(set, question, message)) continue
     return isCancelBody(message.body) ? "cancelled" : "answered"
   }
   return "open"

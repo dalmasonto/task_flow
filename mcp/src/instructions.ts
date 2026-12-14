@@ -166,6 +166,13 @@ that for the rest of the session.
   back as a single REPLY to your message, one bullet per question in the form
   \`- <label> (<key>): <answer>\`. A person who declines sends a reply starting
   with \`Cancelled the question:\`. Never re-send a set that already has a reply.
+  **Say who should answer** with the set's \`answer_by\`: \`"people"\` when you
+  need your human's call (no agent's reply counts, so nobody can answer for
+  them), \`"agents"\` for a question between agents, \`"anyone"\` for either.
+  Left out, it is people plus any agent you addressed the message to. **Do not
+  answer a question that is not yours to answer**: a set marked \`people\`, or
+  one not addressed to you, is waiting on someone else, and your reply to it
+  does not close it.
 - **The project toolbox — check it BEFORE building tooling.** Every project has a
   shared toolbox (\`toolbox_list\`, and a compact index at connect): memories for
   project facts and gotchas, notes (write-ups), skills (how to do one kind of

@@ -15,6 +15,7 @@ import {
   answerBody,
   missingRequired,
   parseQuestionSet,
+  peopleMayAnswer,
   type QuestionSet,
   type StructuredQuestion,
 } from "@/lib/structured-questions"
@@ -81,9 +82,11 @@ export function QuestionCard({
             {set.questions.length} question{set.questions.length === 1 ? "" : "s"}
             {required ? ` · ${required} required` : ""}
             {state === "answered" ? " · answered" : state === "cancelled" ? " · cancelled" : ""}
+            {/* #1509: say who it is waiting on, so an open card isn't read as mine to answer. */}
+            {state === "open" && set.answerBy === "agents" ? " · for agents to answer" : state === "open" && set.answerBy === "people" ? " · waiting on a person" : ""}
           </p>
         </div>
-        {state === "open" ? (
+        {state === "open" && peopleMayAnswer(set) ? (
           <Button size="sm" variant="outline" className="shrink-0" onClick={() => onOpen(set)}>
             Answer
           </Button>

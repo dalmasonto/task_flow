@@ -109,6 +109,12 @@ export type StagedFile = {
 export type AgentMessage = {
   id: string
   from: string
+  /// #1509: who sent it, when the server row says (absent on optimistic
+  /// bubbles, which are always mine). Decides whether a reply may count as
+  /// the answer to a question.
+  sender?: { kind: "user" | "agent"; id: number } | null
+  /// #1509: who the message is addressed to (the row's computed targets).
+  targets?: { kind: "user" | "agent"; id: number }[]
   to?: string
   time: string
   /// Raw ISO timestamp from `message.created_at` — used for calendar-date

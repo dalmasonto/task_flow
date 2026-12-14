@@ -73,6 +73,19 @@ pub struct Question {
     pub max_select: Option<usize>,
 }
 
+/// #1509: who may answer a question set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnswerBy {
+    /// People only: no agent, even one the message is addressed to.
+    People,
+    /// Agents only: the ones the message is addressed to, or any agent in the
+    /// room when it names none.
+    Agents,
+    /// Any person or agent who can see the message.
+    Anyone,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuestionSet {
     /// The dialog's heading ("Which direction should pricing take?").
@@ -83,6 +96,11 @@ pub struct QuestionSet {
     pub submit_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancel_label: Option<String>,
+    /// #1509: who may answer. Absent (the default): people, plus the agents the
+    /// message is addressed to. Without it another agent's reply could stand
+    /// in for the person the asker was waiting on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_by: Option<AnswerBy>,
 }
 
 /// Parse and normalise a question set. `Ok(json)` is the canonical JSON to

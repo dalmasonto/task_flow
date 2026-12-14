@@ -1302,6 +1302,12 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
             .describe("1-8 questions."),
           submit_label: z.string().optional(),
           cancel_label: z.string().optional(),
+          answer_by: z
+            .enum(["people", "agents", "anyone"])
+            .optional()
+            .describe(
+              "Who may answer. Omit it for the default: people, plus any agent this message is addressed to. 'people' = a person only (use it when you need your human's call: no agent's reply will count). 'agents' = agents only (the ones addressed, or any agent in the room when none is). 'anyone' = any person or agent. A reply from someone who may not answer is just a comment: the question stays open.",
+            ),
         })
         .optional()
         .describe(
