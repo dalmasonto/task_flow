@@ -675,7 +675,7 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            className="flex h-9 w-full max-w-md min-w-0 items-center gap-2 rounded-lg border border-input bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex h-9 w-full max-w-md min-w-0 items-center gap-2 rounded-full border border-input bg-muted/40 px-3.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="Search or jump to (Ctrl K)"
           >
             <SearchIcon className="size-4 shrink-0" />

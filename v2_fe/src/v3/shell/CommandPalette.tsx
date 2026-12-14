@@ -59,14 +59,16 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         <DialogTitle className="sr-only">Search</DialogTitle>
         <DialogDescription className="sr-only">Search tasks, agents and pages, or run an action</DialogDescription>
       <Command className="rounded-none bg-transparent p-0">
-        <div className="flex items-center gap-2 border-b border-border px-4">
-          <SearchIcon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+        {/* The same pill as the header's search and the Toolbox's. */}
+        <div className="border-b border-border p-3">
+        <div className="flex items-center gap-2 rounded-full border border-input bg-muted/40 px-4 focus-within:border-ring">
+          <SearchIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <CommandPrimitive.Input
             ref={input}
             value={query}
             onValueChange={setQuery}
             placeholder="Search tasks, agents and pages, or type a command…"
-            className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
+            className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
           />
           {query ? (
             <button
@@ -80,9 +82,10 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               Clear
             </button>
           ) : null}
-          <button type="button" onClick={() => setOpen(false)} aria-label="Close search" title="Close (Esc)" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+          <button type="button" onClick={() => setOpen(false)} aria-label="Close search" title="Close (Esc)" className="-mr-2 rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
             <XIcon className="size-4" />
           </button>
+        </div>
         </div>
         <CommandList className="max-h-[min(30rem,65vh)] p-2">
           <CommandEmpty>Nothing matches. Try a task number like #721.</CommandEmpty>

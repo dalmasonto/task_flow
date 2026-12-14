@@ -674,23 +674,25 @@ function EntryList({ entries, kind, total, query, selected, onSelect, onClearQue
       />
     )
   return (
-    <ul className="grid gap-1">
+    // minmax(0,1fr): the one column may shrink below its longest name, so a
+    // long entry name truncates instead of widening the panel.
+    <ul className="grid grid-cols-[minmax(0,1fr)] gap-1">
       {entries.map((e) => {
         const label = statusLabel(e.status)
         const failing = e.kind === "script" && e.last_run_at && !e.last_run_ok
         return (
-          <li key={e.name}>
+          <li key={e.name} className="min-w-0">
             <button
               type="button"
               onClick={() => onSelect(e.name)}
               aria-current={selected === e.name || undefined}
-              className={cn("grid w-full gap-0.5 rounded-lg px-3 py-2 text-left hover:bg-muted", selected === e.name && "bg-muted", e.status === "deprecated" && "opacity-60")}
+              className={cn("grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 rounded-lg px-3 py-2 text-left hover:bg-muted", selected === e.name && "bg-muted", e.status === "deprecated" && "opacity-60")}
             >
-              <span className="flex items-center gap-2">
-                <span className="truncate font-mono text-sm font-medium">{e.name}</span>
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 truncate font-mono text-sm font-medium" title={e.name}>{e.name}</span>
                 <span className="ml-auto shrink-0 text-xs text-muted-foreground">{label ?? `v${e.version}`}</span>
               </span>
-              <span className="line-clamp-2 text-xs text-muted-foreground">{e.description}</span>
+              <span className="line-clamp-2 text-xs break-words text-muted-foreground">{e.description}</span>
               {failing ? <span className="text-xs font-medium text-destructive">Last run failed</span> : null}
             </button>
           </li>
@@ -724,72 +726,84 @@ export function ToolboxPage() {
   }
 
   return (
-    <V3Shell
-      title="Toolbox"
-      actions={
-        <>
-          <Button size="sm" onClick={() => setNewOpen(true)} disabled={projectId == null}>
-            <PlusIcon />
-            New entry
-          </Button>
-          <Button size="sm" variant="outline" onClick={index.reload} disabled={index.loading} title="The toolbox also refreshes itself every few seconds">
-            <RefreshCwIcon className={index.loading ? "animate-spin" : undefined} />
-            Refresh
-          </Button>
-        </>
-      }
-    >
-      {index.error && !index.data ? (
-        <StateView
-          size="lg"
-          tone="error"
-          title="Couldn't load the toolbox"
-          description={index.error}
-          action={
-            <Button size="sm" variant="outline" onClick={index.reload}>
-              Try again
+    <V3Shell title="Toolbox" flush>
+      {/* #1510: a fixed page. The header (search, New entry, Refresh) and the
+          kind tabs stay put; the list and the open entry each scroll on
+          their own. */}
+      <div className="flex h-full min-h-0 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4">
+          <h1 className="sr-only">Toolbox</h1>
+          <InputGroup className="h-9 w-auto max-w-md min-w-0 flex-1 basis-0 rounded-full bg-muted/40">
+            <InputGroupAddon className="pl-3.5">
+              <SearchIcon />
+            </InputGroupAddon>
+            <InputGroupInput placeholder={`Search ${KIND_META[kind].label.toLowerCase()} in the toolbox`} aria-label="Search the toolbox" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </InputGroup>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <Button size="sm" onClick={() => setNewOpen(true)} disabled={projectId == null}>
+              <PlusIcon />
+              <span className="hidden sm:inline">New entry</span>
             </Button>
-          }
-        />
-      ) : !index.data ? (
-        <div className="grid gap-4" aria-label="Loading the toolbox" aria-busy>
-          <Skeleton className="h-[60px] w-full rounded-xl" />
-          <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
-            <div className="grid content-start gap-2">
-              {Array.from({ length: 5 }, (_, i) => (
-                <Skeleton key={i} className="h-14 w-full rounded-lg" />
-              ))}
-            </div>
-            <Skeleton className="hidden h-96 w-full rounded-xl lg:block" />
+            <Button size="sm" variant="outline" onClick={index.reload} disabled={index.loading} title="The toolbox also refreshes itself every few seconds">
+              <RefreshCwIcon className={index.loading ? "animate-spin" : undefined} />
+              <span className="hidden sm:inline">Refresh</span>
+            </Button>
           </div>
-        </div>
-      ) : !entries.length ? (
-        <StateView
-          size="lg"
-          icon={WrenchIcon}
-          title="Nothing saved yet"
-          description="When an agent learns a project fact or builds a script that works, it saves it here, so the next agent starts from it instead of rediscovering it."
-          action={
-            <>
-              <Button size="sm" onClick={() => setNewOpen(true)}>
-                <PlusIcon />
-                New entry
-              </Button>
-              <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/chat" />}>
-                Open chat
-              </Button>
-            </>
-          }
-        >
-          <p className="mb-2 text-sm font-medium">Or ask an agent to start. Paste this into its chat:</p>
-          <CopyBlock label="Prompt" text={STARTER_PROMPT} />
-        </StateView>
-      ) : (
-        <div className="grid gap-4">
-          {/* The kinds, as tabs across the top (60px tall): icon, name, what
-              it holds, and how many. */}
-          <div className={cn("flex flex-col gap-3 lg:flex-row lg:items-center", selected && "hidden lg:flex")}>
-            <div role="tablist" aria-label="Toolbox kinds" className="flex h-[60px] min-w-0 flex-1 items-stretch gap-1 overflow-x-auto rounded-xl border bg-card p-1">
+        </header>
+        {index.error && !index.data ? (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <StateView
+              size="lg"
+              tone="error"
+              title="Couldn't load the toolbox"
+              description={index.error}
+              action={
+                <Button size="sm" variant="outline" onClick={index.reload}>
+                  Try again
+                </Button>
+              }
+            />
+          </div>
+        ) : !index.data ? (
+          <div className="grid min-h-0 flex-1 content-start gap-4 overflow-hidden p-4" aria-label="Loading the toolbox" aria-busy>
+            <Skeleton className="h-[60px] w-full rounded-xl" />
+            <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
+              <div className="grid content-start gap-2">
+                {Array.from({ length: 5 }, (_, i) => (
+                  <Skeleton key={i} className="h-14 w-full rounded-lg" />
+                ))}
+              </div>
+              <Skeleton className="hidden h-96 w-full rounded-xl lg:block" />
+            </div>
+          </div>
+        ) : !entries.length ? (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <StateView
+              size="lg"
+              icon={WrenchIcon}
+              title="Nothing saved yet"
+              description="When an agent learns a project fact or builds a script that works, it saves it here, so the next agent starts from it instead of rediscovering it."
+              action={
+                <>
+                  <Button size="sm" onClick={() => setNewOpen(true)}>
+                    <PlusIcon />
+                    New entry
+                  </Button>
+                  <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/chat" />}>
+                    Open chat
+                  </Button>
+                </>
+              }
+            >
+              <p className="mb-2 text-sm font-medium">Or ask an agent to start. Paste this into its chat:</p>
+              <CopyBlock label="Prompt" text={STARTER_PROMPT} />
+            </StateView>
+          </div>
+        ) : (
+          <>
+            {/* The kinds, as tabs (60px tall): icon, name, what it holds, how many. */}
+            <div className={cn("min-w-0 shrink-0 px-4 pt-4", selected && "hidden lg:block")}>
+              <div role="tablist" aria-label="Toolbox kinds" className="flex h-[60px] min-w-0 flex-1 items-stretch gap-1 overflow-x-auto rounded-xl border bg-card p-1">
               {KIND_ORDER.map((k) => {
                 const meta = KIND_META[k]
                 const on = k === kind
@@ -817,36 +831,29 @@ export function ToolboxPage() {
                 )
               })}
             </div>
-            <InputGroup className="lg:w-72">
-              <InputGroupAddon>
-                <SearchIcon />
-              </InputGroupAddon>
-              <InputGroupInput placeholder={`Search ${KIND_META[kind].label.toLowerCase()}`} aria-label="Search the toolbox" value={query} onChange={(e) => setQuery(e.target.value)} />
-            </InputGroup>
-          </div>
-          <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
-            <aside className={cn("min-w-0 content-start rounded-xl border bg-card p-1.5", selected ? "hidden lg:block" : "block")}>
-              <EntryList entries={visible} kind={kind} total={counts[kind]} query={query} selected={selected} onSelect={select} onClearQuery={() => setQuery("")} onNew={() => setNewOpen(true)} />
-            </aside>
-            <div className={cn("min-w-0", !selected && "hidden lg:block")}>
-              {selected && projectId != null ? (
-                <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
-                  <EntryDetail key={selected} projectId={projectId} name={selected} stamp={stampOf(entries, selected)} onBack={() => select(null)} onChanged={index.reload} />
-                </div>
-              ) : (
-                <div className="rounded-xl border bg-card shadow-xs">
+            </div>
+            <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-4 p-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
+              <aside aria-label={KIND_META[kind].label} className={cn("min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl border bg-card p-1.5", selected ? "hidden lg:block" : "block")}>
+                <EntryList entries={visible} kind={kind} total={counts[kind]} query={query} selected={selected} onSelect={select} onClearQuery={() => setQuery("")} onNew={() => setNewOpen(true)} />
+              </aside>
+              <div className={cn("min-h-0 min-w-0 overflow-y-auto overscroll-contain rounded-xl border bg-card shadow-xs", !selected && "hidden lg:block")}>
+                {selected && projectId != null ? (
+                  <div className="p-5 sm:p-6">
+                    <EntryDetail key={selected} projectId={projectId} name={selected} stamp={stampOf(entries, selected)} onBack={() => select(null)} onChanged={index.reload} />
+                  </div>
+                ) : (
                   <StateView
                     icon={KIND_META[kind].icon}
                     title={counts[kind] ? `Pick a ${KIND_META[kind].one} to read it` : `No ${KIND_META[kind].label.toLowerCase()} to read yet`}
                     description="Agents load these with toolbox_list and toolbox_get before they work. Agents write here with toolbox_save."
-                    className="min-h-72"
+                    className="h-full min-h-72"
                   />
-                </div>
-              )}
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </div>
       {projectId != null ? (
         <EntryFormDialog
           key={newOpen ? "new-open" : "new-closed"}

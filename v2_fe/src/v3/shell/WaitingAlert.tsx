@@ -40,7 +40,9 @@ export function WaitingAlert({ waiting }: { waiting: WaitingPrompt[] }) {
           <span className="relative inline-flex size-2.5 rounded-full bg-destructive ring-2 ring-background" />
         </span>
         <MessageCircleQuestionIcon className="size-4" aria-hidden />
-        <span className="tabular-nums">{waitingLabel(waiting)}</span>
+        {/* The count alone on a phone, where the header has no room to spare. */}
+        <span className="tabular-nums sm:hidden">{waiting.length}</span>
+        <span className="hidden tabular-nums sm:inline">{waitingLabel(waiting)}</span>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(24rem,calc(100vw-2rem))] gap-0 p-0">
         <div className="border-b border-border px-3 py-2.5">
