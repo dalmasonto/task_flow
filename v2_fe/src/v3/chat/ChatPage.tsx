@@ -457,16 +457,21 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
     // wait for THAT project's rooms: against the one being left, the agent
     // isn't found and the request would be dropped.
     if (!agentParam || handledAgent.current === agentParam || !live?.agentChannelsLoaded || live.project.id !== liveId(project.id)) return
-    handledAgent.current = agentParam
     const id = Number(agentParam)
     const existing = directChats.find((c) => c.liveAgentId === id)
     const agent = live.agents.find((a) => a.id === id)
+    // Rooms and agents arrive in separate reads. Right after a project switch
+    // the rooms can be in while the agents are not, and then neither lookup
+    // finds anything: wait for the agents instead of dropping the request
+    // (it used to land in the project room about one time in two).
+    if (!existing && !agent && live.agents.length === 0) return
+    handledAgent.current = agentParam
     params.delete("agent")
     setParams(params, { replace: true })
     if (existing) open(existing.id)
     else if (agent) void createConversation("direct", agent.display_name, [{ kind: "agent", agent: id }])
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per ?agent= value; the ref guards repeats
-  }, [agentParam, live?.agentChannelsLoaded, live?.project.id, project.id, directChats])
+  }, [agentParam, live?.agentChannelsLoaded, live?.project.id, live?.agents.length, project.id, directChats])
 
   // ?channel=<id>[&msg=<id>] (inbox items, links that only know the channel):
   // open whichever room or DM that channel is, keeping ?msg= for the jump.
