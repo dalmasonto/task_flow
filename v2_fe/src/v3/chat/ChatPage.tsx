@@ -23,6 +23,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
 import { useIsBelowLg } from "@/hooks/use-mobile"
 import { chatIdToSlug, findPublicRoomChat, isAgentOnline, liveId, mapLiveTerminalSessions, pickTerminalSession, slugToChatId, upsertById } from "@/lib/live-mappers"
+import { loadMeta, saveMeta } from "@/lib/local-cache"
 import { createTaskflowChannel, deleteDirectChannel, setChannelArchived } from "@/lib/taskflow-api"
 import type { Project } from "@/lib/workspace-view"
 import { cn } from "@/lib/utils"
@@ -34,7 +35,7 @@ import { timeAgo } from "../lib/time"
 import { V3Shell } from "../shell/V3Shell"
 import { seedTaskFrom } from "../tasks/task-seed"
 import { useWorkspace } from "../workspace"
-import { byRecent, canDeleteRow, chatRow, filterChats, followLine, listTime, rowBadge, rowIdsWhere, withMentions, type ChatFilter, type ChatRow } from "./chat-logic"
+import { byRecent, canDeleteRow, chatRow, defaultChatId, filterChats, followLine, lastChatKey, listTime, rowBadge, rowIdsWhere, withMentions, type ChatFilter, type ChatRow } from "./chat-logic"
 import { useChatSummary } from "./use-chat-summary"
 import { useTypers } from "./use-typing"
 import { typingText } from "@/lib/typing"
@@ -365,6 +366,10 @@ function ChatList({ rows, archived, favorites, onMark, onDelete, activeId, onOpe
   )
 }
 
+/// #1504: the project whose rooms Chat last showed, across remounts, to tell
+/// a project switch from a fresh load.
+let shownProject: string | null = null
+
 function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title: ReactNode) => void }) {
   const navigate = useNavigate()
   const detail = useDetail()
@@ -490,15 +495,52 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per ?user= value; the ref guards repeats
   }, [userParam, live?.agentChannelsLoaded, directChats])
 
-  // Desktop with no conversation chosen: open the project room, as v2 does.
-  // The query string goes along: ?new=room from the sidebar's + must survive
-  // this redirect, or the new-conversation panel opens and closes at once.
+  // #1504: the conversation I last had open, per project, kept in Dexie.
+  // `undefined` until this project's value has been read.
+  const userId = currentUser?.id ?? null
+  const [remembered, setRemembered] = useState<{ project: string; chat: string | null } | undefined>(undefined)
   useEffect(() => {
-    if (slug || isBelowLg || agentParam || userParam || channelParam || !live?.agentChannelsLoaded) return
-    const first = findPublicRoomChat(live, currentUser) ?? directChats[0]
+    if (userId == null) return
+    let live = true
+    void loadMeta<string>(userId, lastChatKey(project.id))
+      .catch(() => null)
+      .then((chat) => (live ? setRemembered({ project: project.id, chat }) : undefined))
+    return () => {
+      live = false
+    }
+  }, [userId, project.id])
+  const rememberedChat = remembered?.project === project.id ? remembered : undefined
+  const openChatId = selectedChat?.id ?? null
+  useEffect(() => {
+    if (userId == null || !openChatId) return
+    void saveMeta(userId, lastChatKey(project.id), openChatId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the chat that opened; project.id is read as it opens
+  }, [userId, openChatId])
+
+  // #1504: switching project while a conversation is open leaves the URL
+  // naming a chat of the project I just left. Once the new project's rooms
+  // are in and that name matches none of them, drop it; the effect below
+  // then opens this project's last conversation. Only after a SWITCH: a slug
+  // that doesn't resolve yet on a fresh load is a room still arriving.
+  const workspaceIsThisProject = live?.project.id === liveId(project.id) && !!live.agentChannelsLoaded
+  useEffect(() => {
+    if (!workspaceIsThisProject) return
+    const switched = shownProject != null && shownProject !== project.id
+    shownProject = project.id
+    if (switched && slug && !selectedChat) navigate("/chat", { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when a project's rooms finish loading
+  }, [workspaceIsThisProject, project.id])
+
+  // Desktop with no conversation chosen: open the one I last had open here,
+  // else the project room, as v2 does. The query string goes along: ?new=room
+  // from the sidebar's + must survive this redirect, or the new-conversation
+  // panel opens and closes at once.
+  useEffect(() => {
+    if (slug || isBelowLg || agentParam || userParam || channelParam || !workspaceIsThisProject || !live || !rememberedChat) return
+    const first = defaultChatId(rememberedChat.chat, [...channelChats, ...directChats].map((c) => c.id), findPublicRoomChat(live, currentUser)?.id ?? null)
     const q = params.toString()
-    if (first) navigate(`/chat/${chatIdToSlug(first.id)}${q ? `?${q}` : ""}`, { replace: true })
-  }, [slug, isBelowLg, agentParam, userParam, channelParam, live, currentUser, directChats, navigate, params])
+    if (first) navigate(`/chat/${chatIdToSlug(first)}${q ? `?${q}` : ""}`, { replace: true })
+  }, [slug, isBelowLg, agentParam, userParam, channelParam, live, workspaceIsThisProject, rememberedChat, currentUser, channelChats, directChats, navigate, params])
 
   // #TSK1092: a newly opened conversation puts the cursor in its message box.
   const selectedId = selectedChat?.id ?? null

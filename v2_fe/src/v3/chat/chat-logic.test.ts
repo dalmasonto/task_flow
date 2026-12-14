@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { AgentChatContext } from "@/lib/workspace-view"
 
-import { byRecent, canDeleteRow, chatRow, filterChats, followLine, rowBadge, rowIdsWhere, stripChips, withMentions, type ChatRow } from "./chat-logic"
+import { byRecent, canDeleteRow, chatRow, defaultChatId, filterChats, followLine, rowBadge, rowIdsWhere, stripChips, withMentions, type ChatRow } from "./chat-logic"
 
 const chat = (id: string, extra: Partial<AgentChatContext> = {}) =>
   ({ id, mode: "channel", title: id, detail: "A room.", status: "", members: [], primaryAgent: "", unread: 0, messages: [], ...extra }) as AgentChatContext
@@ -97,5 +97,20 @@ describe("marked rows and deletable DMs (#1502)", () => {
 
   it("offers delete only on a DM with an agent that has a channel", () => {
     expect(rows.filter(canDeleteRow).map((r) => r.id)).toEqual(["live:direct:8"])
+  })
+})
+
+describe("the conversation Chat opens by default (#1504)", () => {
+  const ids = ["live:channel:1", "live:direct:8"]
+  it("returns to the one I last had open in this project", () => {
+    expect(defaultChatId("live:direct:8", ids, "live:channel:1")).toBe("live:direct:8")
+  })
+  it("falls back to the project room when that one is gone or was another project's", () => {
+    expect(defaultChatId("live:direct:99", ids, "live:channel:1")).toBe("live:channel:1")
+    expect(defaultChatId(null, ids, "live:channel:1")).toBe("live:channel:1")
+  })
+  it("with no project room, the first conversation; with none, nothing", () => {
+    expect(defaultChatId(null, ["live:direct:8"], null)).toBe("live:direct:8")
+    expect(defaultChatId(null, [], null)).toBeNull()
   })
 })

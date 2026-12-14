@@ -76,6 +76,17 @@ export function canDeleteRow(r: ChatRow): boolean {
   return r.kind === "agent" && r.channelId != null
 }
 
+/// #1504: which conversation Chat opens when none is named: the one I last had
+/// open in THIS project if it is still there, else the project room, else my
+/// first DM.
+export function defaultChatId(remembered: string | null, chatIds: string[], publicRoom: string | null): string | null {
+  if (remembered && chatIds.includes(remembered)) return remembered
+  return publicRoom ?? chatIds[0] ?? null
+}
+
+/// The Dexie meta key holding a project's last-open conversation.
+export const lastChatKey = (project: string | number) => `last-chat:${project}`
+
 /// Newest activity first, conversations with nothing yet at the end.
 export function byRecent(a: ChatRow, b: ChatRow): number {
   return (b.at ?? "").localeCompare(a.at ?? "")
