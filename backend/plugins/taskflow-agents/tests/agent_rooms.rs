@@ -161,7 +161,9 @@ async fn agents_dm_anyone_in_their_project() {
         .post_as_agent(&builder, DIRECT, json!({ "recipient": { "kind": "agent", "id": reviewer } }))
         .await;
     assert_eq!(to_reviewer.status(), 201, "{}", to_reviewer.text());
-    let pair_id = serde_json::from_str::<Value>(&to_reviewer.text()).unwrap()["id"].as_i64().unwrap();
+    let pair: Value = serde_json::from_str(&to_reviewer.text()).unwrap();
+    assert_eq!(pair["title"], json!("Builder <> Reviewer"), "an agent-to-agent DM names both agents");
+    let pair_id = pair["id"].as_i64().unwrap();
     let reverse = app
         .post_as_agent(&reviewer_key, DIRECT, json!({ "recipient": { "kind": "agent", "id": builder_id } }))
         .await;

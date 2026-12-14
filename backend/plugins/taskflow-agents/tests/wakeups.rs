@@ -414,3 +414,70 @@ async fn a_persons_note_is_attributed_and_cannot_forge_a_second_line() {
     assert!(!body.contains('\n'), "one line only: {body}");
     assert!(body.starts_with(&format!("[taskflow wake-up #{id}, set by user-")), "the person who set it is named: {body}");
 }
+
+/// Every Direct channel in `project` that seats `agent`.
+async fn direct_rooms_of(project: i64, agent: i64) -> Vec<i64> {
+    use taskflow_agents::models::{TaskflowAgentChannel, taskflow_agent_channel};
+    let seated: Vec<i64> = TaskflowAgentChannelMember::objects()
+        .filter(taskflow_agent_channel_member::AGENT.eq(agent))
+        .fetch()
+        .await
+        .unwrap()
+        .iter()
+        .map(|m| m.channel.id())
+        .collect();
+    TaskflowAgentChannel::objects()
+        .filter(taskflow_agent_channel::PROJECT.eq(project))
+        .fetch()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|c| c.kind == TaskflowChannelKind::Direct && seated.contains(&c.id))
+        .map(|c| c.id)
+        .collect()
+}
+
+// The prod bug: every notice minted a fresh "Wake-ups" DM with the same two
+// people as the DM they already had. A notice goes in the DM that pair
+// already shares, and a session start with nothing missed creates nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn notices_reuse_the_dm_the_pair_already_has() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let (key, agent, linked_by) = mint_agent(&app, project, "Busy").await;
+    let dm = app
+        .post_as(linked_by, "/api/taskflow/channels", json!({ "project": project, "kind": "direct", "title": "Busy", "members": [{ "kind": "agent", "agent": agent }] }))
+        .await;
+    assert_eq!(dm.status(), 201, "{}", dm.text());
+    let dm = dm.json().await["id"].as_i64().unwrap();
+
+    go_live(&app, &key).await;
+    for n in 0..3 {
+        taskflow_agents::wakeups::notify_agent(agent, format!("notice {n}")).await.unwrap();
+    }
+    go_live(&app, &key).await;
+
+    assert_eq!(direct_rooms_of(project, agent).await, vec![dm], "no second DM for the same two people");
+    let notices = notices_for(project, agent).await;
+    assert_eq!(notices.len(), 3);
+    assert!(notices.iter().all(|m| m.channel.id() == dm));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notices_without_a_dm_make_exactly_one() {
+    let app = TestApp::new().await;
+    let project = seed_project().await;
+    let (key, agent, _) = mint_agent(&app, project, "Fresh").await;
+
+    go_live(&app, &key).await;
+    go_live(&app, &key).await;
+    assert!(direct_rooms_of(project, agent).await.is_empty(), "a session start with nothing missed creates no room");
+
+    let (a, b, c) = tokio::join!(
+        taskflow_agents::wakeups::notify_agent(agent, "one".into()),
+        taskflow_agents::wakeups::notify_agent(agent, "two".into()),
+        taskflow_agents::wakeups::notify_agent(agent, "three".into()),
+    );
+    (a.unwrap(), b.unwrap(), c.unwrap());
+    assert_eq!(direct_rooms_of(project, agent).await.len(), 1, "concurrent notices share one DM");
+}

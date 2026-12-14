@@ -395,27 +395,33 @@ fn header(r: &TaskflowWakeRule) -> String {
     format!("[taskflow wake-up #{}, set by {}]", r.id, flat(&r.created_by_label))
 }
 
-/// The agent's private "Wake-ups" DM: reuse one an earlier rule made, else
-/// create it, rostered to the agent and the human who linked it.
+/// Where an agent's notices land: the DM it already shares with the human who
+/// linked it. Found by its PARTICIPANTS, never by a rule that happens to point
+/// at it — most notices have no rule, and looking one up that way minted a new
+/// DM for the same two people on every notice. Created only when that pair
+/// has no DM yet (titled for the agent, as a DM a person opens is); an agent
+/// nobody linked gets a room of its own.
 async fn pane_channel_for(agent: &TaskflowAgent) -> Result<i64, ApiError> {
-    let existing = TaskflowWakeRule::objects()
-        .filter(taskflow_wake_rule::AGENT.eq(agent.id) & taskflow_wake_rule::PANE_CHANNEL.is_not_null())
-        .first()
-        .await
-        .map_err(internal)?
-        .and_then(|r| r.pane_channel.map(|c| c.id()));
-    if let Some(id) = existing {
-        if TaskflowAgentChannel::objects().filter(taskflow_agent_channel::ID.eq(id)).exists().await.map_err(internal)? {
-            return Ok(id);
-        }
-    }
     let project = agent.project.id();
+    let linked = agent.linked_by.as_ref().map(|u| u.id());
+    let mut roster: std::collections::HashSet<crate::agent_rooms::RosterKey> = [(true, agent.id)].into_iter().collect();
+    if let Some(user) = linked {
+        roster.insert((false, user));
+    }
+    let _minting = crate::agent_rooms::direct_mint_guard().await;
+    if let Some(existing) = crate::agent_rooms::find_direct(project, &roster).await.map_err(internal)? {
+        return Ok(existing.id);
+    }
+    let (title, topic) = match linked {
+        Some(_) => (agent.display_name.clone(), None),
+        None => (format!("Wake-ups · {}", agent.display_name), Some("Wake-up notices for this agent".to_string())),
+    };
     let channel = TaskflowAgentChannel::objects()
         .create(TaskflowAgentChannel {
             id: 0,
             project: agent.project.clone(),
-            title: format!("Wake-ups · {}", agent.display_name),
-            topic: Some("Wake-up notices for this agent".to_string()),
+            title,
+            topic,
             kind: TaskflowChannelKind::Direct,
             task: None,
             created_by_user: None,
@@ -556,6 +562,16 @@ pub async fn deliver_missed(agent_id: i64) -> Result<usize, ApiError> {
         .await
         .map_err(internal)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "agent"))?;
+    // Runs on every session start: with nothing missed there is nothing to
+    // deliver, so no room is looked up or created.
+    let any_missed = TaskflowWakeRule::objects()
+        .filter(taskflow_wake_rule::AGENT.eq(agent_id) & taskflow_wake_rule::STATUS.eq("missed"))
+        .exists()
+        .await
+        .map_err(internal)?;
+    if !any_missed {
+        return Ok(0);
+    }
     let channel = pane_channel_for(&agent).await?;
     let mut claimed = None;
     for _ in 0..20 {

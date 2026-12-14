@@ -351,6 +351,9 @@ async fn find_or_create_dm(
 ) -> Result<TaskflowAgentChannel, StatusCode> {
     use taskflow_agents::models::taskflow_agent_channel_member as m;
 
+    // Held across look-then-create, as every Direct mint is: no duplicate DM under a race.
+    let _minting = taskflow_agents::agent_rooms::direct_mint_guard().await;
+
     let memberships = TaskflowAgentChannelMember::objects()
         .filter(m::PROJECT.eq(project_id) & m::MEMBER_KIND.eq("user") & m::USER.eq(user_id))
         .fetch()
@@ -382,8 +385,7 @@ async fn find_or_create_dm(
         }
     }
 
-    // Create the DM + both member rows atomically-ish; a duplicate under a race
-    // costs a second room, not data loss.
+    // Create the DM + both member rows.
     let channel = TaskflowAgentChannel::objects()
         .create(TaskflowAgentChannel {
             id: 0,

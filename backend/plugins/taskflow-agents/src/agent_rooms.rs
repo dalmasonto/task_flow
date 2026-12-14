@@ -288,6 +288,51 @@ pub async fn add_member(
     Ok((status, Json(room_json(&room).await?)).into_response())
 }
 
+/// A roster entry as `(is_agent, id)`.
+pub type RosterKey = (bool, i64);
+
+static DIRECT_MINT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Held across "look for the DM, else create it" by EVERY path that mints a
+/// Direct channel, so two concurrent requests for the same people cannot both
+/// miss the lookup and both create. One backend process serves a deployment,
+/// so a process lock is enough.
+pub async fn direct_mint_guard() -> tokio::sync::MutexGuard<'static, ()> {
+    DIRECT_MINT.lock().await
+}
+
+/// The project's non-archived Direct channel whose roster is EXACTLY `want`,
+/// oldest first: the one DM those participants share. Every path that would
+/// create a Direct channel asks this first, under [`direct_mint_guard`].
+pub async fn find_direct(project: i64, want: &HashSet<RosterKey>) -> Result<Option<TaskflowAgentChannel>, String> {
+    let mut candidates: Vec<TaskflowAgentChannel> = TaskflowAgentChannel::objects()
+        .filter(taskflow_agent_channel::PROJECT.eq(project))
+        .filter(taskflow_agent_channel::KIND.eq(TaskflowChannelKind::Direct))
+        .fetch()
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|c| !c.archived)
+        .collect();
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    candidates.sort_by_key(|c| c.id);
+    let ids: Vec<i64> = candidates.iter().map(|c| c.id).collect();
+    let mut rosters: std::collections::HashMap<i64, HashSet<RosterKey>> = std::collections::HashMap::new();
+    for m in TaskflowAgentChannelMember::objects()
+        .filter(taskflow_agent_channel_member::CHANNEL.in_(&ids))
+        .fetch()
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        let is_agent = m.member_kind == TaskflowChannelMemberKind::Agent;
+        let id = if is_agent { m.agent.as_ref().map(|fk| fk.id()) } else { m.user.as_ref().map(|fk| fk.id()) };
+        rosters.entry(m.channel.id()).or_default().insert((is_agent, id.unwrap_or(-1)));
+    }
+    Ok(candidates.into_iter().find(|c| rosters.get(&c.id) == Some(want)))
+}
+
 /// #721: find-or-create the ONE Direct channel for (caller, recipient).
 ///
 /// The recipient resolves first (400 `unknown_member`, nothing written, when
@@ -312,42 +357,25 @@ pub async fn open_direct(
         recipient.kind == TaskflowChannelMemberKind::Agent,
         recipient.agent.or(recipient.user).unwrap_or(-1),
     );
-    let pair: HashSet<(bool, i64)> = [(true, me.agent_id), recipient_key].into_iter().collect();
+    let pair: HashSet<RosterKey> = [(true, me.agent_id), recipient_key].into_iter().collect();
 
-    let candidates = TaskflowAgentChannel::objects()
-        .filter(taskflow_agent_channel::PROJECT.eq(me.project_id))
-        .filter(taskflow_agent_channel::KIND.eq(TaskflowChannelKind::Direct))
-        .fetch()
-        .await
-        .map_err(internal)?;
-    for candidate in candidates.into_iter().filter(|c| !c.archived) {
-        let members = TaskflowAgentChannelMember::objects()
-            .filter(taskflow_agent_channel_member::CHANNEL.eq(candidate.id))
-            .fetch()
-            .await
-            .map_err(internal)?;
-        let roster: HashSet<(bool, i64)> = members
-            .iter()
-            .map(|m| {
-                let is_agent = m.member_kind == TaskflowChannelMemberKind::Agent;
-                let id = if is_agent {
-                    m.agent.as_ref().map(|fk| fk.id()).unwrap_or(-1)
-                } else {
-                    m.user.as_ref().map(|fk| fk.id()).unwrap_or(-1)
-                };
-                (is_agent, id)
-            })
-            .collect();
-        if roster == pair {
-            return Ok((StatusCode::OK, Json(room_json(&candidate).await?)).into_response());
-        }
+    let _minting = direct_mint_guard().await;
+    if let Some(existing) = find_direct(me.project_id, &pair).await.map_err(internal)? {
+        return Ok((StatusCode::OK, Json(room_json(&existing).await?)).into_response());
     }
 
+    // A person's DM is titled for the other side. Two agents have no "other
+    // side" a person reading the list could infer, so name both.
+    let title = if recipient.kind == TaskflowChannelMemberKind::Agent {
+        format!("{} <> {}", me.display_name, recipient.display_name)
+    } else {
+        recipient.display_name.clone()
+    };
     let room = TaskflowAgentChannel::objects()
         .create(TaskflowAgentChannel {
             id: 0,
             project: ForeignKey::new(me.project_id),
-            title: recipient.display_name.clone(),
+            title,
             topic: None,
             kind: TaskflowChannelKind::Direct,
             task: None,
