@@ -217,7 +217,7 @@ export function V3App() {
             <Route path="/org-audit" element={<OrgAuditPage />} />
             <Route path="/org-settings" element={<OrgSettingsPage />} />
             <Route path="/toolbox" element={<ToolboxPage />} />
-            <Route path="/remote" element={<RemoteMachinesPage />} />
+            <Route path="/remote" element={<Navigate to="/project/remote" replace />} />
             <Route path="/api-keys" element={<ApiKeysPage />} />
             <Route path="/project" element={<Navigate to="/project/settings" replace />} />
             <Route path="/account" element={<Navigate to="/account/profile" replace />} />
@@ -226,6 +226,7 @@ export function V3App() {
             <Route element={<SettingsLayout />}>
               <Route path="/project/settings" element={<ProjectSettingsPage />} />
               <Route path="/project/invites" element={<InvitesPage />} />
+              <Route path="/project/remote" element={<RemoteMachinesPage />} />
               <Route path="/project/instructions" element={<ProjectInstructionsPage />} />
               <Route path="/project/workflow" element={<ProjectWorkflowPage />} />
               <Route path="/project/repos" element={<ProjectReposPage />} />

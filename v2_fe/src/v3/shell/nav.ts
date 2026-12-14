@@ -64,8 +64,8 @@ export const V3_NAV: NavGroup[] = [
       { id: "database", label: "Database", icon: DatabaseIcon, href: "/database" },
       // Agents are added and keyed here (the old Agents page is gone).
       { id: "api", label: "Agents & keys", icon: KeyRoundIcon, href: "/api-keys" },
-      // #1491: one added link in the existing group; arrangement unchanged.
-      { id: "remote", label: "Remote machines", icon: ServerIcon, href: "/remote" },
+      // #1506: Remote machines lives in Settings now; the palette still finds it.
+      { id: "remote", label: "Remote machines", icon: ServerIcon, href: "/project/remote", paletteOnly: true },
     ],
   },
   // Organisation (#1111) is on hold (Dalmas, 2026-12-06): agents join projects
@@ -98,6 +98,8 @@ export function activeNavId(pathname: string): string | null {
     const hit = pathname === item.href || pathname.startsWith(`${item.href}/`)
     if (hit && (!best || item.href.length > best.href.length)) best = item
   }
+  // #1506: Remote machines is a Settings page now.
+  if (best?.id === "remote") return "settings"
   if (!best && pathname.startsWith("/agents")) return "api"
   if (!best && (pathname.startsWith("/tasks") || pathname.startsWith("/sessions"))) return "board"
   if (!best && (pathname === "/project" || pathname.startsWith("/project/"))) return "settings"

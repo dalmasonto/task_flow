@@ -30,7 +30,7 @@ import { CopyBlock } from "../components/copy-block"
 import { myMembership } from "../invites/invites-logic"
 import { useLoad } from "../lib/use-load"
 import { projectPowers } from "../project/project-logic"
-import { V3Shell } from "../shell/V3Shell"
+import { ProjectShell } from "../project/ProjectShell"
 import { useWorkspace } from "../workspace"
 import { createRemoteMachine, deleteRemoteMachine, fetchRemoteMachines, startRemoteMachine, updateRemoteMachine, type RemoteMachine } from "./remote-api"
 import { MAX_EXTRA_HEADERS, machineFormError, profileSlug, startFormError, type HeaderRow } from "./remote-logic"
@@ -328,9 +328,7 @@ export function RemoteMachinesPage() {
   const rows = machines.data ?? []
 
   return (
-    <V3Shell
-      title="Remote machines"
-      width="max-w-5xl"
+    <ProjectShell
       actions={
         <Button size="sm" disabled={!canManage || projectId == null} onClick={() => setFormOpen(true)}>
           <PlusIcon />
@@ -474,6 +472,6 @@ export function RemoteMachinesPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </V3Shell>
+    </ProjectShell>
   )
 }

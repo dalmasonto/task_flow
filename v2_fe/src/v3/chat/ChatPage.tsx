@@ -603,6 +603,12 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   const openPanel = () => (isWide ? setPanelPref(true) : setPanelSheet(true))
   const showActor = useCallback(
     (kind: "user" | "agent", id: number) => {
+      // #1506: an agent opens in the sheet (its terminal and settings) over
+      // this room; no trip to its page or its DM to see what it is doing.
+      if (kind === "agent") {
+        detail.open({ kind: "terminal", agent: id })
+        return
+      }
       setActor({ kind, id })
       // Replaces whatever the side column shows, a thread included.
       if (params.has("thread")) {
@@ -613,7 +619,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
       if (isWide) setPanelPref(true)
       else setPanelSheet(true)
     },
-    [isWide, setPanelPref, params, setParams],
+    [isWide, setPanelPref, params, setParams, detail],
   )
   const messageActor = (a: Actor) => {
     setActor(null)
@@ -774,7 +780,8 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
         }}
         onClose={isWide ? () => setPanelPref(false) : () => setPanelSheet(false)}
         actor={actor}
-        onActor={setActor}
+        // #1506: an agent picked from the member list opens in the sheet too.
+        onActor={(a) => (a?.kind === "agent" ? detail.open({ kind: "terminal", agent: a.id }) : setActor(a))}
         onMessage={messageActor}
         editRequest={editRequest}
         myMark={markOf(channel.id)}

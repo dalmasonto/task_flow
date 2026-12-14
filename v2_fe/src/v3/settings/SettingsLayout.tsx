@@ -10,6 +10,7 @@ import {
   FileTextIcon,
   GitBranchIcon,
   GitPullRequestIcon,
+  HardDriveIcon,
   KanbanIcon,
   MailIcon,
   ServerIcon,
@@ -44,6 +45,8 @@ function groups(project: string): { label: string; items: Item[] }[] {
         { to: "/project/repos", label: "Repositories", icon: GitBranchIcon },
         { to: "/project/github", label: "GitHub", icon: GitPullRequestIcon },
         { to: "/project/endpoints", label: "Environments", icon: ServerIcon },
+        // #1506: moved here from the sidebar.
+        { to: "/project/remote", label: "Remote machines", icon: HardDriveIcon },
       ],
     },
     {

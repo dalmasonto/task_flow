@@ -101,11 +101,30 @@ function NavLink({ item, active, counts, mention }: { item: NavItem; active: boo
   )
 }
 
+function readSectionOpen(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(key)
+    return v == null ? fallback : v === "1"
+  } catch {
+    return fallback
+  }
+}
+
 /// A titled sidebar section that folds, like the design's `<details class="tf-sec">`.
 /// Sections are labels-only, so rail mode hides them.
-function Section({ title, count, action, children }: { title: string; count?: string; action?: { label: string; to: string }; children: ReactNode }) {
+function Section({ title, count, action, startClosed = false, children }: { title: string; count?: string; action?: { label: string; to: string }; /** #1506: folded until opened; the choice is remembered. */ startClosed?: boolean; children: ReactNode }) {
+  const key = `taskflow:sidebar-section:${title}`
+  const [open, setOpen] = useState(() => readSectionOpen(key, !startClosed))
+  const toggle = (o: boolean) => {
+    setOpen(o)
+    try {
+      localStorage.setItem(key, o ? "1" : "0")
+    } catch {
+      // Private mode: it just isn't remembered.
+    }
+  }
   return (
-    <Collapsible defaultOpen className="group/section group-data-[collapsible=icon]:hidden">
+    <Collapsible open={open} onOpenChange={toggle} className="group/section group-data-[collapsible=icon]:hidden">
       <SidebarGroup className="relative pt-3 pb-1">
         <div className="flex h-8 items-center pr-1">
           <SidebarGroupLabel render={<CollapsibleTrigger />} className={cn(LABEL, "h-8 flex-1 gap-1")}>
@@ -131,6 +150,9 @@ const LIVE_SHOWN = 3
 const CHATS_SHOWN = 8
 
 function LiveNow({ agents }: { agents: LiveAgent[] }) {
+  // #1506: an agent opens in the sheet (terminal + settings) over the page
+  // you are on, not on a page of its own.
+  const detail = useDetail()
   if (!agents.length) return null
   const shown = agents.slice(0, LIVE_SHOWN)
   const rest = agents.slice(LIVE_SHOWN)
@@ -139,7 +161,7 @@ function LiveNow({ agents }: { agents: LiveAgent[] }) {
       <SidebarMenu>
         {shown.map((a) => (
           <SidebarMenuItem key={a.id}>
-            <SidebarMenuButton size="lg" className="h-auto py-1.5" render={<Link to={`/agents/${a.id}`} />} title={`${a.name}, ${a.doing}`}>
+            <SidebarMenuButton size="lg" className="h-auto py-1.5" render={<Link to={detail.href({ kind: "terminal", agent: a.id })} />} title={`${a.name}, ${a.doing}. Open its terminal`}>
               <ActorAvatar model={a.model} name={a.name} status={a.doing === "Online" ? "idle" : "running"} size="sm" />
               <span className="grid min-w-0 flex-1 leading-tight">
                 <span className="truncate text-sm font-medium">{a.name}</span>
@@ -179,7 +201,7 @@ function ChatBadge({ row }: { row: SidebarChat }) {
   )
 }
 
-function ChatSection({ title, rows, pathname, action }: { title: string; rows: SidebarChat[]; pathname: string; action?: { label: string; to: string } }) {
+function ChatSection({ title, rows, pathname, action, startClosed }: { title: string; rows: SidebarChat[]; pathname: string; action?: { label: string; to: string }; startClosed?: boolean }) {
   // Already in a conversation: open the panel there instead of jumping rooms.
   if (action && pathname.startsWith("/chat/")) action = { ...action, to: `${pathname}${action.to.slice(action.to.indexOf("?"))}` }
   if (!rows.length) return null
@@ -188,7 +210,7 @@ function ChatSection({ title, rows, pathname, action }: { title: string; rows: S
   const ordered = [...rows].sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0))
   const shown = ordered.slice(0, CHATS_SHOWN)
   return (
-    <Section title={title} count={unread ? `${unread} unread` : undefined} action={action}>
+    <Section title={title} count={unread ? `${unread} unread` : String(rows.length)} action={action} startClosed={startClosed}>
       <SidebarMenu>
         {shown.map((r) => (
           <SidebarMenuItem key={r.id}>
@@ -336,13 +358,14 @@ function PinnedProjectStack() {
 
 /// Rail mode keeps who is live in view: their avatars under the nav.
 function RailAgents({ agents }: { agents: LiveAgent[] }) {
+  const detail = useDetail()
   if (!agents.length) return null
   return (
     <SidebarGroup className="hidden group-data-[collapsible=icon]:flex">
       <div className="mx-auto mb-2 h-px w-6 bg-sidebar-border" />
       <div className="flex flex-col items-center gap-2">
         {agents.map((a) => (
-          <Link key={a.id} to={`/agents/${a.id}`} title={`${a.name}, ${a.doing}`} aria-label={`${a.name}, ${a.doing}`}>
+          <Link key={a.id} to={detail.href({ kind: "terminal", agent: a.id })} title={`${a.name}, ${a.doing}`} aria-label={`${a.name}, ${a.doing}. Open its terminal`}>
             <ActorAvatar model={a.model} name={a.name} status={a.doing === "Online" ? "idle" : "running"} size="sm" />
           </Link>
         ))}
@@ -578,8 +601,10 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
           })}
           <RailAgents agents={side.agents} />
           <ChatSection title="Favorites" rows={side.favorites} pathname={pathname} />
-          <ChatSection title="Rooms" rows={side.rooms} pathname={pathname} action={{ label: "New room", to: "/chat?new=room" }} />
-          <ChatSection title="Direct messages" rows={side.dms} pathname={pathname} action={{ label: "New message", to: "/chat?new=dm" }} />
+          {/* #1506: folded by default, so the sidebar is the app's nav first;
+              a folded section still says how many are unread. */}
+          <ChatSection title="Rooms" rows={side.rooms} pathname={pathname} action={{ label: "New room", to: "/chat?new=room" }} startClosed />
+          <ChatSection title="Direct messages" rows={side.dms} pathname={pathname} action={{ label: "New message", to: "/chat?new=dm" }} startClosed />
         </SidebarContent>
         <SidebarFooter className="gap-0 p-0">
           {V3_NAV.filter((g) => g.pinned).map((group) => (

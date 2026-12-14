@@ -10,14 +10,14 @@ import { Maximize2Icon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
+import { cn } from "@/lib/utils"
 
 import { ActivityDetail } from "../activity/ActivityDetail"
 import { readDetail, withDetail } from "../lib/detail-params"
 import { useDetail } from "../lib/use-detail"
 import { TaskDetail } from "../tasks/TaskDetail"
 import { TaskNewForm } from "../tasks/TaskNewForm"
-import { AgentTerminal } from "../agents/AgentTerminal"
-import { useWorkspace } from "../workspace"
+import { AgentSheet } from "../agents/AgentSheet"
 
 function Frame({ title, description, actions, children }: { title: string; description?: string; actions?: ReactNode; children: ReactNode }) {
   return (
@@ -32,24 +32,6 @@ function Frame({ title, description, actions, children }: { title: string; descr
   )
 }
 
-function TerminalDetail({ agent }: { agent: number }) {
-  const { live } = useWorkspace()
-  const name = live?.agents.find((a) => a.id === agent)?.display_name ?? `Agent ${agent}`
-  return (
-    <Frame
-      title={`${name}'s terminal`}
-      description="The agent's live terminal"
-      actions={
-        <Button variant="ghost" size="sm" render={<Link to={`/agents/${agent}`} />} nativeButton={false}>
-          Open agent
-        </Button>
-      }
-    >
-      <AgentTerminal agentId={agent} tall />
-    </Frame>
-  )
-}
-
 export function DetailSheetHost() {
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
@@ -60,7 +42,9 @@ export function DetailSheetHost() {
     <Sheet open={detail != null} onOpenChange={(o) => !o && close()}>
       <SheetContent
         side="right"
-        className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl data-[side=right]:lg:max-w-2xl"
+        // #1506: an agent's terminal wants room; everything else keeps the
+        // narrower sheet.
+        className={cn("gap-0 p-0 data-[side=right]:w-full", detail?.kind === "terminal" ? "data-[side=right]:sm:max-w-3xl data-[side=right]:xl:max-w-5xl" : "data-[side=right]:sm:max-w-xl data-[side=right]:lg:max-w-2xl")}
       >
         {detail?.kind === "task" ? (
           <TaskDetail
@@ -94,7 +78,7 @@ export function DetailSheetHost() {
             />
           </Frame>
         ) : detail?.kind === "terminal" ? (
-          <TerminalDetail agent={detail.agent} />
+          <AgentSheet key={detail.agent} agentId={detail.agent} />
         ) : detail?.kind === "activity" ? (
           <Frame title="Activity" description="One activity entry in full">
             <ActivityDetail id={detail.id} />
