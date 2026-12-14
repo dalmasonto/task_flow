@@ -45,6 +45,8 @@ import { type Actor } from "./ActorDetails"
 import { ThreadPanel } from "./ThreadPanel"
 import { channelIdOf } from "./thread-logic"
 import { useDetail } from "../lib/use-detail"
+import { useMessageChannel } from "../shell/use-message-channel"
+import { MessageRefContext } from "@/lib/markdown-contexts"
 import { useRememberedMarks } from "./use-remembered-marks"
 import { useIsWide } from "../lib/use-wide"
 import { myMembership } from "../invites/invites-logic"
@@ -701,6 +703,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   /// Scroll to a message on screen, or (not loaded yet, however far back)
   /// open it in the side panel, loaded by id, as a pin does. Files, room
   /// search and pins all come through here.
+  const messageChannel = useMessageChannel()
   const jumpTo = (id: number) => {
     const el = pane.current?.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
     if (!el) {
@@ -826,7 +829,19 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   const showList = !isBelowLg || !slug
   const showConvo = (!isBelowLg || !!slug) && !(isBelowLg && threadOpen)
 
+  // #1527: a `#MSG<n>` chip. In the room on screen it scrolls to the message,
+  // or opens it in the side panel when it is further back than what is
+  // loaded; a message of another conversation opens that conversation.
+  const openMessageRef = (id: number) => {
+    void messageChannel(id).then((ch) => {
+      if (ch == null) toast.error(`Message #MSG${id} isn't in a conversation you can open.`)
+      else if (ch === channelId) jumpTo(id)
+      else navigate(`/chat?channel=${ch}&msg=${id}`)
+    })
+  }
+
   return (
+    <MessageRefContext.Provider value={openMessageRef}>
     <div className="flex h-full min-h-0 flex-col">
       <AlertDialog open={deleting != null} onOpenChange={(o) => (o ? undefined : setDeleting(null))}>
         <AlertDialogContent>
@@ -994,6 +1009,7 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
         </Sheet>
       ) : null}
     </div>
+    </MessageRefContext.Provider>
   )
 }
 

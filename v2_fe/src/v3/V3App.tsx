@@ -1,5 +1,6 @@
 /// The app (authenticated). Rendered by App inside V3WorkspaceContext, after
 /// App has opened the one realtime stream. An unknown address is a 404.
+import { RefOpeners } from "./shell/RefOpeners";
 import { lazy, Suspense, type ComponentType } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
@@ -153,6 +154,8 @@ export function V3App() {
           remount the whole page (that refetched the sidebar, avatars, pins…
           on every room switch). */}
       <PageErrorBoundary key={sectionOf(pathname)}>
+        {/* #1527: reference chips (#TSK12, #1245, #MSG345) open in place everywhere. */}
+        <RefOpeners>
           <Routes>
             <Route path="/home" element={<HomePage />} />
             {/* Onboarding (group 2): full-screen, no app shell, as in the design. */}
@@ -242,6 +245,7 @@ export function V3App() {
             <Route path="/daily-update/*" element={<Navigate to="/dashboard" replace />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
+        </RefOpeners>
       </PageErrorBoundary>
       </Suspense>
     </>

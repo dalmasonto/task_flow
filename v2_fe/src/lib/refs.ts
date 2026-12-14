@@ -7,9 +7,11 @@
 ///   #GHP44[@owner/name]  GitHub pull request
 ///   #NOTE7               note (reserved: resolves once notes exist)
 ///
-/// A bare `#123` is plain text. It used to mean a task, which made every number
-/// after a `#` (message ids, issue numbers, "#1 priority") cost a task lookup
-/// and point confidently at the wrong thing.
+///   #1245                task, the short form (two digits or more)
+///
+/// A bare single digit (`#1`) is plain text, so "#1 priority" stays prose. A
+/// message or an issue must use its own tag (`#MSG`, `#GHI`): a bare number
+/// always means a task.
 ///
 /// The older prefixed forms stay readable because they are unambiguous and old
 /// messages use them: `TASK#12`, `#gh12`, `owner/repo#gh12`, `#msg12`.
@@ -41,6 +43,9 @@ export const REF_DEFS: RefDef[] = [
   { kind: "github-issue", source: `#GHI(\\d+)(?:@(${REPO}))?` },
   { kind: "github-pr", source: `#GHP(\\d+)(?:@(${REPO}))?` },
   { kind: "note", source: `#NOTE(\\d+)()` },
+  // #1527: a bare `#1245` is a task again, as people and agents write it. Two
+  // digits or more, so "#1 priority" and a numbered list stay plain text.
+  { kind: "task", source: `#(\\d{2,})()` },
   // Legacy forms, still resolved so old messages keep their links.
   { kind: "task", source: `TASK#(\\d+)()` },
   // `owner/repo#gh12`: the repo comes FIRST here, so the groups are swapped back

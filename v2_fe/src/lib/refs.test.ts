@@ -51,8 +51,14 @@ describe("splitRefs: punctuation after a repo qualifier", () => {
 })
 
 describe("splitRefs: what is NOT a reference", () => {
-  it("leaves a bare #123 as plain text", () => {
-    expect(splitRefs("the #1 priority, see #886")).toEqual([{ type: "text", value: "the #1 priority, see #886" }])
+  it("a bare #886 is a task (#1527); a single digit stays prose", () => {
+    expect(splitRefs("the #1 priority, see #886.")).toEqual([
+      { type: "text", value: "the #1 priority, see " },
+      { type: "ref", kind: "task", id: 886, repo: undefined, raw: "#886" },
+      { type: "text", value: "." },
+    ])
+    // The typed tags still win over the bare form, and glued numbers stay text.
+    expect(refs("#TSK12 #MSG345 abc#99 v2#1245x").map((r) => `${r.kind}:${r.id}`)).toEqual(["task:12", "message:345"])
   })
   it("ignores tags glued to a word or a path, and trailing letters", () => {
     expect(refs("abc#TSK1 /x/#MSG2 #TSK12abc")).toEqual([])
