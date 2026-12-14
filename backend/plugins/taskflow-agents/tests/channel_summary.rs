@@ -120,4 +120,33 @@ async fn unread_across_my_projects() {
     assert_eq!((pa["unread"].as_i64(), pa["mentions"].as_i64(), pa["rooms"].as_i64()), (Some(2), Some(1), Some(1)), "{pa}");
     assert_eq!(of(b).expect("project b")["unread"], 0);
     assert!(of(other).is_none(), "a project I'm not in is absent");
+
+    // #1518: each project also lists WHICH rooms hold the unread, named, so
+    // the sidebar can link straight to them from any project.
+    let rooms = pa["channels"].as_array().expect("channels");
+    assert_eq!(rooms.len(), 1, "{pa}");
+    assert_eq!((rooms[0]["channel"].as_i64(), rooms[0]["unread"].as_i64(), rooms[0]["mentions"].as_i64()), (Some(ra), Some(2), Some(1)));
+    assert!(rooms[0]["title"].as_str().is_some_and(|t| !t.is_empty()), "{pa}");
+    assert_eq!(rooms[0]["kind"], "project");
+    assert_eq!(of(b).unwrap()["channels"], json!([]));
+
+    // A DM is named for the OTHER person, whoever opened it.
+    let dm = app
+        .post_as(them, "/api/taskflow/channels", json!({ "project": a, "kind": "direct", "title": "whatever they typed", "members": [{ "kind": "user", "user": me }] }))
+        .await;
+    assert_eq!(dm.status(), 201, "{}", dm.text());
+    let dm = dm.json().await["id"].as_i64().unwrap();
+    send(&app, them, json!({ "channel": dm, "body_markdown": "psst" })).await;
+    let list = app.get_as(me, "/api/taskflow/me/unread").await.json().await;
+    let pa = list.as_array().unwrap().iter().find(|r| r["project"] == a).cloned().unwrap();
+    let row = pa["channels"].as_array().unwrap().iter().find(|c| c["channel"] == dm).cloned().expect("the DM is listed");
+    assert_eq!(row["kind"], "direct");
+    let their_name = taskflow_agents::models::TaskflowAgentChannelMember::objects()
+        .filter(taskflow_agents::models::taskflow_agent_channel_member::CHANNEL.eq(dm) & taskflow_agents::models::taskflow_agent_channel_member::USER.eq(them))
+        .first()
+        .await
+        .unwrap()
+        .unwrap()
+        .display_name;
+    assert_eq!(row["title"], json!(their_name), "{row}");
 }

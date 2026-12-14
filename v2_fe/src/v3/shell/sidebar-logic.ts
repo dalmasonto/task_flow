@@ -118,3 +118,32 @@ export function chatBadge(rows: SidebarChat[]): { unread: number; mention: boole
 export function badgeText(n: number): string {
   return n > 99 ? "99+" : String(n)
 }
+
+/// #1518: one row of the sidebar's "Unread" section: a room or DM with unread
+/// messages, in ANY of my projects.
+export type UnreadRow = { key: string; project: number; projectName: string; current: boolean; channel: number; title: string; dm: boolean; unread: number; mentions: number }
+
+/// Every room holding unread across my projects: the project on screen first,
+/// then the rest by project name; inside a project, mentions first, then the
+/// most unread. `nameOf` gives a project's name (null when it isn't loaded).
+export function unreadEverywhere(
+  rows: { project: number; channels?: { channel: number; title: string; kind: string; unread: number; mentions: number }[] }[],
+  nameOf: (project: number) => string | null,
+  current: number | null,
+): UnreadRow[] {
+  return rows
+    .flatMap((p) =>
+      (p.channels ?? []).map((c) => ({
+        key: `${p.project}:${c.channel}`,
+        project: p.project,
+        projectName: nameOf(p.project) ?? `Project ${p.project}`,
+        current: p.project === current,
+        channel: c.channel,
+        title: c.title || (c.kind === "direct" ? "Direct message" : "Room"),
+        dm: c.kind === "direct",
+        unread: c.unread,
+        mentions: Math.min(c.mentions, c.unread),
+      })),
+    )
+    .sort((a, b) => Number(b.current) - Number(a.current) || a.projectName.localeCompare(b.projectName) || Number(b.mentions > 0) - Number(a.mentions > 0) || b.unread - a.unread || a.title.localeCompare(b.title))
+}

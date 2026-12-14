@@ -221,6 +221,8 @@ async fn summarise(project: i64, me: Me) -> Result<Vec<Value>, ApiError> {
         }
         out.push(json!({
             "channel": room.id,
+            "title": room.title,
+            "kind": room.kind,
             "is_design": room.is_design,
             "archived": room.archived,
             "unread": unread,
@@ -250,15 +252,38 @@ pub async fn for_agent(RequireAgent(a): RequireAgent) -> Result<Response, ApiErr
     Ok(Json(summarise(a.project_id, Me::Agent(a.agent_id)).await?).into_response())
 }
 
+/// The most unread rooms listed per project by `me/unread`.
+const MAX_UNREAD_LISTED: usize = 20;
+
+/// Who a DM is with, from `user`'s side: the other member's name (an agent's
+/// current display name; a person's roster name). A DM's stored title is
+/// whatever its creator saw, which for the other side is their own name.
+async fn other_party(channel: i64, user: i64) -> Option<String> {
+    let members = TaskflowAgentChannelMember::objects()
+        .filter(taskflow_agent_channel_member::CHANNEL.eq(channel))
+        .fetch()
+        .await
+        .ok()?;
+    let other = members.iter().find(|m| m.user.as_ref().map(|u| u.id()) != Some(user))?;
+    if let Some(agent) = other.agent.as_ref() {
+        if let Ok(Some(a)) = crate::models::TaskflowAgent::objects().filter(crate::models::taskflow_agent::ID.eq(agent.id())).first().await {
+            return Some(a.display_name);
+        }
+    }
+    Some(other.display_name.clone()).filter(|n| !n.trim().is_empty())
+}
+
 /// `GET /api/taskflow/me/unread`: every project I'm an active member of, with
 /// its unread and mention totals over the rooms I can see (archived rooms
 /// left out), so the page title can say "4 unread in 3 projects" in one
-/// request. `[{project, unread, mentions, rooms}]`, `rooms` = rooms with unread.
+/// request. `[{project, unread, mentions, rooms, channels}]`, `rooms` = rooms with
+/// unread, `channels` = those rooms as `{channel, title, kind, unread, mentions}`.
 pub async fn me_unread(RequireAuth(user): RequireAuth<i64>) -> Result<Response, ApiError> {
     let mut out = Vec::new();
     for pid in taskflow_projects::scope::active_project_ids_for_user(user).await {
         let Ok(project) = pid.parse::<i64>() else { continue };
         let (mut unread, mut mentions, mut rooms) = (0i64, 0i64, 0i64);
+        let mut channels: Vec<Value> = Vec::new();
         for r in summarise(project, Me::User(user)).await? {
             if r["archived"] == true || r["my_mark"] == "archived" {
                 continue;
@@ -267,8 +292,19 @@ pub async fn me_unread(RequireAuth(user): RequireAuth<i64>) -> Result<Response, 
             unread += u;
             mentions += r["mentions"].as_i64().unwrap_or(0);
             rooms += i64::from(u > 0);
+            // #1518: name the rooms that hold the unread, so a client can link
+            // to them from another project. Capped: this rides every poll.
+            if u > 0 && channels.len() < MAX_UNREAD_LISTED {
+                let id = r["channel"].as_i64().unwrap_or(0);
+                let title = if r["kind"] == "direct" {
+                    other_party(id, user).await.unwrap_or_else(|| r["title"].as_str().unwrap_or("").to_string())
+                } else {
+                    r["title"].as_str().unwrap_or("").to_string()
+                };
+                channels.push(json!({ "channel": id, "title": title, "kind": r["kind"], "unread": u, "mentions": r["mentions"] }));
+            }
         }
-        out.push(json!({ "project": project, "unread": unread, "mentions": mentions, "rooms": rooms }));
+        out.push(json!({ "project": project, "unread": unread, "mentions": mentions, "rooms": rooms, "channels": channels }));
     }
     Ok(Json(out).into_response())
 }

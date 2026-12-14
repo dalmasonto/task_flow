@@ -4,7 +4,7 @@ import type { AuthUser } from "@/lib/auth-api"
 import type { TaskflowWorkspace } from "@/lib/taskflow-api"
 import type { Task } from "@/lib/workspace-view"
 
-import { badgeText, chatBadge, liveAgents, sidebarDms, sidebarRooms } from "./sidebar-logic"
+import { badgeText, chatBadge, liveAgents, sidebarDms, sidebarRooms, unreadEverywhere } from "./sidebar-logic"
 
 const NOW = Date.parse("2026-11-10T00:00:00Z")
 const me = { id: 1, username: "dalmas", email: "d@example.com" } as unknown as AuthUser
@@ -92,5 +92,28 @@ describe("chat badge", () => {
   it("caps the text at 99+", () => {
     expect(badgeText(7)).toBe("7")
     expect(badgeText(120)).toBe("99+")
+  })
+})
+
+describe("unread across projects (#1518)", () => {
+  const rows = [
+    { project: 2, channels: [{ channel: 1, title: "Project room", kind: "project", unread: 3, mentions: 0 }, { channel: 8, title: "claude", kind: "direct", unread: 1, mentions: 1 }] },
+    { project: 4, channels: [{ channel: 30, title: "", kind: "direct", unread: 5, mentions: 9 }] },
+    { project: 9 },
+  ]
+  const names = (p: number) => (p === 2 ? "TaskFlow" : p === 4 ? "Aquafire" : null)
+
+  it("lists the project on screen first, mentions before plain unread", () => {
+    const out = unreadEverywhere(rows, names, 2)
+    expect(out.map((r) => [r.projectName, r.title, r.unread, r.mentions, r.current])).toEqual([
+      ["TaskFlow", "claude", 1, 1, true],
+      ["TaskFlow", "Project room", 3, 0, true],
+      ["Aquafire", "Direct message", 5, 5, false],
+    ])
+    expect(out[0]!.dm).toBe(true)
+  })
+
+  it("an older server (no channels) lists nothing", () => {
+    expect(unreadEverywhere([{ project: 2 }], names, 2)).toEqual([])
   })
 })

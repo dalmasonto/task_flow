@@ -51,7 +51,7 @@ import { CommandPalette } from "./CommandPalette"
 import { activeNavId, V3_NAV, type NavItem } from "./nav"
 import { ProjectSwitcher } from "./ProjectSwitcher"
 import { usePinnedProjects } from "./project-pins"
-import { badgeText, type LiveAgent, type SidebarChat } from "./sidebar-logic"
+import { badgeText, type LiveAgent, type SidebarChat, type UnreadRow } from "./sidebar-logic"
 import { useSidebarData } from "./use-sidebar-data"
 import { OfflineBanner } from "../system/OfflineBanner"
 import { WaitingAlert } from "./WaitingAlert"
@@ -148,6 +148,7 @@ function Section({ title, count, action, startClosed = false, children }: { titl
 
 const LIVE_SHOWN = 3
 const CHATS_SHOWN = 8
+const UNREAD_SHOWN = 12
 
 function LiveNow({ agents }: { agents: LiveAgent[] }) {
   // #1506: an agent opens in the sheet (terminal + settings) over the page
@@ -192,12 +193,55 @@ function ChatBadge({ row }: { row: SidebarChat }) {
   const at = row.mentions > 0
   return (
     <SidebarMenuBadge
-      className={cn(BADGE, at ? MENTION : "text-muted-foreground")}
+      // #1518: unread counts are primary-on-white everywhere in the sidebar.
+      className={cn(BADGE, MENTION)}
       aria-label={`${row.unread} unread${at ? ", you are mentioned" : ""}`}
     >
       {at ? "@" : null}
       {badgeText(row.unread)}
     </SidebarMenuBadge>
+  )
+}
+
+/// #1518: every room or DM holding unread, in ANY of my projects, at the
+/// bottom of the sidebar. Picking one switches to its project and opens it,
+/// so nothing waits unseen in a project that isn't on screen.
+function UnreadEverywhere({ rows }: { rows: UnreadRow[] }) {
+  const { chooseProject } = useWorkspace()
+  const navigate = useNavigate()
+  if (!rows.length) return null
+  const total = rows.reduce((n, r) => n + r.unread, 0)
+  const go = (r: UnreadRow) => {
+    if (!r.current) chooseProject(String(r.project))
+    navigate(`/chat?channel=${r.channel}`)
+  }
+  return (
+    <Section title="Unread" count={badgeText(total)}>
+      <SidebarMenu>
+        {rows.slice(0, UNREAD_SHOWN).map((r) => (
+          <SidebarMenuItem key={r.key}>
+            <SidebarMenuButton onClick={() => go(r)} className={cn(ITEM, "h-auto min-h-8 py-1 font-medium")} title={`${r.title}, ${r.projectName}: ${r.unread} unread`}>
+              {r.dm ? <ActorAvatar name={r.title} size="xs" /> : <HashIcon className="size-4" />}
+              <span className="grid min-w-0 leading-tight">
+                <span className="truncate">{r.title}</span>
+                {r.current ? null : <span className="truncate text-xs font-normal text-muted-foreground">{r.projectName}</span>}
+              </span>
+            </SidebarMenuButton>
+            <SidebarMenuBadge className={cn(BADGE, MENTION)} aria-label={`${r.unread} unread${r.mentions ? ", you are mentioned" : ""}`}>
+              {r.mentions ? "@" : null}
+              {badgeText(r.unread)}
+            </SidebarMenuBadge>
+          </SidebarMenuItem>
+        ))}
+        {rows.length > UNREAD_SHOWN ? (
+          <SidebarMenuItem>
+            <SidebarMenuButton size="sm" className="text-xs text-muted-foreground" render={<Link to="/chat" />}>
+              {rows.length - UNREAD_SHOWN} more with unread
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ) : null}
+      </SidebarMenu>
+    </Section>
   )
 }
 
@@ -605,6 +649,7 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
               a folded section still says how many are unread. */}
           <ChatSection title="Rooms" rows={side.rooms} pathname={pathname} action={{ label: "New room", to: "/chat?new=room" }} startClosed />
           <ChatSection title="Direct messages" rows={side.dms} pathname={pathname} action={{ label: "New message", to: "/chat?new=dm" }} startClosed />
+          <UnreadEverywhere rows={side.unreadEverywhere} />
         </SidebarContent>
         <SidebarFooter className="gap-0 p-0">
           {V3_NAV.filter((g) => g.pinned).map((group) => (
