@@ -1,6 +1,6 @@
 import { type AgentsOutletContext } from "@/components/chat/conversation-view"
 import { PROJECT_ROOM_TITLE, type AgentChatContext, type MessagePriority, type Project, type TargetMember } from "@/lib/workspace-view"
-import { addChannelMember, answerAgentPrompt, cancelAgentPrompt, reopenAgentPrompt, createTaskflowChannel, editTaskflowAgentMessage, fetchAttachmentsForMessages, fetchChannelMessages, fetchChannelMessagesSince, sendTaskflowAgentMessage, type TaskflowWorkspace } from "@/lib/taskflow-api"
+import { addChannelMember, answerAgentPrompt, cancelAgentPrompt, reopenAgentPrompt, createTaskflowChannel, editTaskflowAgentMessage, fetchAttachmentsForMessages, fetchChannelMessages, sendTaskflowAgentMessage, type TaskflowWorkspace } from "@/lib/taskflow-api"
 import { addPending, dismissPending, findPending, isPending, markFailed, markRetrying, reconcile, type PendingAttachment } from "@/lib/message-store"
 import { liveId, mapLiveChannelChats, mapLiveDirectChats, mapLiveTerminalSessions, revokeBlobUrls, toLiveMessagePriority, upsertById, type LiveChannelChat } from "@/lib/live-mappers"
 import { type AuthUser } from "@/lib/auth-api"
@@ -477,22 +477,19 @@ export function useAgentChat({
       return
     }
     channelPageState.current[key] = "pending"
-    // Stage 3: rows already here (painted from the local cache) mean only
-    // what's newer is asked for; a gap wider than a page takes page 1.
-    const newest = liveWorkspace.agentMessages.reduce<{ id: number; at: string } | null>(
-      (best, m) => (!isPending(m) && m.channel === channelId && m.created_at && (!best || m.id > best.id) ? { id: m.id, at: m.created_at } : best),
-      null
+    // Rows already here (painted from the local cache) still get page 1: the
+    // merge dedupes, and page 1 is a superset of "newer than the cached head"
+    // whenever that gap fits a page. #1569: the `created_at__gte` delta this
+    // used to send 500s on Postgres — umbral-rest binds a timestamptz filter
+    // as text (umbra gaps6) — and the retry-on-every-change turned that into
+    // thousands of failing requests an hour.
+    const hadCached = liveWorkspace.agentMessages.some(
+      (m) => !isPending(m) && m.channel === channelId
     )
-    const firstPage =
-      newest
-        ? fetchChannelMessagesSince(channelId, newest.at).then((delta) =>
-            delta.count > delta.pageSize ? fetchChannelMessages(channelId, 1) : delta
-          )
-        : fetchChannelMessages(channelId, 1)
-    void firstPage
+    void fetchChannelMessages(channelId, 1)
       .then(async ({ rows }) => {
         await mergeChannelPage(rows)
-        channelPageState.current[key] = rows.length || newest ? "loaded" : "empty"
+        channelPageState.current[key] = rows.length || hadCached ? "loaded" : "empty"
         messagePages.current[channelId] = 1
         setSettledChannels((current) => (current.has(key) ? current : new Set(current).add(key)))
       })
