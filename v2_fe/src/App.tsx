@@ -26,6 +26,7 @@ import { emitDesignRealtimeEvent } from "@/lib/design-realtime"
 import { publishThreadEvent } from "@/lib/thread-bus"
 import { publishTyping } from "@/lib/typing"
 import { BATCH_LIVE, batchGroups, batchKindOf, publishBatchEvent } from "@/lib/batch-live"
+import { crossProjectGroups, crossProjectKindOf, publishCrossProject } from "@/lib/cross-project-live"
 import { emptyWorkspaceFor, createTaskflowTaskActivity, createTaskflowTask, createTaskflowProject, fetchTaskflowProjectSummary, fetchTaskflowWorkspace, fetchBoardColumn, fetchStatusCounts, fetchTaskPage, fetchWorkspaceBoard, shiftStatusCount, fetchWorkspacePresence, fetchWorkspaceChat, fetchWorkspaceChannels, fetchWorkspaceTerminalFrames, fetchWorkspaceSettings, fetchWorkspaceReviews, fetchWorkspaceTaskDetail, openTaskflowRealtimeStream, taskflowRealtimeGroups, isScopeDenial, realtimeEventHasInlineRow, taskflowApi, taskflowTables, updateTaskflowTask, uploadTaskAttachment, umbralErrorMessage, type RealtimeStatus, type TaskflowRealtimeEvent, type TaskflowWorkspace, type WorkspaceTaskDetailSlice, type PersonActivityAction } from "@/lib/taskflow-api"
 import { reconcile, removeMessage } from "@/lib/message-store"
 
@@ -776,7 +777,10 @@ function App() {
       // A few high-frequency non-chat tables project their fields server-side,
       // so the event already carries the row. Refetching would be a round-trip
       // for data we hold. Chat is NOT among them — see `realtimeTablesWithInlineRows`.
-      if (realtimeEventHasInlineRow(event.table)) {
+      // An id-only payload (a backend that doesn't project this table yet, as
+      // during a rollout) falls through to the refetch, rather than replacing
+      // the held row with a bare { id }.
+      if (realtimeEventHasInlineRow(event.table) && Object.keys(event.row).length > 1) {
         applyRealtimeRow(event, event.row as never, projectId)
         return
       }
@@ -925,20 +929,36 @@ function App() {
   // while we were disconnected are gone for good, so reconnecting without a
   // catch-up would leave the board silently stale — which is exactly how a
   // backend restart used to make new tasks stop appearing until a reload.
+  // #1576: every project I'm in, as a stable key: the stream reconnects only
+  // when the SET changes, not on every new projects array.
+  const myProjectsKey = useMemo(
+    () => [...new Set(workspaceProjects.map((p) => liveId(p.id)).filter((id): id is number => id != null))].sort((a, b) => a - b).join(","),
+    [workspaceProjects]
+  )
   useEffect(() => {
     if (authGateStatus !== "authenticated") return
 
     const projectId = activeProjectId ? liveId(activeProjectId) : null
+    const myProjects = myProjectsKey ? myProjectsKey.split(",").map(Number) : []
     return openTaskflowRealtimeStream({
       // #5988: typing joins only once the backend serving it is deployed.
       // The migrate batch's groups join only once that backend is deployed.
-      groups: [...taskflowRealtimeGroups(projectId), ...(BATCH_LIVE && projectId != null ? batchGroups(projectId) : [])],
+      // #1576: plus the other projects' prompts/messages/cursors (id-only), so
+      // the shell's cross-project signals are pushed, not polled.
+      groups: [
+        ...taskflowRealtimeGroups(projectId),
+        ...(BATCH_LIVE && projectId != null ? batchGroups(projectId) : []),
+        ...crossProjectGroups(myProjects, projectId),
+      ],
+      primaryProject: projectId,
       onCustom: (action, data) => {
         if (action === "typing") publishTyping(data)
       },
       onOtherGroup: (channel) => {
         const kind = batchKindOf(channel)
-        if (kind) publishBatchEvent(kind)
+        if (kind) return publishBatchEvent(kind)
+        const cross = crossProjectKindOf(channel)
+        if (cross) publishCrossProject(cross)
       },
       onEvent: (event) => {
         // Design events ride this one stream (the design page opens no stream of
@@ -959,10 +979,13 @@ function App() {
       // workspace, which is exactly the catch-up a reconnect needs.
       onReconnect: () => {
         void loadLiveWorkspace(activeProjectId)
+        // Other projects' events while we were away are gone too.
+        publishCrossProject("prompts")
+        publishCrossProject("messages")
       },
       onStatusChange: setRealtimeStatus,
     })
-  }, [activeProjectId, authGateStatus, fetchAndApplyRealtimeEvent, loadLiveWorkspace])
+  }, [activeProjectId, authGateStatus, fetchAndApplyRealtimeEvent, loadLiveWorkspace, myProjectsKey])
 
 
   // #314: which columns have a page request out — the sentinel spins on THIS,

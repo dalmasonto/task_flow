@@ -139,6 +139,19 @@ const AGENT_SESSION_FIELDS: &[&str] = &[
 ];
 /// Everything about a pending question. The complete row for the same reason as
 /// sessions: the frontend replaces its stored copy with the event payload.
+/// The whole agent row, as REST serves it to every project member (#1576).
+/// Heartbeats save this row (status, last_seen_at) every few seconds per
+/// agent; id-only, each one cost every open tab a REST refetch, which read as
+/// the UI polling. Complete for the same reason as sessions: the frontend
+/// replaces its copy with the payload, so a missing column would be blanked.
+/// Nothing here is secret: credentials live in `TaskflowAgentCredential`.
+const AGENT_FIELDS: &[&str] = &[
+    "id", "project", "display_name", "identifier", "fingerprint", "project_root",
+    "taskflow_file_path", "runtime", "version", "status", "linked_by", "linked_user_label",
+    "provider", "model", "start_command", "last_seen_at", "instructions_markdown",
+    "instructions_updated_at", "created_at",
+];
+
 const PROMPT_FIELDS: &[&str] = &[
     "id", "project", "agent", "session", "target_user", "question", "options_json", "kind",
     "fingerprint", "status", "answer", "answer_json", "answer_text_json", "answered_by",
@@ -352,7 +365,7 @@ pub fn plugin() -> RealtimePlugin {
             Expose::to_group_with(|ev| group_for(DECISION_COMMENTS, &ev.instance))
                 .fields(DECISION_COMMENT_FIELDS),
         )
-        .expose::<TaskflowAgent>(Expose::to_group_with(|ev| group_for(AGENTS, &ev.instance)))
+        .expose::<TaskflowAgent>(Expose::to_group_with(|ev| group_for(AGENTS, &ev.instance)).fields(AGENT_FIELDS))
         .expose::<TaskflowAgentCredential>(Expose::to_group_with(|ev| {
             group_for(AGENT_CREDENTIALS, &ev.instance)
         }))
@@ -580,5 +593,23 @@ fn value_to_group_id(value: &Value) -> Option<String> {
         Value::String(s) if !s.is_empty() => Some(s.clone()),
         Value::Object(obj) => obj.get("id").and_then(value_to_group_id),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod agent_projection_tests {
+    use super::*;
+    use umbral::orm::Model;
+
+    /// #1576: the frontend REPLACES its agent row with the event payload, so the
+    /// projection must be the whole row. A column added to the model and not
+    /// here would be blanked in every open tab on the next heartbeat.
+    #[test]
+    fn agent_fields_are_every_agent_column() {
+        let mut model: Vec<&str> = TaskflowAgent::FIELDS.iter().map(|f| f.name).collect();
+        let mut projected: Vec<&str> = AGENT_FIELDS.to_vec();
+        model.sort_unstable();
+        projected.sort_unstable();
+        assert_eq!(projected, model);
     }
 }

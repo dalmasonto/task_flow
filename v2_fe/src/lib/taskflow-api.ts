@@ -257,6 +257,9 @@ const projectScopedRealtimeTables = [
 export const realtimeTablesWithInlineRows = [
   taskflowTables.terminalFrames,
   taskflowTables.agentSessions,
+  // #1576: every heartbeat saves the agent row; id-only, each one was a
+  // GET /taskflow_agent/{id} from every open tab.
+  taskflowTables.agents,
   taskflowTables.agentPrompts,
   taskflowTables.taskActivity,
 ] as const satisfies readonly RealtimeTableName[]
@@ -336,8 +339,12 @@ export type RealtimeStreamOptions = {
   onStatusChange?: (status: RealtimeStatus) => void
   /// Server-sent events that aren't row changes (#5988 `typing`), by name.
   onCustom?: (action: string, data: unknown, channel: string) => void
-  /// Row changes on a group with no table here (the batch's id-only groups).
+  /// Row changes on a group with no table here (the batch's id-only groups),
+  /// and #1576 any row change on ANOTHER project's group.
   onOtherGroup?: (channel: string, action: TaskflowRealtimeAction, row: unknown) => void
+  /// #1576: the open project. A `project:{id}:…` event for any other id is not
+  /// this workspace's row: it goes to `onOtherGroup`, never to `onEvent`.
+  primaryProject?: number | null
 }
 
 /// Open one SSE connection for every group and keep it alive. Returns a closer.
@@ -440,6 +447,11 @@ export function openTaskflowRealtimeStream(options: RealtimeStreamOptions): () =
       if (!channel || !action) return
       if (action !== "created" && action !== "updated" && action !== "deleted") {
         options.onCustom?.(action, row, channel)
+        return
+      }
+      const scoped = /^project:(\d+):/.exec(channel)
+      if (scoped && Number(scoped[1]) !== (options.primaryProject ?? null)) {
+        options.onOtherGroup?.(channel, action, row)
         return
       }
       const table = realtimeTableForChannel(channel)

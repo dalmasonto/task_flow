@@ -52,6 +52,8 @@ describe("realtimeTablesWithInlineRows", () => {
   it("keeps the high-frequency non-chat tables inline", () => {
     expect(realtimeEventHasInlineRow(taskflowTables.terminalFrames)).toBe(true)
     expect(realtimeEventHasInlineRow(taskflowTables.agentSessions)).toBe(true)
-    expect(realtimeTablesWithInlineRows).toHaveLength(4)
+    // #1576: heartbeats save the agent row; id-only, each was a refetch per tab.
+    expect(realtimeEventHasInlineRow(taskflowTables.agents)).toBe(true)
+    expect(realtimeTablesWithInlineRows).toHaveLength(5)
   })
 })

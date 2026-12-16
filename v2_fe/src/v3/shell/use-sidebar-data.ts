@@ -21,13 +21,9 @@ import { useWorkspace } from "../workspace"
 import { chatBadge, liveAgents, sidebarDms, sidebarRooms, unreadEverywhere } from "./sidebar-logic"
 import { useDbRoomId } from "../chat/use-db-room"
 import { useRememberedMarks } from "../chat/use-remembered-marks"
+import { useCrossProjectTick } from "@/lib/cross-project-live"
 
 const DEBOUNCE_MS = 600
-/// Other projects' messages don't move this tab's signals, so the title's
-/// cross-project totals also refresh on this beat.
-const TITLE_POLL_MS = 30_000
-/// #1518: how often the cross-project "waiting on you" list is re-read.
-const WAITING_POLL_MS = 20_000
 
 /// #1034: an agent paused on a question for THIS person (the inbox's pending
 /// prompt items), for the shell's "waiting on you" banner.
@@ -38,6 +34,8 @@ type Remote = { project: number; summary: RoomSummary[] | null; inbox: number | 
 export function useSidebarData() {
   const { live, currentUser, projectTasks, activeProject, projects } = useWorkspace()
   const { pathname } = useLocation()
+  const otherPrompts = useCrossProjectTick("prompts")
+  const otherMessages = useCrossProjectTick("messages")
   const now = useLivenessNow()
   const project = activeProject ? liveId(activeProject.id) : null
   const [remote, setRemote] = useState<Remote | null>(null)
@@ -119,13 +117,13 @@ export function useSidebarData() {
         })
         .catch(() => {})
     const t = setTimeout(pull, DEBOUNCE_MS)
-    const iv = setInterval(pull, TITLE_POLL_MS)
     return () => {
       clearTimeout(t)
-      clearInterval(iv)
       ctl.abort()
     }
-  }, [userId, summarySignal])
+    // #1576: other projects' messages and read marks arrive as a tick (the
+    // stream joins their id-only groups) instead of a 30 s poll.
+  }, [userId, summarySignal, otherMessages])
   useEffect(() => () => void (document.title = "TaskFlow"), [])
 
   useEffect(() => {
@@ -154,8 +152,8 @@ export function useSidebarData() {
   }, [project, needsSignal])
 
   // #1518: agents waiting on me in EVERY project (the inbox with no project
-  // named). Other projects' prompts don't move this tab's signals, so this
-  // also polls: an agent blocked elsewhere shows up within the beat.
+  // named). #1576: other projects' prompts arrive as a tick from the stream,
+  // so this re-reads when one is asked or answered, not every 20 s.
   const [everywhere, setEverywhere] = useState<{ user: number; waiting: WaitingPrompt[] } | null>(null)
   useEffect(() => {
     if (userId == null) return
@@ -168,13 +166,11 @@ export function useSidebarData() {
         })
         .catch(() => {})
     const t = setTimeout(pull, DEBOUNCE_MS)
-    const iv = setInterval(pull, WAITING_POLL_MS)
     return () => {
       clearTimeout(t)
-      clearInterval(iv)
       ctl.abort()
     }
-  }, [userId, needsSignal])
+  }, [userId, needsSignal, otherPrompts])
 
   const current = remote?.project === project ? remote : null
   // #1511: until the summary loads, the marks remembered from last time
