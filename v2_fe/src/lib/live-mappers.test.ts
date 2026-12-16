@@ -14,6 +14,7 @@ import {
   mapLiveActivityEvents,
   mapLiveChannelChats,
   mapLiveChannelMessages,
+  mapLiveTerminalSessions,
   pickTerminalSession,
 } from "./live-mappers"
 import type { TaskflowWorkspace } from "@/lib/taskflow-api"
@@ -670,5 +671,41 @@ describe("pickTerminalSession (#1493 session browsing)", () => {
     expect(pickTerminalSession([connected, streamingPast], 5, null)?.sessionId).toBe(3)
     expect(pickTerminalSession([other], 5, null)).toBeUndefined()
     expect(pickTerminalSession([idle], 5, 999)?.sessionId).toBe(1)
+  })
+})
+
+describe("mapLiveTerminalSessions: a superseded session that still streams (#1573)", () => {
+  // The prod shape (agent 58, 2026-12-16): the MCP re-registered, so the old
+  // session was marked disconnected, but the tmux mirror keeps writing frames
+  // into it. The new session is connected and has no frames.
+  const now = Date.parse("2026-12-16T14:47:30Z")
+  const session = (id: number, status: string, lastSeen: string) => ({
+    id, agent: 58, status, session_identifier: `s${id}`, last_seen_at: lastSeen, connected_at: "2026-12-16T10:00:00Z", disconnected_at: null,
+  })
+  const frame = (id: number, sessionId: number) => ({ id, agent: 58, session: sessionId, stream: "stdout", content: "x", sequence: id })
+  const ws = (lastSeen: string) =>
+    ({
+      agents: [{ id: 58, display_name: "Canvas", status: "connected" }],
+      agentSessions: [session(836, "connected", "2026-12-16T14:47:00Z"), session(837, "disconnected", lastSeen)],
+      terminalFrames: [frame(1, 837), frame(2, 837)],
+    }) as unknown as TaskflowWorkspace
+
+  it("the streaming row is the one shown, and it counts as live, so the keypad unlocks", () => {
+    const picked = pickTerminalSession(mapLiveTerminalSessions(ws("2026-12-16T14:47:11Z"), now), 58, null)
+    expect(picked?.sessionId).toBe(837)
+    expect(picked?.connected).toBe(true)
+  })
+
+  it("once its frames stop for longer than the window, it is read-only again", () => {
+    const picked = pickTerminalSession(mapLiveTerminalSessions(ws("2026-12-16T14:40:00Z"), now), 58, null)
+    expect(picked?.sessionId).toBe(837)
+    expect(picked?.connected).toBe(false)
+  })
+
+  it("a disconnected session that only heartbeats (no frames) stays not live", () => {
+    const w = ws("2026-12-16T14:47:11Z")
+    ;(w as unknown as { terminalFrames: unknown[] }).terminalFrames = []
+    const views = mapLiveTerminalSessions(w, now)
+    expect(views.find((v) => v.sessionId === 837)?.connected).toBe(false)
   })
 })

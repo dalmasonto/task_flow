@@ -1441,7 +1441,15 @@ export function mapLiveTerminalSessions(workspace: TaskflowWorkspace, now: numbe
     // dies never closes it. The same rule as isAgentOnline — connected AND
     // heartbeated recently — so the terminal header and the roster dot can never
     // disagree about the same agent.
-    const live = isSessionLive(session, now)
+    //
+    // #1573: one exception, for a session that is still STREAMING. When the MCP
+    // re-registers (a reconnect, or one-identity takeover), the old session is
+    // marked disconnected, but the tmux mirror keeps writing frames into it, and
+    // every frame bumps its last_seen_at. That row IS the live screen (the new
+    // session has no frames), and input goes per agent, not per session, so
+    // reading its status column locked the keypad of a working agent. Fresh
+    // frames are proof of life; they go stale with the same 90 s window.
+    const live = isSessionLive(session, now) || (rows.length > 0 && isRecentHeartbeat(session.last_seen_at, now))
     const frames: TerminalLine[] = rows.length
       ? rows.map((frame) => ({ stream: frame.stream, content: frame.content, id: frame.id, sequence: frame.sequence }))
       : [
