@@ -1,7 +1,7 @@
 /// The app (authenticated). Rendered by App inside V3WorkspaceContext, after
 /// App has opened the one realtime stream. An unknown address is a 404.
 import { RefOpeners } from "./shell/RefOpeners";
-import { lazy, Suspense, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, type ComponentType } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { Toaster } from "@/components/ui/sonner";
@@ -135,8 +135,35 @@ const ProfilePage = lazyNamed(
   "ProfilePage",
 );
 
+/// The pages the sidebar's Work group switches between all day. Navigations
+/// run in a transition (see the Suspense note below), so a cold chunk keeps
+/// the OLD page on screen until it downloads: on a slow link the first Chat
+/// click of a session read as "nothing happened", however much was cached
+/// locally. Warmed once the shell is idle; the same specifiers as the lazy()
+/// loaders above, so the bundler hands lazy() the already-fetched module.
+/// Design and Database stay on demand: heavier, and opened less often.
+const WARM_PAGES = [
+  () => import("./chat/ChatPage"),
+  () => import("./board/BoardPage"),
+  () => import("./dashboard/DashboardPage"),
+  () => import("./reviews/ReviewsPage"),
+];
+
+function useWarmPages() {
+  useEffect(() => {
+    const warm = () => WARM_PAGES.forEach((load) => void load().catch(() => undefined));
+    if ("requestIdleCallback" in window) {
+      const id = window.requestIdleCallback(warm, { timeout: 4000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const t = setTimeout(warm, 1500);
+    return () => clearTimeout(t);
+  }, []);
+}
+
 export function V3App() {
   useV3Document();
+  useWarmPages();
   const { pathname } = useLocation();
   const dark = useIsDark();
   return (

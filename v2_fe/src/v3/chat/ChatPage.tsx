@@ -385,6 +385,9 @@ function ChatList({ rows, archived, favorites, onMark, onDelete, activeId, onOpe
 /// #1504: the project whose rooms Chat last showed, across remounts, to tell
 /// a project switch from a fresh load.
 let shownProject: string | null = null
+/// The last conversation opened per `${user}:${project}`, mirrored from Dexie so
+/// a remount of this page (every return from another section) needn't wait on it.
+const lastChatMemo = new Map<string, string | null>()
 
 function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title: ReactNode) => void }) {
   const navigate = useNavigate()
@@ -520,23 +523,38 @@ function ChatWorkspace({ project, onTitle }: { project: Project; onTitle: (title
   }, [userParam, live?.agentChannelsLoaded, directChats])
 
   // #1504: the conversation I last had open, per project, kept in Dexie.
-  // `undefined` until this project's value has been read.
+  // `undefined` until this project's value has been read. Leaving Chat
+  // unmounts this page, so the value is also held in memory (lastChatMemo):
+  // coming back from the sidebar redirects to the room in the same frame,
+  // not after another IndexedDB round trip (up to its 1.2 s timeout).
   const userId = currentUser?.id ?? null
+  const memoKey = `${userId}:${project.id}`
   const [remembered, setRemembered] = useState<{ project: string; chat: string | null } | undefined>(undefined)
+  // Read once per user+project in render: a hit needs no state and no effect.
+  const memoHit = useMemo(
+    () => (lastChatMemo.has(memoKey) ? { project: project.id, chat: lastChatMemo.get(memoKey) ?? null } : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- memoKey carries project.id
+    [memoKey]
+  )
   useEffect(() => {
-    if (userId == null) return
+    if (userId == null || memoHit) return
     let live = true
     void loadMeta<string>(userId, lastChatKey(project.id))
       .catch(() => null)
-      .then((chat) => (live ? setRemembered({ project: project.id, chat }) : undefined))
+      .then((chat) => {
+        if (!lastChatMemo.has(memoKey)) lastChatMemo.set(memoKey, chat)
+        if (live) setRemembered({ project: project.id, chat: lastChatMemo.get(memoKey) ?? null })
+      })
     return () => {
       live = false
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- memoKey is userId + project.id
   }, [userId, project.id])
-  const rememberedChat = remembered?.project === project.id ? remembered : undefined
+  const rememberedChat = memoHit ?? (remembered?.project === project.id ? remembered : undefined)
   const openChatId = selectedChat?.id ?? null
   useEffect(() => {
     if (userId == null || !openChatId) return
+    lastChatMemo.set(`${userId}:${project.id}`, openChatId)
     void saveMeta(userId, lastChatKey(project.id), openChatId)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the chat that opened; project.id is read as it opens
   }, [userId, openChatId])
