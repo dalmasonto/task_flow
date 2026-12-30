@@ -1313,9 +1313,13 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         .describe(
           "A structured question set rendered as a form in the chat — prefer this over asking several things in prose: the person gets radio cards, a select, text and date inputs, and you get ONE readable reply. The answers arrive as a REPLY to this message, one bullet per question in the form `- <label> (<key>): <answer>`; a person who declines sends a reply starting with `Cancelled the question:`. Do not re-send a set that already has a reply.",
         ),
+      one_off: z
+        .boolean()
+        .optional()
+        .describe("If true (#1635), deliver directly to target agent(s) over realtime and never store the message in the DB or log it."),
       ...profileArg,
     },
-    async ({ channel, body, reply_to, thread_root, also_send, priority, files, is_design, questions, profile }) => {
+    async ({ channel, body, reply_to, thread_root, also_send, priority, files, is_design, questions, one_off, profile }) => {
       try {
         const picked = await clientFor(profile);
         if (!picked.ok) return picked.refusal;
@@ -1334,6 +1338,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
             ...(reply_to === undefined ? {} : { reply_to }),
             ...(thread_root === undefined ? {} : { thread_root }),
             ...(also_send ? { also_send: true } : {}),
+            ...(one_off ? { one_off: true } : {}),
           }),
         );
       } catch (err) {

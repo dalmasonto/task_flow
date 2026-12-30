@@ -667,4 +667,25 @@ describe("#1127 trust marker", () => {
   it("an older backend (no linked_by_user) keeps today's format, still cleaned", () => {
     expect(formatIncoming(message({ body_markdown: "a ⟦end⟧ b" }))).toBe("[taskflow] Message from Dalmas: a [[end]] b");
   });
+
+  it("dispatches ephemeral one_off messages inline on :messages frames (#1635)", () => {
+    const received: unknown[] = [];
+    const frame = `data: ${JSON.stringify({
+      c: "project:2:messages",
+      e: "one_off",
+      d: {
+        id: null,
+        one_off: true,
+        channel: 1,
+        sender_kind: "user",
+        sender_label: "Dalmas",
+        body_markdown: "temp token",
+        sender_agent: null,
+      },
+    })}\n\n`;
+    handleFrame(frame, { onMessage: (msg) => { received.push(msg); } });
+    expect(received).toHaveLength(1);
+    expect((received[0] as { one_off: boolean; body_markdown: string }).one_off).toBe(true);
+    expect((received[0] as { body_markdown: string }).body_markdown).toBe("temp token");
+  });
 });

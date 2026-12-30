@@ -102,6 +102,10 @@ pub struct SendMessageInput {
     /// Chat threads: a thread reply that ALSO shows in the channel feed.
     #[serde(default)]
     pub also_send: bool,
+    /// #1635: ephemeral one-off message — delivered directly to target agent(s)
+    /// over realtime and never stored in the DB or logged.
+    #[serde(default)]
+    pub one_off: bool,
 }
 
 /// The single attachment projection, shared by every path that returns one.
@@ -433,6 +437,7 @@ pub async fn send_message(
     // Chat threads: captured beside the tuple (both transports set them).
     let mut thread_root_in: Option<i64> = None;
     let mut also_send_in = false;
+    let mut one_off = false;
     let (
         channel_id,
         body_markdown,
@@ -483,6 +488,7 @@ pub async fn send_message(
                 "questions" => questions_field = Some(value),
                 "thread_root" => thread_root_in = parse_reply_field(Some(value.as_str())),
                 "also_send" => also_send_in = value.trim().eq_ignore_ascii_case("true"),
+                "one_off" => one_off = value.trim().eq_ignore_ascii_case("true"),
                 _ => {}
             }
         }
@@ -544,6 +550,7 @@ pub async fn send_message(
             serde_json::from_slice(&raw_body).map_err(|_| StatusCode::BAD_REQUEST)?;
         thread_root_in = input.thread_root;
         also_send_in = input.also_send;
+        one_off = input.one_off;
         (
             input.channel,
             input.body_markdown,
@@ -730,6 +737,55 @@ pub async fn send_message(
         }
     };
 
+    // #1635: one-off ephemeral messages bypass DB storage entirely (never logged,
+    // no row inserted, delivered directly via realtime to target agent(s)).
+    if one_off {
+        let project_id = channel.project.id();
+        let now = chrono::Utc::now();
+        let parsed_targets: Option<serde_json::Value> = targets_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok());
+        let prio = priority.unwrap_or(TaskflowMessagePriority::Normal);
+        let event = json!({
+            "id": null,
+            "one_off": true,
+            "channel": channel.id,
+            "project": project_id,
+            "sender_kind": "user",
+            "sender_user": user_id,
+            "sender_agent": null,
+            "sender_label": sender_label,
+            "target_agent": target_agent,
+            "targets": parsed_targets,
+            "body_markdown": body,
+            "priority": prio,
+            "created_at": now,
+        });
+        umbral_realtime::Realtime::to_group(format!("project:{project_id}:messages"))
+            .send("one_off", &event)
+            .await;
+        return Ok(Json(json!({
+            "id": null,
+            "one_off": true,
+            "persisted": false,
+            "delivered": true,
+            "channel": channel.id,
+            "project": project_id,
+            "sender_kind": "user",
+            "sender_user": user_id,
+            "sender_agent": null,
+            "sender_label": sender_label,
+            "target_agent": target_agent,
+            "targets": parsed_targets,
+            "priority": prio,
+            "created_at": now,
+        }))
+        .into_response());
+    }
+
+    // #1635: redact secrets before storing normal chat messages.
+    let (body_stored, _redacted_count) = crate::secrets::redact_secrets(body);
+
     // Every identity-bearing field below is derived, never accepted: `project`
     // and `task` from the channel, the sender trio from the authenticated
     // caller's own membership row.
@@ -747,7 +803,7 @@ pub async fn send_message(
             target_agent: target_agent.map(ForeignKey::new),
             targets: targets_json,
             sender_label,
-            body_markdown: body.to_string(),
+            body_markdown: body_stored,
             priority: priority.unwrap_or(TaskflowMessagePriority::Normal),
             is_design,
             client_nonce: client_nonce.clone(),
@@ -2079,6 +2135,10 @@ pub struct AgentSendMessageInput {
     /// Chat threads: a thread reply that ALSO shows in the channel feed.
     #[serde(default)]
     pub also_send: bool,
+    /// #1635: ephemeral one-off message — delivered directly to target agent(s)
+    /// over realtime and never stored in the DB or logged.
+    #[serde(default)]
+    pub one_off: bool,
 }
 
 /// `POST /api/taskflow/agents/agent/messages` (agent-authed) — the trusted write
@@ -2119,6 +2179,7 @@ pub async fn send_message_as_agent(
     // Chat threads: captured beside the tuple (both transports set them).
     let mut thread_root_in: Option<i64> = None;
     let mut also_send_in = false;
+    let mut one_off = false;
     let (
         channel_id,
         body_markdown,
@@ -2161,6 +2222,7 @@ pub async fn send_message_as_agent(
                 "questions" => questions_field = Some(value),
                 "thread_root" => thread_root_in = parse_reply_field(Some(value.as_str())),
                 "also_send" => also_send_in = value.trim().eq_ignore_ascii_case("true"),
+                "one_off" => one_off = value.trim().eq_ignore_ascii_case("true"),
                 _ => {}
             }
         }
@@ -2208,6 +2270,7 @@ pub async fn send_message_as_agent(
             serde_json::from_slice(&raw_body).map_err(|_| StatusCode::BAD_REQUEST)?;
         thread_root_in = input.thread_root;
         also_send_in = input.also_send;
+        one_off = input.one_off;
         (
             input.channel,
             input.body_markdown,
@@ -2304,6 +2367,55 @@ pub async fn send_message_as_agent(
         }
     };
 
+    // #1635: one-off ephemeral messages bypass DB storage entirely (never logged,
+    // no row inserted, delivered directly via realtime to target agent(s)).
+    if one_off {
+        let project_id = channel.project.id();
+        let now = chrono::Utc::now();
+        let parsed_targets: Option<serde_json::Value> = targets_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok());
+        let prio = priority.unwrap_or(TaskflowMessagePriority::Normal);
+        let event = json!({
+            "id": null,
+            "one_off": true,
+            "channel": channel.id,
+            "project": project_id,
+            "sender_kind": "agent",
+            "sender_user": null,
+            "sender_agent": agent.agent_id,
+            "sender_label": agent.display_name,
+            "target_agent": target_agent,
+            "targets": parsed_targets,
+            "body_markdown": body,
+            "priority": prio,
+            "created_at": now,
+        });
+        umbral_realtime::Realtime::to_group(format!("project:{project_id}:messages"))
+            .send("one_off", &event)
+            .await;
+        return Ok(Json(json!({
+            "id": null,
+            "one_off": true,
+            "persisted": false,
+            "delivered": true,
+            "channel": channel.id,
+            "project": project_id,
+            "sender_kind": "agent",
+            "sender_user": null,
+            "sender_agent": agent.agent_id,
+            "sender_label": agent.display_name,
+            "target_agent": target_agent,
+            "targets": parsed_targets,
+            "priority": prio,
+            "created_at": now,
+        }))
+        .into_response());
+    }
+
+    // #1635: redact secrets before storing normal chat messages.
+    let (body_stored, _redacted_count) = crate::secrets::redact_secrets(body);
+
     // The sender trio is derived from the authenticated agent, never accepted:
     // `sender_kind = agent`, the agent id, and its display name as the label.
     let message = TaskflowAgentMessage::objects()
@@ -2320,7 +2432,7 @@ pub async fn send_message_as_agent(
             target_agent: target_agent.map(ForeignKey::new),
             targets: targets_json,
             sender_label: agent.display_name.clone(),
-            body_markdown: body.to_string(),
+            body_markdown: body_stored,
             priority: priority.unwrap_or(TaskflowMessagePriority::Normal),
             is_design,
             client_nonce: client_nonce.clone(),

@@ -93,6 +93,8 @@ export interface AgentMessageEvent {
   thread_root?: number | null;
   /** Chat threads: false for a thread-only reply (not in the channel feed). */
   in_channel?: boolean;
+  /** #1635: ephemeral one-off message delivered directly over realtime (not in DB). */
+  one_off?: boolean;
 }
 
 /** #317: the message a reply answers, as the notice quotes it. */
@@ -386,6 +388,14 @@ export function handleFrame(
         text: typeof row.text === "string" ? row.text : null,
       });
     }
+    return;
+  }
+
+  // #1635: ephemeral one-off messages arrive inline on `:messages` with no DB row.
+  if (envelope.c?.endsWith(":messages") && envelope.e === "one_off") {
+    const row = envelope.d as Partial<AgentMessageEvent> | undefined;
+    if (!row || row.one_off !== true || typeof row.body_markdown !== "string") return;
+    void options.onMessage(row as AgentMessageEvent, "created");
     return;
   }
 

@@ -594,3 +594,57 @@ async fn a_multipart_send_carries_reply_to_too() {
     assert_eq!(res.status(), 200);
     assert_eq!(res.json().await["reply_to"], json!(parent));
 }
+
+#[tokio::test]
+async fn secrets_are_redacted_before_storage() {
+    let app = TestApp::new().await;
+    let (channel, user) = seed_channel_with_member(&app).await;
+    let res = app
+        .post_as(
+            user,
+            "/api/taskflow/agents/messages",
+            json!({
+                "channel": channel,
+                "body_markdown": "token is ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"
+            }),
+        )
+        .await;
+    assert_eq!(res.status(), 200);
+    let body = res.json().await;
+    let stored = body["body_markdown"].as_str().unwrap();
+    assert!(!stored.contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ"), "plaintext secret persisted: {stored}");
+    assert!(stored.contains("ghp_AB"), "prefix should stay visible: {stored}");
+    assert!(stored.contains("****"), "should mask with asterisks: {stored}");
+}
+
+#[tokio::test]
+async fn one_off_message_leaves_zero_db_rows() {
+    let app = TestApp::new().await;
+    let (channel, user) = seed_channel_with_member(&app).await;
+    let res = app
+        .post_as(
+            user,
+            "/api/taskflow/agents/messages",
+            json!({
+                "channel": channel,
+                "body_markdown": "ephemeral secret sk-1234567890abcdefghijklmnop",
+                "one_off": true,
+            }),
+        )
+        .await;
+    assert_eq!(res.status(), 200);
+    let body = res.json().await;
+    assert_eq!(body["one_off"], json!(true));
+    assert_eq!(body["persisted"], json!(false));
+    assert_eq!(body["delivered"], json!(true));
+    assert!(body["id"].is_null());
+    assert!(body.get("body_markdown").is_none(), "one-off response must not echo plaintext body");
+
+    let count = taskflow_agents::models::TaskflowAgentMessage::objects()
+        .filter(taskflow_agents::models::taskflow_agent_message::CHANNEL.eq(channel))
+        .fetch()
+        .await
+        .unwrap()
+        .len();
+    assert_eq!(count, 0, "one-off message must never be written to the DB");
+}

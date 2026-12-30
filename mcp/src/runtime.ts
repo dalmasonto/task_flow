@@ -351,10 +351,23 @@ export function startAgentRuntime(
       // an edit (#107), delivered with an EDITED framing so the agent
       // continues from the revised content rather than treating it as new.
       try {
+        // #1635: ephemeral one-off messages have no DB row — deliver inline directly
+        // to the pane (never fetched back or logged).
+        if (event.one_off && typeof event.body_markdown === "string") {
+          if (!shouldDeliver(event, profile.agentId)) return;
+          await paneQueue(() =>
+            notifyPane(
+              formatIncoming(event, [], profile.agentId, false, null, humanUserId),
+              pane,
+              true,
+            ),
+          );
+          return;
+        }
         // #127: through the gate — queued (not typed) while a prompt is open.
         await promptGate.onMessage(event.id, action === "updated");
       } catch (err) {
-        log(`could not deliver message ${event.id} (${(err as Error).message.split("\n")[0]})`);
+        log(`could not deliver message ${event.one_off ? "(one-off)" : event.id} (${(err as Error).message.split("\n")[0]})`);
       }
     },
     // #127: track this agent's prompt open/resolved state so message delivery is

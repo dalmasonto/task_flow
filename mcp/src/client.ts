@@ -330,6 +330,9 @@ export interface SendMessageInput {
   thread_root?: number;
   /** Chat threads: a thread reply that also shows in the channel feed. */
   also_send?: boolean;
+  /** #1635: ephemeral one-off message — delivered directly via realtime and
+   *  never stored in the DB or logged. */
+  one_off?: boolean;
   /** #644: a structured question set the human answers in a rendered dialog.
    *  The answers come back as an ordinary REPLY to this message. */
   questions?: StructuredQuestions;
@@ -827,6 +830,7 @@ export class TaskflowClient {
     if (fields.reply_to !== undefined) form.set("reply_to", String(fields.reply_to));
     if (fields.thread_root !== undefined) form.set("thread_root", String(fields.thread_root));
     if (fields.also_send) form.set("also_send", "true");
+    if (fields.one_off) form.set("one_off", "true");
     if (fields.questions) form.set("questions", JSON.stringify(fields.questions));
     for (const file of attachments) {
       // The server treats a part as a file only when it carries a non-empty
