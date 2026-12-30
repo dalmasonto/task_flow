@@ -11,6 +11,7 @@
 //! active member of the project. Approving an entry — the human gate the
 //! design asks for — is the one action an agent may not take.
 
+pub mod calendar;
 pub mod models;
 pub mod redact;
 pub mod skills;
@@ -37,6 +38,7 @@ impl Plugin for TaskflowToolboxPlugin {
             umbral::migrate::ModelMeta::for_::<models::ToolboxEntry>(),
             umbral::migrate::ModelMeta::for_::<models::ToolboxEntryVersion>(),
             umbral::migrate::ModelMeta::for_::<models::AccountSkill>(),
+            umbral::migrate::ModelMeta::for_::<models::CalendarEvent>(),
         ]
     }
 

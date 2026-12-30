@@ -482,6 +482,14 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         // agent knows what exists and what it can run WITHOUT loading any of
         // it. A toolbox that is unreachable must not break whoami.
         const toolbox = await toolboxIndexFor(client, dirname(configPath));
+        // #TSK1639: today's due_now + next_up calendar agenda (best-effort so
+        // an older server or unreachable route never breaks whoami).
+        let agenda: unknown;
+        try {
+          agenda = await client.calendarAgenda();
+        } catch {
+          agenda = undefined;
+        }
         // The mirror's health rides along with identity because a dead mirror
         // is otherwise invisible: it only ever wrote one line to stderr, which
         // nobody reads, so "the dashboard terminal is stale" could only be
@@ -491,6 +499,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
           connection: getConnectionStatus(),
           mirror: getMirrorStatus(),
           ...(toolbox ? { toolbox } : {}),
+          ...(agenda ? { agenda } : {}),
           // #1085: what can be switched on, and what it would add.
           tool_groups: toolGroupsReport(),
         });
@@ -3272,6 +3281,162 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     set.add(version);
     toolboxSeen.set(name, set);
   };
+
+  // ---- #TSK1639: Unified Agents Calendar & "Wake me" timers ----------------
+
+  server.tool(
+    "calendar_list",
+    "List calendar events and wake-up timers for yourself (`scope: \"mine\"`, default) or the whole project (`scope: \"project\"`). Overdue missed slots are reconciled automatically.",
+    {
+      scope: z.enum(["mine", "project"]).optional().describe("`mine` (default) or `project`."),
+      status: z.enum(["scheduled", "delivered", "acknowledged", "snoozed", "overdue", "cancelled"]).optional(),
+      include_closed: z.boolean().optional().describe("Include acknowledged/cancelled events."),
+      limit: z.number().int().positive().max(200).optional(),
+      ...profileArg,
+    },
+    async ({ scope, status, include_closed, limit, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.calendarList({ scope, status, include_closed, limit }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "calendar_create",
+    "Schedule a calendar event or wake-me timer for yourself — or for another agent in the same project via `target_agent_id` (A2A scheduling). Pass either `scheduled_at` (RFC3339) or `in_minutes`.",
+    {
+      title: z.string().min(1).max(200),
+      note: z.string().max(4000).optional(),
+      scheduled_at: z.string().optional().describe("RFC3339 timestamp, e.g. 2026-12-30T15:00:00Z."),
+      in_minutes: z.number().int().nonnegative().optional().describe("Fire N minutes from now."),
+      timezone: z.string().max(64).optional().describe("IANA timezone (default UTC)."),
+      trigger_kind: z.enum(["at_time", "after_time", "task_unblocked", "reply_to_message", "message_in_room"]).optional(),
+      recurrence_kind: z.enum(["none", "interval", "daily", "cron"]).optional(),
+      recurrence_interval_minutes: z.number().int().positive().optional(),
+      recurrence_cron: z.string().max(120).optional(),
+      repeat_until_ack_minutes: z.number().int().positive().optional().describe("Reminder cadence while unacked (e.g. 1 = every minute till closed)."),
+      target_agent_id: z.number().int().positive().optional().describe("Schedule on another agent's calendar in the same project."),
+      linked_task_id: z.number().int().positive().optional(),
+      linked_message_id: z.number().int().positive().optional(),
+      linked_channel_id: z.number().int().positive().optional(),
+      ...profileArg,
+    },
+    async ({ profile, ...input }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.calendarCreate(input));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "calendar_update",
+    "Update or reschedule an existing calendar event.",
+    {
+      event_id: z.number().int().positive(),
+      title: z.string().min(1).max(200).optional(),
+      note: z.string().max(4000).optional(),
+      scheduled_at: z.string().optional(),
+      in_minutes: z.number().int().nonnegative().optional(),
+      timezone: z.string().max(64).optional(),
+      recurrence_kind: z.enum(["none", "interval", "daily", "cron"]).optional(),
+      recurrence_interval_minutes: z.number().int().positive().optional(),
+      recurrence_cron: z.string().max(120).optional(),
+      repeat_until_ack_minutes: z.number().int().positive().optional(),
+      ...profileArg,
+    },
+    async ({ event_id, profile, ...input }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.calendarUpdate(event_id, input));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "calendar_ack",
+    "Acknowledge/close a calendar event with a `closing_note` recording what you did. For recurring events, this records the note and automatically schedules the next slot.",
+    {
+      event_id: z.number().int().positive(),
+      closing_note: z.string().max(4000).optional().describe("Short summary of what you did to close this event."),
+      ...profileArg,
+    },
+    async ({ event_id, closing_note, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.calendarAck(event_id, closing_note));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "calendar_snooze",
+    "Snooze a calendar event by `minutes` (default 10) or until an RFC3339 timestamp.",
+    {
+      event_id: z.number().int().positive(),
+      minutes: z.number().int().positive().optional(),
+      until: z.string().optional(),
+      ...profileArg,
+    },
+    async ({ event_id, minutes, until, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.calendarSnooze(event_id, { minutes, until }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "calendar_cancel",
+    "Cancel / stop a calendar timer or scheduled event.",
+    {
+      event_id: z.number().int().positive(),
+      ...profileArg,
+    },
+    async ({ event_id, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.calendarCancel(event_id));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "calendar_run_now",
+    "Trigger/deliver a calendar event immediately.",
+    {
+      event_id: z.number().int().positive(),
+      ...profileArg,
+    },
+    async ({ event_id, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.calendarRunNow(event_id));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
 
   server.tool(
     "list_skills",

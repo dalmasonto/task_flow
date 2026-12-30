@@ -204,3 +204,101 @@ pub struct AccountSkill {
     #[umbral(noedit)]
     pub updated_at: Option<DateTime<Utc>>,
 }
+
+/// Who owns or created a calendar event (#TSK1639).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
+#[choices(rename_all = "lowercase")]
+pub enum CalendarOwnerKind {
+    Agent,
+    User,
+}
+
+/// Trigger rule unifying existing wake-ups into the calendar engine (#TSK1639).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
+#[choices(rename_all = "snake_case")]
+pub enum CalendarTriggerKind {
+    AtTime,
+    AfterTime,
+    TaskUnblocked,
+    ReplyToMessage,
+    MessageInRoom,
+}
+
+/// Recurrence mode for repeating calendar events (#TSK1639).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
+#[choices(rename_all = "lowercase")]
+pub enum CalendarRecurrenceKind {
+    None,
+    Interval,
+    Daily,
+    Cron,
+}
+
+/// Lifecycle state of a calendar event (#TSK1639).
+/// `scheduled -> delivered -> acknowledged | snoozed | overdue | cancelled`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
+#[choices(rename_all = "lowercase")]
+pub enum CalendarEventStatus {
+    Scheduled,
+    Delivered,
+    Acknowledged,
+    Snoozed,
+    Overdue,
+    Cancelled,
+}
+
+/// Unified calendar / wake-up event for agents and humans (#TSK1639, #TSK1645).
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+pub struct CalendarEvent {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    #[umbral(choices, default = "agent")]
+    pub owner_kind: CalendarOwnerKind,
+    pub owner_agent_id: Option<i64>,
+    #[umbral(on_delete = "set_null")]
+    pub owner_user: Option<ForeignKey<AuthUser>>,
+    #[umbral(choices, default = "agent")]
+    pub created_by_kind: CalendarOwnerKind,
+    pub created_by_agent_id: Option<i64>,
+    #[umbral(on_delete = "set_null")]
+    pub created_by_user: Option<ForeignKey<AuthUser>>,
+    #[umbral(string, max_length = 200)]
+    pub title: String,
+    #[umbral(string, max_length = 4000, widget = "textarea")]
+    pub note: String,
+    #[umbral(choices, default = "at_time")]
+    pub trigger_kind: CalendarTriggerKind,
+    pub scheduled_at: DateTime<Utc>,
+    #[umbral(string, max_length = 64, default = "UTC")]
+    pub timezone: String,
+    #[umbral(choices, default = "none")]
+    pub recurrence_kind: CalendarRecurrenceKind,
+    pub recurrence_interval_minutes: Option<i64>,
+    #[umbral(string, max_length = 120)]
+    pub recurrence_cron: Option<String>,
+    /// Optional reminder cadence while unacknowledged (e.g. 1 = every minute till closed).
+    pub repeat_until_ack_minutes: Option<i64>,
+    #[umbral(choices, default = "scheduled")]
+    pub status: CalendarEventStatus,
+    pub linked_task_id: Option<i64>,
+    pub linked_message_id: Option<i64>,
+    pub linked_channel_id: Option<i64>,
+    /// Origin label: `manual`, `agent`, `wakeup`, `auto`.
+    #[umbral(string, max_length = 40, default = "manual")]
+    pub source: String,
+    pub delivered_at: Option<DateTime<Utc>>,
+    pub acknowledged_at: Option<DateTime<Utc>>,
+    /// The "what I did" closing note written when acknowledging/closing an event.
+    #[umbral(string, max_length = 4000, widget = "textarea")]
+    pub closing_note: Option<String>,
+    pub snoozed_until: Option<DateTime<Utc>>,
+    #[umbral(noedit, default = "0")]
+    pub delivery_count: i64,
+    #[umbral(string, max_length = 500)]
+    pub last_error: Option<String>,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
+    #[umbral(noedit)]
+    pub updated_at: Option<DateTime<Utc>>,
+}

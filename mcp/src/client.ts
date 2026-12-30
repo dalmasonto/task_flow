@@ -780,6 +780,66 @@ export class TaskflowClient {
     });
   }
 
+  // ---- #TSK1639: unified agents calendar & wake-me timers -----------------
+
+  /** `GET /agents/calendar` — list agent's calendar events (or whole project with scope="project"). */
+  calendarList(params: { scope?: "mine" | "project"; status?: string; include_closed?: boolean; limit?: number } = {}): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/calendar`, {
+      query: {
+        scope: params.scope,
+        status: params.status,
+        include_closed: params.include_closed ? "true" : undefined,
+        limit: params.limit,
+      },
+      idempotent: true,
+    });
+  }
+
+  /** `GET /agents/calendar/agenda` — due_now + next_up agenda for this agent. */
+  calendarAgenda(): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/calendar/agenda`, { idempotent: true });
+  }
+
+  /** `POST /agents/calendar` — schedule an event for self or another agent in the same project (A2A). */
+  calendarCreate(input: Record<string, unknown>): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/calendar`, { body: input });
+  }
+
+  /** `PATCH /agents/calendar/{event_id}` — update/reschedule an event. */
+  calendarUpdate(eventId: number, input: Record<string, unknown>): Promise<unknown> {
+    return this.request("PATCH", `${API_PREFIX}/agents/calendar/${encodeURIComponent(String(eventId))}`, {
+      body: input,
+    });
+  }
+
+  /** `POST /agents/calendar/{event_id}/ack` — acknowledge/close with a "what I did" closing_note. */
+  calendarAck(eventId: number, closingNote?: string): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/calendar/${encodeURIComponent(String(eventId))}/ack`, {
+      body: closingNote !== undefined ? { closing_note: closingNote } : {},
+    });
+  }
+
+  /** `POST /agents/calendar/{event_id}/snooze` — snooze an event by minutes or until an RFC3339 timestamp. */
+  calendarSnooze(eventId: number, input: { minutes?: number; until?: string }): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/calendar/${encodeURIComponent(String(eventId))}/snooze`, {
+      body: input,
+    });
+  }
+
+  /** `POST /agents/calendar/{event_id}/cancel` — cancel / stop a timer event. */
+  calendarCancel(eventId: number): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/calendar/${encodeURIComponent(String(eventId))}/cancel`, {
+      body: {},
+    });
+  }
+
+  /** `POST /agents/calendar/{event_id}/run-now` — trigger/deliver an event immediately. */
+  calendarRunNow(eventId: number): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/calendar/${encodeURIComponent(String(eventId))}/run-now`, {
+      body: {},
+    });
+  }
+
   /** `GET /agents/toolbox/{name}/versions` — history + who vetted what. */
   toolboxVersions(name: string): Promise<unknown> {
     return this.request("GET", `${API_PREFIX}/agents/toolbox/${encodeURIComponent(name)}/versions`, {

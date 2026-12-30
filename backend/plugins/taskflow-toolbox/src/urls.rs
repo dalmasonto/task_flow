@@ -6,10 +6,69 @@
 
 use umbral::web::{Router, get, post};
 
-use crate::{skills, views};
+use crate::{calendar, skills, views};
 
 pub fn router() -> Router {
     Router::new()
+        // #TSK1639: Unified Agents Calendar & Wake-me timers (human + agent A2A).
+        .route(
+            "/api/taskflow/calendar/{project}",
+            get(calendar::list_events).post(calendar::create_event),
+        )
+        .route(
+            "/api/taskflow/calendar/{project}/agenda",
+            get(calendar::project_agenda),
+        )
+        .route(
+            "/api/taskflow/calendar/{project}/events/{event_id}",
+            get(calendar::get_event)
+                .patch(calendar::update_event)
+                .delete(calendar::delete_event),
+        )
+        .route(
+            "/api/taskflow/calendar/{project}/events/{event_id}/ack",
+            post(calendar::ack_event),
+        )
+        .route(
+            "/api/taskflow/calendar/{project}/events/{event_id}/snooze",
+            post(calendar::snooze_event),
+        )
+        .route(
+            "/api/taskflow/calendar/{project}/events/{event_id}/cancel",
+            post(calendar::cancel_event),
+        )
+        .route(
+            "/api/taskflow/calendar/{project}/events/{event_id}/run-now",
+            post(calendar::run_now_event),
+        )
+        .route(
+            "/api/taskflow/agents/calendar",
+            get(calendar::agent_list_events).post(calendar::agent_create_event),
+        )
+        .route(
+            "/api/taskflow/agents/calendar/agenda",
+            get(calendar::agent_agenda),
+        )
+        .route(
+            "/api/taskflow/agents/calendar/{event_id}",
+            umbral::web::patch(calendar::agent_update_event),
+        )
+        .route(
+            "/api/taskflow/agents/calendar/{event_id}/ack",
+            post(calendar::agent_ack_event),
+        )
+        .route(
+            "/api/taskflow/agents/calendar/{event_id}/snooze",
+            post(calendar::agent_snooze_event),
+        )
+        .route(
+            "/api/taskflow/agents/calendar/{event_id}/cancel",
+            post(calendar::agent_cancel_event),
+        )
+        .route(
+            "/api/taskflow/agents/calendar/{event_id}/run-now",
+            post(calendar::agent_run_now_event),
+        )
         // #TSK1806: Account-level & Public Verified Skills.
         .route(
             "/api/taskflow/skills",
