@@ -66,16 +66,16 @@ export function HeroOrchestrationSvg() {
           @keyframes bp-flow { to { stroke-dashoffset: -16; } }
           @keyframes bp-move {
             0%, 10% { transform: translateX(0px); }
-            28%, 40% { transform: translateX(148px); }
-            58%, 72% { transform: translateX(296px); }
-            88%, 100% { transform: translateX(444px); }
+            28%, 40% { transform: translateX(154px); }
+            58%, 72% { transform: translateX(308px); }
+            88%, 100% { transform: translateX(462px); }
           }
           @keyframes bp-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
           @keyframes bp-fade-a { 0%, 15% { opacity: 1; } 45%, 80% { opacity: 0.45; } 100% { opacity: 1; } }
           @keyframes bp-fade-b { 0%, 40% { opacity: 0.35; } 55%, 90% { opacity: 1; } 100% { opacity: 0.35; } }
           @media (prefers-reduced-motion: reduce) {
             .bp-dash, .bp-card, .bp-pulse, .bp-msg-a, .bp-msg-b { animation: none !important; }
-            .bp-card { transform: translateX(296px); }
+            .bp-card { transform: translateX(308px); }
             .bp-msg-a, .bp-msg-b { opacity: 1; }
           }
         `}</style>
@@ -189,7 +189,8 @@ export function DesignPinLoopSvg() {
     >
       <style>{`
         .dp-pin { animation: dp-travel 5s ease-in-out infinite; }
-        .dp-wire { stroke-dasharray: 4 4; animation: bp-flow 1.8s linear infinite; }
+        .dp-wire { stroke-dasharray: 4 4; animation: dp-flow 1.8s linear infinite; }
+        @keyframes dp-flow { to { stroke-dashoffset: -16; } }
         @keyframes dp-travel {
           0%, 10% { transform: translate(0px, 0px); }
           45%, 55% { transform: translate(178px, 0px); }
