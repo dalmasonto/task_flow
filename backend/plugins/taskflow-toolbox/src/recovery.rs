@@ -236,23 +236,49 @@ pub async fn recovery_brief(
         .map(|c| c.id)
         .collect();
 
-    let messages = TaskflowAgentMessage::objects()
-        .filter(taskflow_agent_message::PROJECT.eq(project_id))
-        .fetch()
-        .await
-        .map_err(internal)?;
+    // Push channel, `questions IS NOT NULL`, `created_at <= ask_stale_before`,
+    // and `reply_to` / `thread_root` lookups into SQL so we never scan the
+    // full message table into memory.
+    let question_messages = if visible_channels.is_empty() {
+        Vec::new()
+    } else {
+        let visible_ids: Vec<i64> = visible_channels.iter().copied().collect();
+        TaskflowAgentMessage::objects()
+            .filter(
+                taskflow_agent_message::PROJECT.eq(project_id)
+                    & taskflow_agent_message::CHANNEL.in_(&visible_ids)
+                    & taskflow_agent_message::QUESTIONS.is_not_null()
+                    & taskflow_agent_message::CREATED_AT.lte(ask_stale_before),
+            )
+            .order_by(taskflow_agent_message::ID.asc())
+            .fetch()
+            .await
+            .map_err(internal)?
+    };
 
     let mut answered_ids: HashSet<i64> = HashSet::new();
-    for msg in &messages {
-        if let Some(parent) = msg.reply_to {
-            answered_ids.insert(parent);
-        }
-        if let Some(root) = msg.thread_root {
-            answered_ids.insert(root);
+    if !question_messages.is_empty() {
+        let q_ids: Vec<i64> = question_messages.iter().map(|m| m.id).collect();
+        let replies = TaskflowAgentMessage::objects()
+            .filter(
+                taskflow_agent_message::PROJECT.eq(project_id)
+                    & (taskflow_agent_message::REPLY_TO.in_(&q_ids)
+                        | taskflow_agent_message::THREAD_ROOT.in_(&q_ids)),
+            )
+            .fetch()
+            .await
+            .map_err(internal)?;
+        for msg in &replies {
+            if let Some(parent) = msg.reply_to {
+                answered_ids.insert(parent);
+            }
+            if let Some(root) = msg.thread_root {
+                answered_ids.insert(root);
+            }
         }
     }
 
-    let mut stale_asks: Vec<Value> = messages
+    let stale_asks: Vec<Value> = question_messages
         .into_iter()
         .filter(|m| {
             let Some(ref q) = m.questions else {
@@ -261,13 +287,7 @@ pub async fn recovery_brief(
             if q.trim().is_empty() {
                 return false;
             }
-            if !visible_channels.contains(&m.channel.id()) {
-                return false;
-            }
-            if answered_ids.contains(&m.id) {
-                return false;
-            }
-            m.created_at.is_some_and(|ts| ts <= ask_stale_before)
+            !answered_ids.contains(&m.id)
         })
         .map(|m| {
             let age_hours = m
@@ -288,7 +308,6 @@ pub async fn recovery_brief(
             })
         })
         .collect();
-    stale_asks.sort_by_key(|v| v["message_id"].as_i64().unwrap_or(0));
 
     let total_open_items = orphaned_tasks.len() + overdue_events.len() + stale_asks.len();
 
