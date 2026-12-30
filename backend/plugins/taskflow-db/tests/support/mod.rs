@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use http::header::{AUTHORIZATION, HeaderValue};
-use serde_json::{Value, json};
+use serde_json::Value;
 use umbral::orm::ForeignKey;
 use umbral::plugin::{AppContext, Plugin, PluginError};
 use umbral::storage::{Storage, StorageError, StoredFile, set_storage};
@@ -65,7 +65,7 @@ impl Plugin for MemoryMediaPlugin {
 use taskflow_db::TaskflowDbPlugin;
 use taskflow_projects::models::{
     TaskflowProject, TaskflowProjectMember, TaskflowProjectRole, TaskflowProjectStatus,
-    TaskflowMembershipStatus, taskflow_project_member,
+    TaskflowMembershipStatus,
 };
 
 #[derive(Clone)]
