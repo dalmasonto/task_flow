@@ -6,7 +6,7 @@
 
 use umbral::web::{Router, get, post};
 
-use crate::{calendar, host_runner, recovery, skills, sync, tracks, views};
+use crate::{benchmarks, calendar, host_runner, recovery, skills, sync, tracks, views};
 
 pub fn router() -> Router {
     Router::new()
@@ -50,6 +50,24 @@ pub fn router() -> Router {
             post(host_runner::runner_post_receipt),
         )
         .route("/api/taskflow/recovery/{project}", get(recovery::recovery_brief))
+        // #TSK1645 (`measured-toolbox-benchmarks`): skill/script benchmark runs & leaderboard.
+        .route(
+            "/api/taskflow/benchmarks/{project}",
+            get(benchmarks::list_benchmarks).post(benchmarks::record_benchmark),
+        )
+        .route(
+            "/api/taskflow/agents/benchmarks",
+            get(benchmarks::agent_list_benchmarks).post(benchmarks::agent_record_benchmark),
+        )
+        // #TSK1645 (`track-timeline-analytics`): Track shipping analytics.
+        .route(
+            "/api/taskflow/tracks/{project}/analytics",
+            get(tracks::track_analytics),
+        )
+        .route(
+            "/api/taskflow/agents/tracks/analytics",
+            get(tracks::agent_track_analytics),
+        )
         // #TSK1645 (`tracks-goals` + `backcast-truth-detector`): Tracks & checkpoints.
         .route(
             "/api/taskflow/tracks/{project}",

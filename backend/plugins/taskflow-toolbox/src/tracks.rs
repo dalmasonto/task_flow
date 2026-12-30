@@ -615,3 +615,115 @@ pub async fn agent_create_checkpoint(
     let t = load_project_track(agent.project_id, track_id).await?;
     apply_checkpoint(t, payload, None, Some(agent.agent_id)).await
 }
+
+async fn analytics_core(project_id: i64) -> ApiResult {
+    use taskflow_tasks::models::{TaskflowTask, TaskflowTaskStatus, taskflow_task};
+
+    let tracks = Track::objects()
+        .filter(track::PROJECT.eq(project_id))
+        .fetch()
+        .await
+        .map_err(internal)?;
+    let checkpoints = TrackCheckpoint::objects()
+        .filter(track_checkpoint::PROJECT.eq(project_id))
+        .fetch()
+        .await
+        .map_err(internal)?;
+    let tasks = TaskflowTask::objects()
+        .filter(taskflow_task::PROJECT.eq(project_id))
+        .fetch()
+        .await
+        .map_err(internal)?;
+    let task_done: std::collections::HashSet<i64> = tasks
+        .iter()
+        .filter(|t| t.status == TaskflowTaskStatus::Done)
+        .map(|t| t.id)
+        .collect();
+
+    let mut active = 0i64;
+    let mut paused = 0i64;
+    let mut completed = 0i64;
+    let mut escalated = 0i64;
+    let mut linked_total = 0i64;
+    let mut linked_done = 0i64;
+    let mut by_track = Vec::with_capacity(tracks.len());
+
+    for t in &tracks {
+        match t.status {
+            TrackStatus::Active => active += 1,
+            TrackStatus::Paused => paused += 1,
+            TrackStatus::Completed => completed += 1,
+            TrackStatus::Escalated => escalated += 1,
+        }
+        let ids = parse_linked_tasks(t.linked_task_ids_json.as_deref());
+        let done_here = ids.iter().filter(|id| task_done.contains(id)).count() as i64;
+        linked_total += ids.len() as i64;
+        linked_done += done_here;
+        by_track.push(json!({
+            "id": t.id,
+            "title": t.title,
+            "status": status_str(t.status),
+            "truth_flag": truth_flag_for(t.consecutive_non_advancing),
+            "round_count": t.round_count,
+            "linked_tasks_total": ids.len(),
+            "linked_tasks_done": done_here,
+        }));
+    }
+
+    let mut closer = 0i64;
+    let mut unchanged = 0i64;
+    let mut further = 0i64;
+    for cp in &checkpoints {
+        match cp.verdict {
+            TrackCheckpointVerdict::Closer => closer += 1,
+            TrackCheckpointVerdict::Unchanged => unchanged += 1,
+            TrackCheckpointVerdict::Further => further += 1,
+        }
+    }
+
+    let completion_rate = if linked_total > 0 {
+        (linked_done as f64 / linked_total as f64 * 1000.0).round() / 1000.0
+    } else {
+        0.0
+    };
+
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "project_id": project_id,
+            "tracks": {
+                "total": tracks.len(),
+                "active": active,
+                "paused": paused,
+                "completed": completed,
+                "escalated": escalated,
+            },
+            "checkpoints": {
+                "total": checkpoints.len(),
+                "closer": closer,
+                "unchanged": unchanged,
+                "further": further,
+            },
+            "shipping": {
+                "linked_tasks_total": linked_total,
+                "linked_tasks_done": linked_done,
+                "completion_rate": completion_rate,
+            },
+            "by_track": by_track,
+        })),
+    ))
+}
+
+/// GET /api/taskflow/tracks/{project}/analytics
+pub async fn track_analytics(
+    RequireAuth(user_id): RequireAuth<i64>,
+    Path(project_id): Path<i64>,
+) -> ApiResult {
+    ensure_member(user_id, project_id).await?;
+    analytics_core(project_id).await
+}
+
+/// GET /api/taskflow/agents/tracks/analytics
+pub async fn agent_track_analytics(RequireAgent(agent): RequireAgent) -> ApiResult {
+    analytics_core(agent.project_id).await
+}

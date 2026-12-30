@@ -123,3 +123,14 @@ export function createCheckpoint(
     body: JSON.stringify(input),
   })
 }
+
+export type TrackAnalytics = {
+  project_id: number
+  tracks: { total: number; active: number; paused: number; completed: number; escalated: number }
+  checkpoints: { total: number; closer: number; unchanged: number; further: number }
+  shipping: { linked_tasks_total: number; linked_tasks_done: number; completion_rate: number }
+}
+
+export function getTrackAnalytics(projectId: number): Promise<TrackAnalytics> {
+  return req(`/api/taskflow/tracks/${projectId}/analytics`)
+}

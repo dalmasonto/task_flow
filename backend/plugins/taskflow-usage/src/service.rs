@@ -65,6 +65,26 @@ const SEED: &[(&str, &str, f64, f64, Option<f64>)] = &[
     // Haiku 5.5 is tiered by prompt size; this is the ≤100K-token rate.
     ("claude-haiku-5-5", "Claude Haiku 5.5", 0.10, 0.50, None),
     ("claude-haiku-4-5", "Claude Haiku 4.5", 1.0, 5.0, None),
+    // Google Gemini (Antigravity / agy / Gemini CLI / OpenCode)
+    ("gemini-3-pro", "Gemini 3 Pro", 2.0, 12.0, Some(0.20)),
+    ("gemini-3-flash", "Gemini 3 Flash", 0.50, 3.0, Some(0.05)),
+    ("gemini-2.5-pro", "Gemini 2.5 Pro", 1.25, 10.0, Some(0.125)),
+    ("gemini-2.5-flash", "Gemini 2.5 Flash", 0.30, 2.50, Some(0.03)),
+    ("gemini-2.0-flash", "Gemini 2.0 Flash", 0.10, 0.40, Some(0.025)),
+    // OpenAI / Codex CLI / OpenCode
+    ("gpt-5-codex", "GPT-5 Codex", 1.25, 10.0, Some(0.125)),
+    ("gpt-5-mini", "GPT-5 Mini", 0.25, 2.0, Some(0.025)),
+    ("gpt-5", "GPT-5", 1.25, 10.0, Some(0.125)),
+    ("gpt-4.1", "GPT-4.1", 2.0, 8.0, Some(0.50)),
+    ("gpt-4o", "GPT-4o", 2.50, 10.0, Some(1.25)),
+    ("o4-mini", "o4-mini", 1.10, 4.40, Some(0.275)),
+    ("o3", "o3", 2.0, 8.0, Some(0.50)),
+    // DeepSeek / OpenCode
+    ("deepseek-reasoner", "DeepSeek Reasoner", 0.55, 2.19, Some(0.14)),
+    ("deepseek-chat", "DeepSeek Chat", 0.27, 1.10, Some(0.07)),
+    // Local zero-cost harnesses
+    ("ollama/", "Ollama (local)", 0.0, 0.0, Some(0.0)),
+    ("lmstudio/", "LM Studio (local)", 0.0, 0.0, Some(0.0)),
 ];
 
 fn usd(v: f64) -> i64 {
@@ -109,11 +129,19 @@ pub async fn seed_prices() {
 
 /// The price for `model` in `project`: the project's rows first, then the
 /// defaults; within each, the LONGEST matching prefix (so "claude-opus-5-5"
-/// beats "claude-opus-5").
+/// beats "claude-opus-5"). Matches case-insensitively and handles harness
+/// provider prefixes like `anthropic/claude-sonnet-4-6` or
+/// `google/gemini-2.5-pro` (OpenCode, agy, etc.).
 pub async fn price_for(project: i64, model: &str) -> Option<TaskflowModelPrice> {
     let rows = TaskflowModelPrice::objects().fetch().await.unwrap_or_default();
+    let norm = model.trim().to_ascii_lowercase();
+    let bare = norm.rsplit_once('/').map(|(_, tail)| tail);
+    let matches_model = |p: &TaskflowModelPrice| -> bool {
+        let pref = p.model_prefix.to_ascii_lowercase();
+        norm.starts_with(&pref) || bare.is_some_and(|b| b.starts_with(&pref))
+    };
     let best = |rows: Vec<&TaskflowModelPrice>| rows.into_iter().max_by_key(|p| p.model_prefix.len()).cloned();
-    let matching: Vec<&TaskflowModelPrice> = rows.iter().filter(|p| model.starts_with(&p.model_prefix)).collect();
+    let matching: Vec<&TaskflowModelPrice> = rows.iter().filter(|p| matches_model(p)).collect();
     best(matching.iter().copied().filter(|p| p.project.as_ref().map(|x| x.id()) == Some(project)).collect())
         .or_else(|| best(matching.iter().copied().filter(|p| p.project.is_none()).collect()))
 }

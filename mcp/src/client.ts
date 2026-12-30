@@ -913,6 +913,58 @@ export class TaskflowClient {
     );
   }
 
+  /** `GET /agents/tracks/analytics` — track shipping & verdict analytics (#TSK1645). */
+  trackAnalytics(): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/tracks/analytics`, { idempotent: true });
+  }
+
+  // ---- #TSK1645: Measured Toolbox Benchmarks ------------------------------
+
+  /** `GET /agents/benchmarks` — list benchmark runs & version leaderboard. */
+  listBenchmarks(entryName?: string): Promise<unknown> {
+    const qs = entryName ? `?entry_name=${encodeURIComponent(entryName)}` : "";
+    return this.request("GET", `${API_PREFIX}/agents/benchmarks${qs}`, { idempotent: true });
+  }
+
+  /** `POST /agents/benchmarks` — record a repeatable skill/script benchmark run. */
+  recordBenchmark(input: {
+    entry_name: string;
+    version?: number;
+    task_class?: string;
+    passed: boolean;
+    wall_ms?: number;
+    tokens?: number;
+    notes?: string;
+  }): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/benchmarks`, { body: input });
+  }
+
+  // ---- #1115 / #TSK1645: Universal Usage Ledger (all harnesses) -----------
+
+  /** `POST /agents/usage` — report one turn's token counts (counts only; server prices it). */
+  reportUsage(input: {
+    turn_id: string;
+    model: string;
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_tokens?: number;
+    cache_write_tokens?: number;
+  }): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/usage`, { body: input });
+  }
+
+  /** `GET /agents/usage` — read project usage totals, groups, and monthly budget burn. */
+  getUsage(params: { group?: "day" | "model" | "agent" | "task"; agent?: number; task?: number; from?: string; to?: string } = {}): Promise<unknown> {
+    const q = new URLSearchParams();
+    if (params.group) q.set("group", params.group);
+    if (params.agent != null) q.set("agent", String(params.agent));
+    if (params.task != null) q.set("task", String(params.task));
+    if (params.from) q.set("from", params.from);
+    if (params.to) q.set("to", params.to);
+    const qs = q.toString();
+    return this.request("GET", `${API_PREFIX}/agents/usage${qs ? `?${qs}` : ""}`, { idempotent: true });
+  }
+
   /** `GET /agents/toolbox/{name}/versions` — history + who vetted what. */
   toolboxVersions(name: string): Promise<unknown> {
     return this.request("GET", `${API_PREFIX}/agents/toolbox/${encodeURIComponent(name)}/versions`, {

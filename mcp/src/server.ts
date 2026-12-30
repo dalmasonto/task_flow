@@ -3576,6 +3576,120 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   );
 
   server.tool(
+    "get_track_analytics",
+    "Read project Track shipping & backcast verdict analytics (active/escalated/completed counts, verdict breakdown, linked task completion rate).",
+    {
+      ...profileArg,
+    },
+    async ({ profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.trackAnalytics());
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "list_benchmarks",
+    "List Measured Toolbox benchmark runs and the `(entry_name, version, task_class)` leaderboard (pass rate, avg wall time, avg tokens).",
+    {
+      entry_name: z.string().max(120).optional(),
+      ...profileArg,
+    },
+    async ({ entry_name, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.listBenchmarks(entry_name));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "record_benchmark",
+    "Record one repeatable Toolbox benchmark run (pass/fail, wall_ms, tokens) for a skill/script version and task class (#TSK1645).",
+    {
+      entry_name: z.string().min(1).max(120),
+      version: z.number().int().positive().optional(),
+      task_class: z.string().min(1).max(80).optional(),
+      passed: z.boolean(),
+      wall_ms: z.number().int().nonnegative().optional(),
+      tokens: z.number().int().nonnegative().optional(),
+      notes: z.string().max(1000).optional(),
+      ...profileArg,
+    },
+    async ({ profile, ...input }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.recordBenchmark(input));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "report_usage",
+    "Report token usage for a turn to TaskFlow's Usage Ledger. Works across all harnesses (Claude Code, Antigravity/agy, OpenCode, Codex, Gemini CLI, local). Counts only — the server prices it using case-insensitive + provider-prefix-stripped matching (e.g. `anthropic/claude-sonnet-4-6`, `google/gemini-2.5-pro`, `gpt-5-codex`, `ollama/qwen3`).",
+    {
+      model: z.string().min(1).max(120).describe("Model id (provider prefixes like `google/` or `anthropic/` are accepted)."),
+      input_tokens: z.number().int().nonnegative(),
+      output_tokens: z.number().int().nonnegative(),
+      cache_read_tokens: z.number().int().nonnegative().optional(),
+      cache_write_tokens: z.number().int().nonnegative().optional(),
+      turn_id: z.string().min(1).max(120).optional().describe("Unique idempotency key for this turn; auto-generated if omitted."),
+      ...profileArg,
+    },
+    async ({ model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, turn_id, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        const resolvedTurnId = turn_id ?? `turn_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        return ok(
+          await picked.client.reportUsage({
+            turn_id: resolvedTurnId,
+            model,
+            input_tokens,
+            output_tokens,
+            cache_read_tokens: cache_read_tokens ?? 0,
+            cache_write_tokens: cache_write_tokens ?? 0,
+          }),
+        );
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "get_usage",
+    "Read project usage totals, grouped breakdowns (`day`, `model`, `agent`, `task`), and monthly budget burn / projection.",
+    {
+      group: z.enum(["day", "model", "agent", "task"]).optional(),
+      agent: z.number().int().positive().optional(),
+      task: z.number().int().positive().optional(),
+      from: z.string().optional(),
+      to: z.string().optional(),
+      ...profileArg,
+    },
+    async ({ group, agent, task, from, to, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.getUsage({ group, agent, task, from, to }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
     "list_skills",
     "List account-level reusable skills owned by your operator's account across all projects. Returns metadata only (`id`, `title`, `description`, `visibility`, `verification_status`, `tags`, `version`, `updated_at`) — call `read_skill` with `skill_id` to load the full markdown body.",
     {

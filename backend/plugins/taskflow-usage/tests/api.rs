@@ -107,7 +107,7 @@ async fn the_server_prices_it_and_never_guesses() {
     assert_eq!(r["cost_micros"], Value::Null);
     assert_eq!(r["priced"], false);
     // An unknown model is unpriced too.
-    let r = app.post_json_as_agent(&key, R, report("p4", "gpt-5-codex", 1000, 1000, 0, 0)).await.json().await;
+    let r = app.post_json_as_agent(&key, R, report("p4", "unpriced-model-x", 1000, 1000, 0, 0)).await.json().await;
     assert_eq!(r["cost_micros"], Value::Null);
 }
 
@@ -132,7 +132,7 @@ async fn usage_is_grouped_and_labelled_self_reported() {
     let task = task_for(project, agent, TaskflowTaskStatus::InProgress).await;
     app.post_json_as_agent(&key, R, report("a", "claude-opus-5-5", 1_000_000, 0, 0, 0)).await;
     app.post_json_as_agent(&key, R, report("b", "claude-sonnet-5-5", 1_000_000, 0, 0, 0)).await;
-    app.post_json_as_agent(&key, R, report("c", "gpt-5-codex", 5, 5, 0, 0)).await;
+    app.post_json_as_agent(&key, R, report("c", "unpriced-model-x", 5, 5, 0, 0)).await;
 
     let by_model = app.get_as(owner, &format!("/api/taskflow/usage/{project}?group=model")).await.json().await;
     assert_eq!(by_model["self_reported"], true);
@@ -329,4 +329,33 @@ async fn per_task_usage_rollup_and_aliases() {
     let stranger = app.create_user().await;
     assert_eq!(app.get_as(stranger, &format!("/api/taskflow/tasks/{task_a}/usage")).await.status(), 404);
     assert_eq!(app.get_as(owner, "/api/taskflow/tasks/999999999/usage").await.status(), 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn prices_all_harnesses_case_insensitively_and_strips_provider_prefix() {
+    let (app, _owner, _project, key, _room) = boot().await;
+
+    for (turn_id, model, expected_priced) in [
+        ("t-gemini-agy", "google/Gemini-2.5-Pro", true),
+        ("t-opencode-claude", "anthropic/claude-sonnet-4-6", true),
+        ("t-codex", "gpt-5-codex", true),
+        ("t-deepseek", "deepseek-chat", true),
+        ("t-ollama", "ollama/qwen3:8b", true),
+        ("t-unknown", "made-up/model-99", false),
+    ] {
+        let r = app
+            .post_json_as_agent(
+                &key,
+                R,
+                json!({
+                    "turn_id": turn_id,
+                    "model": model,
+                    "input_tokens": 100_000,
+                    "output_tokens": 10_000
+                }),
+            )
+            .await;
+        assert_eq!(r.status(), 201, "{model}: {}", r.text());
+        assert_eq!(r.json().await["priced"], json!(expected_priced), "model={model}");
+    }
 }

@@ -466,3 +466,29 @@ pub struct HostWakeEvent {
     #[umbral(noedit, auto_now_add)]
     pub created_at: Option<DateTime<Utc>>,
 }
+
+/// Measured Toolbox benchmark run (#TSK1645 `measured-toolbox-benchmarks`).
+/// Records repeatable outcomes (pass/fail, wall time, tokens) per skill/script
+/// version and task class so updates can be A/B compared objectively.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+pub struct ToolboxBenchmark {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    #[umbral(string, max_length = 120)]
+    pub entry_name: String,
+    #[umbral(default = "1")]
+    pub version: i64,
+    #[umbral(string, max_length = 80)]
+    pub task_class: String,
+    pub passed: bool,
+    pub wall_ms: i64,
+    pub tokens: i64,
+    #[umbral(string, max_length = 1000)]
+    pub notes: String,
+    #[umbral(on_delete = "set_null")]
+    pub created_by_user: Option<ForeignKey<AuthUser>>,
+    pub created_by_agent_id: Option<i64>,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
+}

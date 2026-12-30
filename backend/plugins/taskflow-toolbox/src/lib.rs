@@ -11,6 +11,7 @@
 //! active member of the project. Approving an entry — the human gate the
 //! design asks for — is the one action an agent may not take.
 
+pub mod benchmarks;
 pub mod calendar;
 pub mod host_runner;
 pub mod models;
@@ -48,6 +49,7 @@ impl Plugin for TaskflowToolboxPlugin {
             umbral::migrate::ModelMeta::for_::<models::TrackCheckpoint>(),
             umbral::migrate::ModelMeta::for_::<models::HostRunner>(),
             umbral::migrate::ModelMeta::for_::<models::HostWakeEvent>(),
+            umbral::migrate::ModelMeta::for_::<models::ToolboxBenchmark>(),
         ]
     }
 
