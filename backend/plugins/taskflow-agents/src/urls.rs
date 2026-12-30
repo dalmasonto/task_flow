@@ -462,4 +462,11 @@ pub fn router() -> Router {
             "/api/taskflow/projects/{project}/approvals/{id}/deny",
             post(crate::approvals::deny),
         )
+        // #1645: Verdict Inbox — pending approvals, reviews, prompts, and
+        // overdue wake-ups/calendar events grouped live vs orphaned.
+        .route("/api/taskflow/verdicts", get(crate::verdicts::list_verdicts))
+        .route(
+            "/api/taskflow/inbox/verdicts",
+            get(crate::verdicts::list_verdicts),
+        )
 }

@@ -42,6 +42,8 @@ pub mod claims;
 // #1498: per-task structured handoffs (the channel-state pattern, per task).
 pub mod task_handoff;
 pub mod approvals;
+// #1645: unified Verdict Inbox (approvals, reviews, prompts, overdue events).
+pub mod verdicts;
 // #1125: post_save for a row written by a guarded column update.
 pub mod emit;
 // #1136: rotate / revoke an agent's keys.
