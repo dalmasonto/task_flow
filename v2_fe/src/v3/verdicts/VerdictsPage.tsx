@@ -46,7 +46,7 @@ function VerdictRow({
   const agentId = item.agent_id ?? item.owner_agent_id
   const link = taskId ? `/tasks/${taskId}` : agentId ? `/agents/${agentId}` : item.channel_id ? `/chat/${item.channel_id}` : null
   const label = item.title || item.summary || item.target_ref || `${item.kind} #${item.id}`
-  const itemKey = `${item.kind}-${item.id}`
+  const itemKey = `${item.kind}-${item.subkind ?? "item"}-${item.id}`
   const projectId = item.project
 
   return (
@@ -88,7 +88,7 @@ function VerdictRow({
             </Button>
           </>
         ) : null}
-        {item.kind === "overdue_event" && projectId != null ? (
+        {item.kind === "overdue_event" && item.subkind === "calendar_event" && projectId != null ? (
           <>
             <Button size="sm" disabled={busy} onClick={() => onAct("Event acknowledged.", itemKey, () => ackCalendarEvent(projectId, item.id))}>
               <CheckCircle2Icon className="size-3.5" />
@@ -255,9 +255,9 @@ export function VerdictsPage() {
                   ) : (
                     verdicts.orphaned.map((item) => (
                       <VerdictRow
-                        key={`${item.kind}-${item.id}`}
+                        key={`${item.kind}-${item.subkind ?? "item"}-${item.id}`}
                         item={item}
-                        busy={busyKey === `${item.kind}-${item.id}`}
+                        busy={busyKey === `${item.kind}-${item.subkind ?? "item"}-${item.id}`}
                         onAct={(msg, k, fn) => void act(msg, k, fn)}
                       />
                     ))
@@ -273,9 +273,9 @@ export function VerdictsPage() {
                   ) : (
                     verdicts.live.map((item) => (
                       <VerdictRow
-                        key={`${item.kind}-${item.id}`}
+                        key={`${item.kind}-${item.subkind ?? "item"}-${item.id}`}
                         item={item}
-                        busy={busyKey === `${item.kind}-${item.id}`}
+                        busy={busyKey === `${item.kind}-${item.subkind ?? "item"}-${item.id}`}
                         onAct={(msg, k, fn) => void act(msg, k, fn)}
                       />
                     ))

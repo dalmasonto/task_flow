@@ -4,6 +4,7 @@ import { API_BASE_URL, withBearer } from "@/lib/auth-api"
 
 export type VerdictItem = {
   kind: string
+  subkind?: string
   id: number
   project?: number
   project_name?: string
