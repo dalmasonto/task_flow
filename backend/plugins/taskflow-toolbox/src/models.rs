@@ -302,3 +302,20 @@ pub struct CalendarEvent {
     #[umbral(noedit)]
     pub updated_at: Option<DateTime<Utc>>,
 }
+
+/// Deletion tombstone for Phase 2 delta sync (#TSK1029 / #TSK1081).
+/// Written by `post_delete` signal hooks for tasks, agents, and channels so
+/// clients polling with `updated_since=<cursor>` drop deleted rows cleanly
+/// without refetching full lists.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+#[umbral(indexes = [["project", "resource", "deleted_at"]])]
+pub struct SyncTombstone {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    /// `tasks` | `agents` | `channels`
+    #[umbral(string, max_length = 32)]
+    pub resource: String,
+    pub entity_id: i64,
+    pub deleted_at: DateTime<Utc>,
+}

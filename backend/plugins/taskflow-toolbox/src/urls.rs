@@ -6,10 +6,12 @@
 
 use umbral::web::{Router, get, post};
 
-use crate::{calendar, skills, views};
+use crate::{calendar, skills, sync, views};
 
 pub fn router() -> Router {
     Router::new()
+        // #TSK1029 / #TSK1081: Phase 2 delta sync with tombstones.
+        .route("/api/taskflow/sync/{project}", get(sync::delta_sync))
         // #TSK1639: Unified Agents Calendar & Wake-me timers (human + agent A2A).
         .route(
             "/api/taskflow/calendar/{project}",

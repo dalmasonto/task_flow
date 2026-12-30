@@ -15,6 +15,7 @@ pub mod calendar;
 pub mod models;
 pub mod redact;
 pub mod skills;
+pub mod sync;
 pub mod urls;
 pub mod views;
 
@@ -39,6 +40,7 @@ impl Plugin for TaskflowToolboxPlugin {
             umbral::migrate::ModelMeta::for_::<models::ToolboxEntryVersion>(),
             umbral::migrate::ModelMeta::for_::<models::AccountSkill>(),
             umbral::migrate::ModelMeta::for_::<models::CalendarEvent>(),
+            umbral::migrate::ModelMeta::for_::<models::SyncTombstone>(),
         ]
     }
 
@@ -47,6 +49,7 @@ impl Plugin for TaskflowToolboxPlugin {
     }
 
     fn on_ready(&self, _ctx: &AppContext) -> Result<(), PluginError> {
+        sync::install_tombstone_hooks();
         Ok(())
     }
 }
