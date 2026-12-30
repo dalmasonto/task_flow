@@ -3,6 +3,7 @@
 /// so the shell never links to something that isn't there.
 import {
   ActivityIcon,
+  CalendarClockIcon,
   CheckCheckIcon,
   DatabaseIcon,
   HouseIcon,
@@ -53,6 +54,7 @@ export const V3_NAV: NavGroup[] = [
       { id: "dashboard", label: "Dashboard", icon: LayoutDashboardIcon, href: "/dashboard" },
       { id: "board", label: "Board", icon: KanbanIcon, href: "/board" },
       { id: "chat", label: "Chat", icon: MessagesSquareIcon, href: "/chat", count: "chat" },
+      { id: "calendar", label: "Calendar", icon: CalendarClockIcon, href: "/calendar" },
       { id: "reviews", label: "Reviews", icon: CheckCheckIcon, href: "/reviews", count: "pendingReviews" },
     ],
   },

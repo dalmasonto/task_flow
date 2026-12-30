@@ -82,6 +82,10 @@ const ReviewsPage = lazyNamed(
   () => import("./reviews/ReviewsPage"),
   "ReviewsPage",
 );
+const CalendarPage = lazyNamed(
+  () => import("./calendar/CalendarPage"),
+  "CalendarPage",
+);
 const DatabasePage = lazyNamed(
   () => import("./database/DatabasePage"),
   "DatabasePage",
@@ -237,6 +241,7 @@ export function V3App() {
             <Route path="/agents/:id" element={<AgentPage />} />
             <Route path="/activity" element={<ActivityPage />} />
             <Route path="/reviews" element={<ReviewsPage />} />
+            <Route path="/calendar" element={<CalendarPage />} />
             <Route path="/decisions" element={<DecisionsPage />} />
             <Route path="/database" element={<DatabasePage />} />
             <Route path="/dashboard" element={<DashboardPage />} />

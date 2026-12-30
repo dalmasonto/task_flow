@@ -357,8 +357,8 @@ export function startAgentRuntime(
           if (!shouldDeliver(event, profile.agentId)) return;
           await paneQueue(() =>
             notifyPane(
-              formatIncoming(event, [], profile.agentId, false, null, humanUserId),
-              pane,
+              formatIncoming(event, [], profile.agentId, false, null, humanUserId ?? undefined),
+              pane ?? undefined,
               true,
             ),
           );
