@@ -17,6 +17,7 @@ pub mod recovery;
 pub mod redact;
 pub mod skills;
 pub mod sync;
+pub mod tracks;
 pub mod urls;
 pub mod views;
 
@@ -42,6 +43,8 @@ impl Plugin for TaskflowToolboxPlugin {
             umbral::migrate::ModelMeta::for_::<models::AccountSkill>(),
             umbral::migrate::ModelMeta::for_::<models::CalendarEvent>(),
             umbral::migrate::ModelMeta::for_::<models::SyncTombstone>(),
+            umbral::migrate::ModelMeta::for_::<models::Track>(),
+            umbral::migrate::ModelMeta::for_::<models::TrackCheckpoint>(),
         ]
     }
 

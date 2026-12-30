@@ -6,7 +6,7 @@
 
 use umbral::web::{Router, get, post};
 
-use crate::{calendar, recovery, skills, sync, views};
+use crate::{calendar, recovery, skills, sync, tracks, views};
 
 pub fn router() -> Router {
     Router::new()
@@ -14,6 +14,33 @@ pub fn router() -> Router {
         .route("/api/taskflow/sync/{project}", get(sync::delta_sync))
         // #TSK1645 (`continuity-recovery`): Project Recovery Brief.
         .route("/api/taskflow/recovery/{project}", get(recovery::recovery_brief))
+        // #TSK1645 (`tracks-goals` + `backcast-truth-detector`): Tracks & checkpoints.
+        .route(
+            "/api/taskflow/tracks/{project}",
+            get(tracks::list_tracks).post(tracks::create_track),
+        )
+        .route(
+            "/api/taskflow/tracks/{project}/{track_id}",
+            get(tracks::get_track)
+                .patch(tracks::update_track)
+                .delete(tracks::delete_track),
+        )
+        .route(
+            "/api/taskflow/tracks/{project}/{track_id}/checkpoints",
+            post(tracks::create_checkpoint),
+        )
+        .route(
+            "/api/taskflow/agents/tracks",
+            get(tracks::agent_list_tracks).post(tracks::agent_create_track),
+        )
+        .route(
+            "/api/taskflow/agents/tracks/{track_id}",
+            get(tracks::agent_get_track),
+        )
+        .route(
+            "/api/taskflow/agents/tracks/{track_id}/checkpoints",
+            post(tracks::agent_create_checkpoint),
+        )
         // #TSK1639: Unified Agents Calendar & Wake-me timers (human + agent A2A).
         .route(
             "/api/taskflow/calendar/{project}",

@@ -319,3 +319,81 @@ pub struct SyncTombstone {
     pub entity_id: i64,
     pub deleted_at: DateTime<Utc>,
 }
+
+/// Lifecycle state of a Track / Goal (#TSK1645 `tracks-goals`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
+#[choices(rename_all = "lowercase")]
+pub enum TrackStatus {
+    Active,
+    Paused,
+    Completed,
+    Escalated,
+}
+
+/// Backcast truth-detector verdict recorded on each Track checkpoint (#TSK1645).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
+#[choices(rename_all = "lowercase")]
+pub enum TrackCheckpointVerdict {
+    Closer,
+    Unchanged,
+    Further,
+}
+
+/// Goal layer above tasks (#TSK1645 `tracks-goals` + `backcast-truth-detector`).
+/// Tracks hold the north-star, success criteria, linked tasks, round counter,
+/// consecutive non-advancing streak, and optional budgets.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+pub struct Track {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    #[umbral(string, max_length = 200)]
+    pub title: String,
+    #[umbral(string, max_length = 2000, widget = "textarea")]
+    pub north_star: String,
+    #[umbral(string, max_length = 4000, widget = "textarea")]
+    pub success_criteria: String,
+    #[umbral(choices, default = "active")]
+    pub status: TrackStatus,
+    #[umbral(noedit, default = "0")]
+    pub round_count: i64,
+    #[umbral(noedit, default = "0")]
+    pub consecutive_non_advancing: i64,
+    /// JSON array of linked task ids (e.g. `[1530, 1639]`).
+    #[umbral(string, max_length = 4000)]
+    pub linked_task_ids_json: Option<String>,
+    pub budget_tokens: Option<i64>,
+    pub budget_minutes: Option<i64>,
+    pub linked_channel_id: Option<i64>,
+    #[umbral(on_delete = "set_null")]
+    pub created_by_user: Option<ForeignKey<AuthUser>>,
+    pub created_by_agent_id: Option<i64>,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
+    #[umbral(noedit)]
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+/// One backcast milestone checkpoint on a `Track` (#TSK1645).
+/// Two consecutive `unchanged`/`further` verdicts raise a drift warning;
+/// three escalate the track and post an `Urgent` message to the project room.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+pub struct TrackCheckpoint {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub track: ForeignKey<Track>,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    pub round: i64,
+    #[umbral(choices)]
+    pub verdict: TrackCheckpointVerdict,
+    #[umbral(string, max_length = 8000, widget = "textarea")]
+    pub evidence_markdown: String,
+    #[umbral(string, max_length = 2000, widget = "textarea")]
+    pub next_best_step: String,
+    #[umbral(on_delete = "set_null")]
+    pub created_by_user: Option<ForeignKey<AuthUser>>,
+    pub created_by_agent_id: Option<i64>,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
+}
