@@ -5,11 +5,13 @@ import { API_BASE_URL, withBearer } from "@/lib/auth-api"
 export type VerdictItem = {
   kind: string
   id: number
-  project_id?: number
+  project?: number
   project_name?: string
   task_id?: number | null
+  linked_task_id?: number | null
   channel_id?: number | null
   agent_id?: number | null
+  owner_agent_id?: number | null
   agent_label?: string | null
   title?: string
   summary?: string
@@ -49,7 +51,7 @@ export type RecoveryBrief = {
     total_open_items: number
   }
   orphaned_in_progress_tasks: {
-    task_id: number
+    id: number
     title: string
     reason: string
     assigned_agent_id?: number | null

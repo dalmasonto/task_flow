@@ -22,7 +22,9 @@ function formatAge(seconds: number): string {
 }
 
 function VerdictRow({ item }: { item: VerdictItem }) {
-  const link = item.task_id ? `/tasks/${item.task_id}` : item.agent_id ? `/agents/${item.agent_id}` : item.channel_id ? `/chat/${item.channel_id}` : null
+  const taskId = item.task_id ?? item.linked_task_id
+  const agentId = item.agent_id ?? item.owner_agent_id
+  const link = taskId ? `/tasks/${taskId}` : agentId ? `/agents/${agentId}` : item.channel_id ? `/chat/${item.channel_id}` : null
   const label = item.title || item.summary || item.target_ref || `${item.kind} #${item.id}`
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
@@ -222,12 +224,12 @@ export function VerdictsPage() {
                   <h2 className="text-sm font-semibold">Orphaned in-progress tasks</h2>
                   {recovery.orphaned_in_progress_tasks.map((t) => (
                     <Link
-                      key={t.task_id}
-                      to={`/tasks/${t.task_id}`}
+                      key={t.id}
+                      to={`/tasks/${t.id}`}
                       className="block rounded-xl border border-border bg-card px-4 py-3 hover:border-primary/40"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs text-muted-foreground">#TSK{t.task_id}</span>
+                        <span className="font-mono text-xs text-muted-foreground">#TSK{t.id}</span>
                         <Badge variant="outline" className="text-[11px]">{t.reason}</Badge>
                       </div>
                       <p className="mt-1 text-sm font-medium">{t.title}</p>
