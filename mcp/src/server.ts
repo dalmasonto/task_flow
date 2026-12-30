@@ -2260,24 +2260,27 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     },
   );
 
+  const dbModelSchema = z
+    .object({
+      name: z.string(),
+      group: z.string().optional().describe("The slug of the group this model belongs to (db_schema lists `groups`: slug, name, colour). Prefer an existing group; a new slug shows as its own group until a person names and colours it on the Database page."),
+      fields: z.array(dbFieldSchema),
+      samples: z.array(z.record(z.string(), z.unknown())).optional(),
+    })
+    .describe("The whole model as it should be.");
+
   server.tool(
     "db_write_model",
-    "Create or replace ONE model in the project's data model. Send the whole model (name, optional group, every field) with the `version` from db_schema as `base_version`. Refused with version_conflict if someone saved since you read (re-read, merge, retry), with invalid_schema naming each problem (unknown type, enum without values, fk to a model that does not exist, set_null on a required field), and with locked_by_user naming the fields a person changed that your write would alter or drop. Only send `override: true` when the person agreed; it is announced to them in the Database room.",
+    "Create or replace ONE or MANY models in the project's data model in a single atomic version bump. Pass `model` for one or `models` (array) for a batch — forward-referencing FKs within the same batch validate cleanly. Returns only what changed (`version`, `added`, `updated`, `models`, `total_models`), never the full schema. Refused with version_conflict if someone saved since you read, with invalid_schema naming each problem, and with locked_by_user naming fields a person changed that your write would alter or drop. Only send `override: true` when the person agreed; it is announced to them in the Database room.",
     {
       ...designProjectArg,
       base_version: z.number().int().describe("`version` from db_schema."),
-      model: z
-        .object({
-          name: z.string(),
-          group: z.string().optional().describe("The slug of the group this model belongs to (db_schema lists `groups`: slug, name, colour). Prefer an existing group; a new slug shows as its own group until a person names and colours it on the Database page."),
-          fields: z.array(dbFieldSchema),
-          samples: z.array(z.record(z.string(), z.unknown())).optional(),
-        })
-        .describe("The whole model as it should be."),
+      model: dbModelSchema.optional(),
+      models: z.array(dbModelSchema).optional().describe("Batch write multiple models (including cross-referencing FKs) in one atomic save."),
       override: z.boolean().optional().describe("Change locked fields anyway. Only with the person's agreement."),
       ...profileArg,
     },
-    async ({ project, base_version, model, override, profile }) => {
+    async ({ project, base_version, model, models, override, profile }) => {
       try {
         const picked = await clientFor(profile);
         if (!picked.ok) return picked.refusal;
@@ -2286,7 +2289,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
           await client.writeDbModel({
             project: await resolveDesignProject(client, project),
             base_version,
-            model: model as Record<string, unknown>,
+            ...(model ? { model: model as Record<string, unknown> } : {}),
+            ...(models ? { models: models as Record<string, unknown>[] } : {}),
             ...(override ? { override } : {}),
           }),
         );
@@ -2298,15 +2302,16 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "db_delete_model",
-    "Remove one model from the project's data model, from the `version` you read. Refused while another model's fk still points at it (change that field first) and while it holds fields a person changed (locked_by_user) unless `override` is sent with their agreement.",
+    "Remove ONE or MANY models from the project's data model, from the `version` you read. Pass `name` for one or `names` (array) for a batch — mutually referencing models can be deleted together. Returns only what changed (`version`, `deleted`, `total_models`). Refused while an outside model's fk still points at a deleted model and while a model holds fields a person changed (locked_by_user) unless `override` is sent with their agreement.",
     {
       ...designProjectArg,
-      name: z.string(),
+      name: z.string().optional(),
+      names: z.array(z.string()).optional().describe("Batch delete multiple model names in one atomic save."),
       base_version: z.number().int(),
       override: z.boolean().optional(),
       ...profileArg,
     },
-    async ({ project, name, base_version, override, profile }) => {
+    async ({ project, name, names, base_version, override, profile }) => {
       try {
         const picked = await clientFor(profile);
         if (!picked.ok) return picked.refusal;
@@ -2314,7 +2319,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         return ok(
           await client.deleteDbModel({
             project: await resolveDesignProject(client, project),
-            name,
+            ...(name ? { name } : {}),
+            ...(names ? { names } : {}),
             base_version,
             ...(override ? { override } : {}),
           }),
@@ -2327,15 +2333,24 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
 
   server.tool(
     "db_write_samples",
-    "Replace one model's sample rows — what the Database page's Data tab shows. Each row maps field names to values; a key that is not a field is refused. Up to 50 rows. Uses the same `base_version` as the other db writes.",
+    "Replace sample rows for ONE or MANY models — what the Database page's Data tab shows. Pass `model`+`rows` for one, or `updates` (`[{ model, rows }]`) for a batch in one atomic version bump. Each row maps field names to values; a key that is not a field is refused. Up to 50 rows per model. Returns only the updated model row counts + `version`.",
     {
       ...designProjectArg,
       base_version: z.number().int(),
-      model: z.string(),
-      rows: z.array(z.record(z.string(), z.unknown())),
+      model: z.string().optional(),
+      rows: z.array(z.record(z.string(), z.unknown())).optional(),
+      updates: z
+        .array(
+          z.object({
+            model: z.string(),
+            rows: z.array(z.record(z.string(), z.unknown())),
+          }),
+        )
+        .optional()
+        .describe("Batch sample updates across multiple models in one atomic save."),
       ...profileArg,
     },
-    async ({ project, base_version, model, rows, profile }) => {
+    async ({ project, base_version, model, rows, updates, profile }) => {
       try {
         const picked = await clientFor(profile);
         if (!picked.ok) return picked.refusal;
@@ -2344,8 +2359,9 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
           await client.writeDbSamples({
             project: await resolveDesignProject(client, project),
             base_version,
-            model,
-            rows,
+            ...(model ? { model } : {}),
+            ...(rows ? { rows } : {}),
+            ...(updates ? { updates } : {}),
           }),
         );
       } catch (err) {
@@ -3251,6 +3267,61 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     set.add(version);
     toolboxSeen.set(name, set);
   };
+
+  server.tool(
+    "list_skills",
+    "List account-level reusable skills owned by your operator's account across all projects. Returns metadata only (`id`, `title`, `description`, `visibility`, `verification_status`, `tags`, `version`, `updated_at`) — call `read_skill` with `skill_id` to load the full markdown body.",
+    {
+      ...profileArg,
+    },
+    async ({ profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.listSkills());
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "read_skill",
+    "Fetch the full content (including markdown `body`) of an account-level or verified public skill by `skill_id`. Private skills and unverified public skills belonging to other accounts are rejected server-side with 403.",
+    {
+      skill_id: z.number().int().positive().describe("The numeric skill ID from list_skills or search_skills."),
+      ...profileArg,
+    },
+    async ({ skill_id, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.readSkill(skill_id));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "search_skills",
+    "Search reusable skills across your operator's own account skills AND globally **verified** public skills. Unverified/pending/rejected public skills from other accounts are never returned.",
+    {
+      q: z.string().optional().describe("Search query matched against title, description, body, and tags."),
+      tag: z.string().optional().describe("Filter to skills carrying this exact tag."),
+      limit: z.number().int().positive().max(100).optional().describe("Maximum results to return (default 50, max 100)."),
+      ...profileArg,
+    },
+    async ({ q, tag, limit, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.searchSkills({ q, tag, limit }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
 
   server.tool(
     "toolbox_list",

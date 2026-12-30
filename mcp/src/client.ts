@@ -755,6 +755,28 @@ export class TaskflowClient {
     });
   }
 
+  // ---- #TSK1806: account-level & public verified skills --------------------
+
+  /** `GET /agents/skills` — metadata for skills owned by the agent's owner account. */
+  listSkills(): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/skills`, { idempotent: true });
+  }
+
+  /** `GET /agents/skills/search` — search owner account skills + public verified skills. */
+  searchSkills(params: { q?: string; tag?: string; limit?: number } = {}): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/skills/search`, {
+      query: { q: params.q, tag: params.tag, limit: params.limit },
+      idempotent: true,
+    });
+  }
+
+  /** `GET /agents/skills/{skill_id}` — read full skill content (ACL enforced server-side). */
+  readSkill(skillId: number): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/skills/${encodeURIComponent(String(skillId))}`, {
+      idempotent: true,
+    });
+  }
+
   /** `GET /agents/toolbox/{name}/versions` — history + who vetted what. */
   toolboxVersions(name: string): Promise<unknown> {
     return this.request("GET", `${API_PREFIX}/agents/toolbox/${encodeURIComponent(name)}/versions`, {
@@ -1174,27 +1196,45 @@ export class TaskflowClient {
     });
   }
 
-  /** `PUT /agents/db/model` — create or replace ONE model, from the version read. */
+  /** `PUT /agents/db/model` — create or replace one or more models, from the version read.
+   * Returns only what changed (added/updated/models/version), not the full schema. */
   writeDbModel(input: {
     project: number;
     base_version: number;
-    model: Record<string, unknown>;
+    model?: Record<string, unknown>;
+    models?: Record<string, unknown>[];
     override?: boolean;
   }): Promise<unknown> {
     return this.request("PUT", `${API_PREFIX}/agents/db/model`, { body: input });
   }
 
-  /** `DELETE /agents/db/model` — remove one model (refused while referenced or locked). */
-  deleteDbModel(input: { project: number; name: string; base_version: number; override?: boolean }): Promise<unknown> {
-    return this.request("DELETE", `${API_PREFIX}/agents/db/model`, { query: { ...input } });
+  /** `DELETE /agents/db/model` — remove one or more models (refused while referenced externally or locked).
+   * Returns only what changed (deleted/version), not the full schema. */
+  deleteDbModel(input: {
+    project: number;
+    name?: string;
+    names?: string[];
+    base_version: number;
+    override?: boolean;
+  }): Promise<unknown> {
+    const query: Record<string, string | number | boolean | undefined> = {
+      project: input.project,
+    };
+    if (input.name !== undefined) query.name = input.name;
+    if (input.names && input.names.length > 0) query.names = input.names.join(",");
+    query.base_version = input.base_version;
+    query.override = input.override;
+    return this.request("DELETE", `${API_PREFIX}/agents/db/model`, { query });
   }
 
-  /** `PUT /agents/db/samples` — replace one model's sample rows. */
+  /** `PUT /agents/db/samples` — replace one or more models' sample rows.
+   * Returns only the updated model row counts + version, not the full schema. */
   writeDbSamples(input: {
     project: number;
     base_version: number;
-    model: string;
-    rows: Record<string, unknown>[];
+    model?: string;
+    rows?: Record<string, unknown>[];
+    updates?: { model: string; rows: Record<string, unknown>[] }[];
   }): Promise<unknown> {
     return this.request("PUT", `${API_PREFIX}/agents/db/samples`, { body: input });
   }

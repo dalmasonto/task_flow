@@ -609,6 +609,27 @@ describe("database tool (#885)", () => {
     expect(JSON.parse(calls[1].init.body).rows).toEqual([{ id: 1 }]);
   });
 
+  it("supports batch models, batch deletes, and batch samples (#1558)", async () => {
+    const { calls, impl } = stubFetch();
+    await client(impl).writeDbModel({
+      project: 2,
+      base_version: 4,
+      models: [
+        { name: "Order", fields: [] },
+        { name: "Customer", fields: [] },
+      ],
+    });
+    await client(impl).deleteDbModel({ project: 2, names: ["Order", "Customer"], base_version: 5 });
+    await client(impl).writeDbSamples({
+      project: 2,
+      base_version: 6,
+      updates: [{ model: "Customer", rows: [{ id: 1 }] }],
+    });
+    expect(JSON.parse(calls[0].init.body).models).toHaveLength(2);
+    expect(calls[1].url).toBe("http://localhost:8000/api/taskflow/agents/db/model?project=2&names=Order%2CCustomer&base_version=5");
+    expect(JSON.parse(calls[2].init.body).updates).toEqual([{ model: "Customer", rows: [{ id: 1 }] }]);
+  });
+
   it("surfaces a lock refusal's sentence, naming the field", async () => {
     const body = JSON.stringify({
       ok: false,

@@ -30,19 +30,25 @@ async fn agents_write_models_people_edit_them_and_locks_hold() {
     assert_eq!(read.json()["version"], 0);
     assert_eq!(read.json()["doc"]["models"], json!([]));
 
-    // The agent writes a model.
+    // The agent writes a model; response returns only what changed, not full `doc` (#1558).
     let w = app
         .put_as_agent(&key, "/api/taskflow/agents/db/model", json!({ "project": project, "base_version": 0, "model": agent_model(false) }))
         .await;
     assert_eq!(w.status(), 200, "{}", w.text());
     assert_eq!(w.json()["version"], 1);
-    let f = &w.json()["doc"]["models"][0]["fields"][1];
+    assert!(w.json().get("doc").is_none(), "agent write must not echo full schema doc");
+    assert_eq!(w.json()["added"], json!(["Agent"]));
+    assert_eq!(w.json()["updated"], json!([]));
+    assert_eq!(w.json()["total_models"], 1);
+    let f = &w.json()["models"][0]["fields"][1];
     assert_eq!(f["written_by"]["kind"], "agent");
     assert_eq!(f["written_by"]["id"], agent_id);
     assert_eq!(f["locked_by_user"], false);
 
-    // The person makes display_name unique: that field becomes theirs and locked.
-    let mut doc = w.json()["doc"].clone();
+    // The person reads the full schema and makes display_name unique: that field becomes theirs and locked.
+    let current_human = app.get_as(user.id, &format!("/api/db/{project}/schema")).await;
+    assert_eq!(current_human.status(), 200, "{}", current_human.text());
+    let mut doc = current_human.json()["doc"].clone();
     doc["models"][0]["fields"][1]["unique"] = json!(true);
     let h = app.put_json_as(user.id, &format!("/api/db/{project}/schema"), &json!({ "base_version": 1, "doc": doc })).await;
     assert_eq!(h.status(), 200, "{}", h.text());
@@ -153,4 +159,85 @@ async fn an_agent_cannot_touch_another_projects_schema() {
     let (_agent, key) = seed_agent(p1, "Builder").await;
     let r = app.get_as_agent(&key, &format!("/api/taskflow/agents/db/schema?project={p2}")).await;
     assert_eq!(r.status(), 403);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn batch_writes_samples_and_deletes_return_only_changes() {
+    let app = TestApp::new().await;
+    let (_user, project) = app.create_member_with_project().await;
+    let (_agent, key) = seed_agent(project, "Builder").await;
+
+    // Forward-referencing FK inside one batch succeeds in a single version bump.
+    let w = app
+        .put_as_agent(
+            &key,
+            "/api/taskflow/agents/db/model",
+            json!({
+                "project": project,
+                "base_version": 0,
+                "models": [
+                    {
+                        "name": "Order",
+                        "fields": [
+                            { "name": "id", "type": "i64", "primary_key": true },
+                            { "name": "customer", "type": "fk", "fk": { "model": "Customer" } }
+                        ]
+                    },
+                    {
+                        "name": "Customer",
+                        "fields": [
+                            { "name": "id", "type": "i64", "primary_key": true },
+                            { "name": "email", "type": "String", "unique": true }
+                        ]
+                    }
+                ]
+            }),
+        )
+        .await;
+    assert_eq!(w.status(), 200, "{}", w.text());
+    assert_eq!(w.json()["version"], 1);
+    assert!(w.json().get("doc").is_none());
+    assert_eq!(w.json()["added"], json!(["Order", "Customer"]));
+    assert_eq!(w.json()["total_models"], 2);
+    assert_eq!(w.json()["models"].as_array().unwrap().len(), 2);
+
+    // Batch sample updates return only the summary, never the full doc.
+    let s = app
+        .put_as_agent(
+            &key,
+            "/api/taskflow/agents/db/samples",
+            json!({
+                "project": project,
+                "base_version": 1,
+                "updates": [
+                    { "model": "Customer", "rows": [{ "id": 1, "email": "a@b.test" }] },
+                    { "model": "Order", "rows": [{ "id": 10, "customer": 1 }, { "id": 11, "customer": 1 }] }
+                ]
+            }),
+        )
+        .await;
+    assert_eq!(s.status(), 200, "{}", s.text());
+    assert_eq!(s.json()["version"], 2);
+    assert!(s.json().get("doc").is_none());
+    assert_eq!(
+        s.json()["samples_updated"],
+        json!([
+            { "model": "Customer", "row_count": 1 },
+            { "model": "Order", "row_count": 2 }
+        ])
+    );
+
+    // Batch delete removes both referencing models atomically.
+    let del = app
+        .delete_json_as_agent(
+            &key,
+            &format!("/api/taskflow/agents/db/model?project={project}&names=Order,Customer&base_version=2"),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(del.status(), 200, "{}", del.text());
+    assert_eq!(del.json()["version"], 3);
+    assert!(del.json().get("doc").is_none());
+    assert_eq!(del.json()["deleted"], json!(["Order", "Customer"]));
+    assert_eq!(del.json()["total_models"], 0);
 }
