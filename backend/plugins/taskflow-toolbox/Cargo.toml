@@ -16,6 +16,8 @@ regex = "1"
 # The install manifest records a content hash the MCP re-checks before running
 # an installed script; sha256 keeps the name honest.
 sha2 = "0.10"
+http = "1"
+uuid = { version = "1", features = ["v4"] }
 taskflow-agents = { path = "../taskflow-agents" }
 taskflow-tasks = { path = "../taskflow-tasks" }
 

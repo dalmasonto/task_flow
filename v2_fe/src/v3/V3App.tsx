@@ -90,6 +90,10 @@ const TracksPage = lazyNamed(
   () => import("./tracks/TracksPage"),
   "TracksPage",
 );
+const HostsPage = lazyNamed(
+  () => import("./hosts/HostsPage"),
+  "HostsPage",
+);
 const VerdictsPage = lazyNamed(
   () => import("./verdicts/VerdictsPage"),
   "VerdictsPage",
@@ -251,6 +255,7 @@ export function V3App() {
             <Route path="/reviews" element={<ReviewsPage />} />
             <Route path="/calendar" element={<CalendarPage />} />
             <Route path="/tracks" element={<TracksPage />} />
+            <Route path="/hosts" element={<HostsPage />} />
             <Route path="/verdicts" element={<VerdictsPage />} />
             <Route path="/decisions" element={<DecisionsPage />} />
             <Route path="/database" element={<DatabasePage />} />

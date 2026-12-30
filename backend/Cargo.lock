@@ -3871,6 +3871,7 @@ dependencies = [
  "umbral",
  "umbral-auth",
  "umbral-testing",
+ "uuid",
 ]
 
 [[package]]

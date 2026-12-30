@@ -397,3 +397,72 @@ pub struct TrackCheckpoint {
     #[umbral(noedit, auto_now_add)]
     pub created_at: Option<DateTime<Utc>>,
 }
+
+/// Lifecycle state of a deterministic host wake event (#TSK1645 `host-runner`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
+#[choices(rename_all = "lowercase")]
+pub enum HostWakeStatus {
+    Pending,
+    Dispatched,
+    Delivered,
+    Failed,
+    Rejected,
+}
+
+/// A registered remote host runner with a scoped wake-only key and named
+/// allowances (#TSK1645 `host-runner` + `host-security-policy`).
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+pub struct HostRunner {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    #[umbral(string, max_length = 120)]
+    pub name: String,
+    /// SHA-256 hex digest of the bearer key (`tfh_...`); plaintext is shown once.
+    #[umbral(secret, string, max_length = 128)]
+    pub key_hash: String,
+    #[umbral(string, max_length = 24)]
+    pub key_prefix: String,
+    /// JSON array of allowed agent profile names (e.g. `["main", "reviewer"]`).
+    #[umbral(string, max_length = 2000)]
+    pub allowed_profiles_json: Option<String>,
+    /// JSON array of allowed named actions (e.g. `["wake_profile", "run_check"]`).
+    #[umbral(string, max_length = 2000)]
+    pub allowed_actions_json: Option<String>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub last_seen_at: Option<DateTime<Utc>>,
+    #[umbral(on_delete = "set_null")]
+    pub created_by_user: Option<ForeignKey<AuthUser>>,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+/// Append-only audit & queue record for a host wake event (#TSK1645).
+/// Idempotent per `(runner, event_id)`.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+pub struct HostWakeEvent {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub runner: ForeignKey<HostRunner>,
+    #[umbral(on_delete = "cascade")]
+    pub project: ForeignKey<TaskflowProject>,
+    #[umbral(string, max_length = 120)]
+    pub event_id: String,
+    #[umbral(string, max_length = 80)]
+    pub action: String,
+    #[umbral(string, max_length = 80)]
+    pub target_profile: Option<String>,
+    #[umbral(string, max_length = 1000)]
+    pub note: String,
+    #[umbral(choices, default = "pending")]
+    pub status: HostWakeStatus,
+    #[umbral(on_delete = "set_null")]
+    pub requested_by_user: Option<ForeignKey<AuthUser>>,
+    pub requested_by_agent_id: Option<i64>,
+    #[umbral(string, max_length = 1000)]
+    pub receipt_note: Option<String>,
+    pub dispatched_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
+}

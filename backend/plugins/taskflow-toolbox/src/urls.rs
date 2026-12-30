@@ -6,13 +6,49 @@
 
 use umbral::web::{Router, get, post};
 
-use crate::{calendar, recovery, skills, sync, tracks, views};
+use crate::{calendar, host_runner, recovery, skills, sync, tracks, views};
 
 pub fn router() -> Router {
     Router::new()
         // #TSK1029 / #TSK1081: Phase 2 delta sync with tombstones.
         .route("/api/taskflow/sync/{project}", get(sync::delta_sync))
-        // #TSK1645 (`continuity-recovery`): Project Recovery Brief.
+        // #TSK1645 (`host-runner` + `host-security-policy`): Host wake runners.
+        .route(
+            "/api/taskflow/hosts/{project}",
+            get(host_runner::list_runners).post(host_runner::create_runner),
+        )
+        .route(
+            "/api/taskflow/hosts/{project}/audit",
+            get(host_runner::list_audit),
+        )
+        .route(
+            "/api/taskflow/hosts/{project}/{runner_id}",
+            umbral::web::patch(host_runner::update_runner),
+        )
+        .route(
+            "/api/taskflow/hosts/{project}/{runner_id}/revoke",
+            post(host_runner::revoke_runner),
+        )
+        .route(
+            "/api/taskflow/hosts/{project}/{runner_id}/wake",
+            post(host_runner::queue_wake),
+        )
+        .route(
+            "/api/taskflow/agents/hosts",
+            get(host_runner::agent_list_runners),
+        )
+        .route(
+            "/api/taskflow/agents/hosts/{runner_id}/wake",
+            post(host_runner::agent_queue_wake),
+        )
+        .route(
+            "/api/taskflow/host-runner/pending",
+            get(host_runner::runner_poll_pending),
+        )
+        .route(
+            "/api/taskflow/host-runner/events/{event_row_id}/receipt",
+            post(host_runner::runner_post_receipt),
+        )
         .route("/api/taskflow/recovery/{project}", get(recovery::recovery_brief))
         // #TSK1645 (`tracks-goals` + `backcast-truth-detector`): Tracks & checkpoints.
         .route(

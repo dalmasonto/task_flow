@@ -840,6 +840,79 @@ export class TaskflowClient {
     });
   }
 
+  /** `POST /agents/calendar/deliver` — run one delivery & escalation ladder sweep (#TSK1645). */
+  calendarDeliver(): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/calendar/deliver`, { body: {} });
+  }
+
+  // ---- #TSK1645: Tracks / Goals + Backcast truth detector -----------------
+
+  /** `GET /agents/tracks` — list tracks in this project. */
+  listTracks(status?: string): Promise<unknown> {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    return this.request("GET", `${API_PREFIX}/agents/tracks${qs}`, { idempotent: true });
+  }
+
+  /** `POST /agents/tracks` — create a track / goal above tasks. */
+  createTrack(input: {
+    title: string;
+    north_star?: string;
+    success_criteria?: string;
+    linked_task_ids?: number[];
+    budget_tokens?: number;
+    budget_minutes?: number;
+    linked_channel_id?: number;
+  }): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/tracks`, { body: input });
+  }
+
+  /** `GET /agents/tracks/{track_id}` — read a track with ordered checkpoints. */
+  getTrack(trackId: number): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/tracks/${encodeURIComponent(String(trackId))}`, {
+      idempotent: true,
+    });
+  }
+
+  /** `POST /agents/tracks/{track_id}/checkpoints` — log a backcast verdict (2 misses warn, 3 escalate). */
+  logTrackCheckpoint(
+    trackId: number,
+    input: {
+      verdict: "closer" | "unchanged" | "further";
+      evidence_markdown?: string;
+      next_best_step?: string;
+    },
+  ): Promise<unknown> {
+    return this.request(
+      "POST",
+      `${API_PREFIX}/agents/tracks/${encodeURIComponent(String(trackId))}/checkpoints`,
+      { body: input },
+    );
+  }
+
+  // ---- #TSK1645: Deterministic Host Wake Runners --------------------------
+
+  /** `GET /agents/hosts` — list active host runners and their named allowances. */
+  listHosts(): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/hosts`, { idempotent: true });
+  }
+
+  /** `POST /agents/hosts/{runner_id}/wake` — queue a wake using named allowances only. */
+  wakeHost(
+    runnerId: number,
+    input: {
+      event_id?: string;
+      action: string;
+      target_profile?: string;
+      note?: string;
+    },
+  ): Promise<unknown> {
+    return this.request(
+      "POST",
+      `${API_PREFIX}/agents/hosts/${encodeURIComponent(String(runnerId))}/wake`,
+      { body: input },
+    );
+  }
+
   /** `GET /agents/toolbox/{name}/versions` — history + who vetted what. */
   toolboxVersions(name: string): Promise<unknown> {
     return this.request("GET", `${API_PREFIX}/agents/toolbox/${encodeURIComponent(name)}/versions`, {

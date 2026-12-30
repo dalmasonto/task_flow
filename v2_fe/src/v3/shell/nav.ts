@@ -73,6 +73,7 @@ export const V3_NAV: NavGroup[] = [
       { id: "database", label: "Database", icon: DatabaseIcon, href: "/database" },
       // Agents are added and keyed here (the old Agents page is gone).
       { id: "api", label: "Agents & keys", icon: KeyRoundIcon, href: "/api-keys" },
+      { id: "hosts", label: "Host runners", icon: ServerIcon, href: "/hosts" },
       // #1506: Remote machines lives in Settings now; the palette still finds it.
       { id: "remote", label: "Remote machines", icon: ServerIcon, href: "/project/remote", paletteOnly: true },
     ],

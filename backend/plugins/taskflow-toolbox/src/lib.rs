@@ -12,6 +12,7 @@
 //! design asks for — is the one action an agent may not take.
 
 pub mod calendar;
+pub mod host_runner;
 pub mod models;
 pub mod recovery;
 pub mod redact;
@@ -45,6 +46,8 @@ impl Plugin for TaskflowToolboxPlugin {
             umbral::migrate::ModelMeta::for_::<models::SyncTombstone>(),
             umbral::migrate::ModelMeta::for_::<models::Track>(),
             umbral::migrate::ModelMeta::for_::<models::TrackCheckpoint>(),
+            umbral::migrate::ModelMeta::for_::<models::HostRunner>(),
+            umbral::migrate::ModelMeta::for_::<models::HostWakeEvent>(),
         ]
     }
 

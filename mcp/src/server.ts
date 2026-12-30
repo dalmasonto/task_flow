@@ -3439,6 +3439,143 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   );
 
   server.tool(
+    "calendar_deliver",
+    "Run one calendar delivery ladder sweep for your project: delivers due events to live agents, holds offline ones as overdue, redelivers on reconnect, sends repeat-until-ack nudges, and escalates unacked events once (#TSK1645).",
+    {
+      ...profileArg,
+    },
+    async ({ profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.calendarDeliver());
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "list_tracks",
+    "List project Tracks / Goals and their backcast truth-detector status (`on_track`, `warning`, `escalated`).",
+    {
+      status: z.enum(["active", "paused", "completed", "escalated"]).optional(),
+      ...profileArg,
+    },
+    async ({ status, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.listTracks(status));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "create_track",
+    "Create a Track / Goal above tasks with a north star, success criteria, optional linked task IDs, and optional token/time budgets (#TSK1645).",
+    {
+      title: z.string().min(1).max(200),
+      north_star: z.string().max(2000).optional(),
+      success_criteria: z.string().max(4000).optional(),
+      linked_task_ids: z.array(z.number().int().positive()).optional(),
+      budget_tokens: z.number().int().nonnegative().optional(),
+      budget_minutes: z.number().int().nonnegative().optional(),
+      linked_channel_id: z.number().int().positive().optional(),
+      ...profileArg,
+    },
+    async ({ profile, ...input }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.createTrack(input));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "get_track",
+    "Read one Track / Goal with its ordered backcast checkpoint history.",
+    {
+      track_id: z.number().int().positive(),
+      ...profileArg,
+    },
+    async ({ track_id, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.getTrack(track_id));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "log_track_checkpoint",
+    "Log a backcast checkpoint on a Track (`closer` resets streak; 2 consecutive `unchanged`/`further` raise a drift warning; 3+ auto-escalate the track to the room).",
+    {
+      track_id: z.number().int().positive(),
+      verdict: z.enum(["closer", "unchanged", "further"]),
+      evidence_markdown: z.string().max(8000).optional(),
+      next_best_step: z.string().max(2000).optional(),
+      ...profileArg,
+    },
+    async ({ track_id, verdict, evidence_markdown, next_best_step, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.logTrackCheckpoint(track_id, { verdict, evidence_markdown, next_best_step }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "list_hosts",
+    "List active remote host wake runners in your project along with their allowed named actions and profiles (#TSK1645).",
+    {
+      ...profileArg,
+    },
+    async ({ profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.listHosts());
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "wake_host",
+    "Queue a wake event on a registered remote host runner using ONLY its allowed named actions and profiles (no arbitrary shell). Pass `event_id` for idempotent deduplication.",
+    {
+      runner_id: z.number().int().positive(),
+      action: z.string().min(1).max(80),
+      target_profile: z.string().max(80).optional(),
+      event_id: z.string().max(120).optional(),
+      note: z.string().max(1000).optional(),
+      ...profileArg,
+    },
+    async ({ runner_id, action, target_profile, event_id, note, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.wakeHost(runner_id, { action, target_profile, event_id, note }));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
     "list_skills",
     "List account-level reusable skills owned by your operator's account across all projects. Returns metadata only (`id`, `title`, `description`, `visibility`, `verification_status`, `tags`, `version`, `updated_at`) — call `read_skill` with `skill_id` to load the full markdown body.",
     {
