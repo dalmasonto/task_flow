@@ -24,6 +24,10 @@ pub fn router() -> Router {
             get(calendar::project_agenda),
         )
         .route(
+            "/api/taskflow/calendar/{project}/deliver",
+            post(calendar::deliver_events),
+        )
+        .route(
             "/api/taskflow/calendar/{project}/events/{event_id}",
             get(calendar::get_event)
                 .patch(calendar::update_event)
@@ -56,6 +60,10 @@ pub fn router() -> Router {
         .route(
             "/api/taskflow/agents/calendar/agenda",
             get(calendar::agent_agenda),
+        )
+        .route(
+            "/api/taskflow/agents/calendar/deliver",
+            post(calendar::agent_deliver_events),
         )
         .route(
             "/api/taskflow/agents/calendar/{event_id}",

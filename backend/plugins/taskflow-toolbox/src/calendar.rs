@@ -10,11 +10,16 @@
 //!   once to `overdue` instead of silently dropping or storming
 //! - Multi-agent (A2A) scheduling within the same project
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use taskflow_agents::agent_auth::RequireAgent;
-use taskflow_agents::models::{TaskflowAgent, taskflow_agent};
+use taskflow_agents::models::{
+    TaskflowAgent, TaskflowAgentMessage, TaskflowAgentStatus, TaskflowChannelMemberKind,
+    TaskflowMessagePriority, taskflow_agent,
+};
 use umbral::orm::ForeignKey;
 use umbral::web::{Json, Path, Query, StatusCode};
 use umbral_auth::RequireAuth;
@@ -35,6 +40,10 @@ const MAX_TZ_LEN: usize = 64;
 const DEFAULT_LIMIT: usize = 100;
 const MAX_LIMIT: usize = 200;
 const OVERDUE_GRACE_SECONDS: i64 = 60;
+const AGENT_LIVE_MINUTES: i64 = 30;
+const DEFAULT_ESCALATION_AFTER_MINUTES: i64 = 30;
+const MIN_ESCALATION_AFTER_MINUTES: i64 = 5;
+const ESCALATED_PREFIX: &str = "escalated:";
 
 fn err(status: StatusCode, code: &str) -> ApiError {
     (status, Json(json!({ "error": code })))
@@ -194,19 +203,129 @@ fn is_closed(status: CalendarEventStatus) -> bool {
     )
 }
 
-/// Missed-slot recovery: evaluate due events in `project_id` as of `now`.
-/// If a scheduled or snoozed event is past its slot by more than the grace
-/// period, mark it `overdue` ONCE (never spam missed slots).
-pub(crate) async fn reconcile_due_events(project_id: i64, now: DateTime<Utc>) -> Result<Vec<CalendarEvent>, ApiError> {
+fn owner_agent_liveness(
+    owner_agent_id: Option<i64>,
+    agents_by_id: &HashMap<i64, TaskflowAgent>,
+    now: DateTime<Utc>,
+) -> Result<(), &'static str> {
+    let Some(agent_id) = owner_agent_id else {
+        return Ok(());
+    };
+    let Some(agent) = agents_by_id.get(&agent_id) else {
+        return Err("agent_missing");
+    };
+    match agent.status {
+        TaskflowAgentStatus::Revoked => Err("agent_revoked"),
+        TaskflowAgentStatus::Offline => Err("agent_offline"),
+        TaskflowAgentStatus::Connected
+        | TaskflowAgentStatus::Idle
+        | TaskflowAgentStatus::Busy
+        | TaskflowAgentStatus::Blocked => {
+            let live_after = now - Duration::minutes(AGENT_LIVE_MINUTES);
+            if agent.last_seen_at.is_some_and(|t| t >= live_after) {
+                Ok(())
+            } else {
+                Err("agent_stale")
+            }
+        }
+    }
+}
+
+fn is_held_offline_error(last_error: Option<&str>) -> bool {
+    last_error.is_some_and(|s| s.starts_with("agent_"))
+}
+
+fn is_escalated_error(last_error: Option<&str>) -> bool {
+    last_error.is_some_and(|s| s.starts_with(ESCALATED_PREFIX))
+}
+
+fn escalation_threshold(ev: &CalendarEvent) -> Duration {
+    if let Some(rep) = ev.repeat_until_ack_minutes.filter(|m| *m > 0) {
+        let mins = (rep * 3).max(MIN_ESCALATION_AFTER_MINUTES);
+        Duration::minutes(mins)
+    } else {
+        Duration::minutes(DEFAULT_ESCALATION_AFTER_MINUTES)
+    }
+}
+
+async fn post_ladder_message(
+    project_id: i64,
+    ev: &CalendarEvent,
+    target_agent_id: Option<i64>,
+    priority: TaskflowMessagePriority,
+    tag: &str,
+    text: &str,
+) {
+    let Some(channel_id) = resolve_event_room(project_id, ev.linked_channel_id).await else {
+        return;
+    };
+    let marker = event_marker(ev.id);
+    let body = format!("{marker} {tag} **{}** — {text}", ev.title);
+    let _ = TaskflowAgentMessage::objects()
+        .create(TaskflowAgentMessage {
+            id: 0,
+            project: ForeignKey::new(project_id),
+            channel: ForeignKey::new(channel_id),
+            task: ev.linked_task_id.map(ForeignKey::new),
+            sender_kind: TaskflowChannelMemberKind::Agent,
+            sender_user: None,
+            sender_agent: None,
+            target_agent: target_agent_id.map(ForeignKey::new),
+            targets: None,
+            sender_label: "Calendar".to_string(),
+            body_markdown: body,
+            priority,
+            is_design: false,
+            client_nonce: None,
+            edited_at: None,
+            reply_to: None,
+            questions: None,
+            thread_root: None,
+            in_channel: true,
+            created_at: None,
+        })
+        .await;
+}
+
+/// #TSK1645 (`calendar-delivery-ladder`): Run one delivery & escalation sweep
+/// across `project_id` as of `now`:
+/// 1. Live agent / user due event -> mark `delivered`, emit `[cal:#id]` wake message.
+/// 2. Offline / stale / revoked agent due event -> hold as `overdue` with
+///    `last_error = "agent_*"` (never silently lost).
+/// 3. Previously held event whose owner agent is now live -> redeliver on reconnect.
+/// 4. Unacked `delivered` event past `repeat_until_ack_minutes` -> repeat nudge.
+/// 5. Unacked `delivered` / `overdue` event past escalation threshold -> post one
+///    `Urgent` escalation message to the creator/fallback agent or human room.
+pub(crate) async fn run_delivery_ladder(
+    project_id: i64,
+    now: DateTime<Utc>,
+) -> Result<(Vec<CalendarEvent>, Value), ApiError> {
     let rows = CalendarEvent::objects()
         .filter(calendar_event::PROJECT.eq(project_id))
         .fetch()
         .await
         .map_err(internal)?;
+    let agents = TaskflowAgent::objects()
+        .filter(taskflow_agent::PROJECT.eq(project_id))
+        .fetch()
+        .await
+        .map_err(internal)?;
+    let agents_by_id: HashMap<i64, TaskflowAgent> =
+        agents.into_iter().map(|a| (a.id, a)).collect();
 
     let grace = Duration::seconds(OVERDUE_GRACE_SECONDS);
     let mut updated = Vec::with_capacity(rows.len());
+    let mut delivered = Vec::new();
+    let mut held_offline = Vec::new();
+    let mut redelivered = Vec::new();
+    let mut nudged = Vec::new();
+    let mut escalated = Vec::new();
+
     for mut ev in rows {
+        let mut dirty = false;
+        let owner_live = owner_agent_liveness(ev.owner_agent_id, &agents_by_id, now);
+
+        // 1 & 2. Due scheduled / snoozed events.
         let due_at = match ev.status {
             CalendarEventStatus::Scheduled => Some(ev.scheduled_at),
             CalendarEventStatus::Snoozed => ev.snoozed_until.or(Some(ev.scheduled_at)),
@@ -215,26 +334,178 @@ pub(crate) async fn reconcile_due_events(project_id: i64, now: DateTime<Utc>) ->
         if let Some(target) = due_at
             && target <= now
         {
-            ev.status = if now - target > grace {
-                CalendarEventStatus::Overdue
-            } else {
-                CalendarEventStatus::Delivered
-            };
+            let past_grace = now - target > grace;
+            match owner_live {
+                Ok(()) => {
+                    ev.status = if past_grace {
+                        CalendarEventStatus::Overdue
+                    } else {
+                        CalendarEventStatus::Delivered
+                    };
+                    ev.last_error = None;
+                    ev.delivered_at = Some(now);
+                    ev.delivery_count += 1;
+                    ev.updated_at = Some(now);
+                    dirty = true;
+                    let note = if ev.note.trim().is_empty() {
+                        "Calendar event is due now.".to_string()
+                    } else {
+                        ev.note.trim().to_string()
+                    };
+                    let tag = if past_grace { "[overdue]" } else { "[due]" };
+                    post_ladder_message(
+                        project_id,
+                        &ev,
+                        ev.owner_agent_id,
+                        TaskflowMessagePriority::Normal,
+                        tag,
+                        &note,
+                    )
+                    .await;
+                    delivered.push(ev.id);
+                }
+                Err(reason) => {
+                    ev.status = CalendarEventStatus::Overdue;
+                    ev.last_error = Some(reason.to_string());
+                    ev.delivered_at = Some(now);
+                    ev.delivery_count += 1;
+                    ev.updated_at = Some(now);
+                    dirty = true;
+                    held_offline.push(json!({ "id": ev.id, "reason": reason }));
+                }
+            }
+        } else if ev.status == CalendarEventStatus::Overdue
+            && is_held_offline_error(ev.last_error.as_deref())
+            && owner_live.is_ok()
+        {
+            // 3. Redeliver held event when owner agent reconnects.
+            ev.status = CalendarEventStatus::Delivered;
+            ev.last_error = None;
             ev.delivered_at = Some(now);
             ev.delivery_count += 1;
             ev.updated_at = Some(now);
+            dirty = true;
+            let note = if ev.note.trim().is_empty() {
+                "Redelivered after reconnect.".to_string()
+            } else {
+                format!("Redelivered after reconnect: {}", ev.note.trim())
+            };
+            post_ladder_message(
+                project_id,
+                &ev,
+                ev.owner_agent_id,
+                TaskflowMessagePriority::Normal,
+                "[redelivered]",
+                &note,
+            )
+            .await;
+            redelivered.push(ev.id);
+        } else if ev.status == CalendarEventStatus::Delivered
+            && let Some(rep_mins) = ev.repeat_until_ack_minutes.filter(|m| *m > 0)
+            && ev.delivered_at.is_some_and(|d| now - d >= Duration::minutes(rep_mins))
+        {
+            // 4. Repeat-until-ack reminder nudge.
+            match owner_live {
+                Ok(()) => {
+                    ev.delivered_at = Some(now);
+                    ev.delivery_count += 1;
+                    ev.updated_at = Some(now);
+                    dirty = true;
+                    post_ladder_message(
+                        project_id,
+                        &ev,
+                        ev.owner_agent_id,
+                        TaskflowMessagePriority::Normal,
+                        "[reminder]",
+                        "Still awaiting acknowledgement and closing note.",
+                    )
+                    .await;
+                    nudged.push(ev.id);
+                }
+                Err(reason) => {
+                    ev.status = CalendarEventStatus::Overdue;
+                    ev.last_error = Some(reason.to_string());
+                    ev.updated_at = Some(now);
+                    dirty = true;
+                    held_offline.push(json!({ "id": ev.id, "reason": reason }));
+                }
+            }
+        }
+
+        // 5. Escalation if still unacknowledged past threshold (once).
+        if matches!(
+            ev.status,
+            CalendarEventStatus::Delivered | CalendarEventStatus::Overdue
+        ) && !is_escalated_error(ev.last_error.as_deref())
+        {
+            let anchor = match ev.status {
+                CalendarEventStatus::Overdue => ev.scheduled_at,
+                _ => ev.delivered_at.unwrap_or(ev.scheduled_at),
+            };
+            if now - anchor >= escalation_threshold(&ev) {
+                let prev = ev
+                    .last_error
+                    .as_deref()
+                    .unwrap_or("unacked")
+                    .to_string();
+                ev.last_error = Some(format!("{ESCALATED_PREFIX}{prev}"));
+                ev.updated_at = Some(now);
+                dirty = true;
+                let fallback_agent = ev
+                    .created_by_agent_id
+                    .filter(|id| Some(*id) != ev.owner_agent_id);
+                let escalation_msg = format!(
+                    "Event has gone unacknowledged past threshold (reason: {prev}). Please take action, snooze, or close with a report."
+                );
+                post_ladder_message(
+                    project_id,
+                    &ev,
+                    fallback_agent,
+                    TaskflowMessagePriority::Urgent,
+                    "[escalated]",
+                    &escalation_msg,
+                )
+                .await;
+                escalated.push(json!({
+                    "id": ev.id,
+                    "reason": prev,
+                    "fallback_agent_id": fallback_agent,
+                }));
+            }
+        }
+
+        if dirty {
             let saved = CalendarEvent::objects().save(ev).await.map_err(internal)?;
             updated.push(saved);
         } else {
             updated.push(ev);
         }
     }
+
     updated.sort_by(|a, b| {
         a.scheduled_at
             .cmp(&b.scheduled_at)
             .then_with(|| a.id.cmp(&b.id))
     });
-    Ok(updated)
+    let report = json!({
+        "server_time": now,
+        "delivered": delivered,
+        "held_offline": held_offline,
+        "redelivered": redelivered,
+        "nudged": nudged,
+        "escalated": escalated,
+    });
+    Ok((updated, report))
+}
+
+/// Missed-slot recovery: evaluate due events in `project_id` as of `now`
+/// through the delivery ladder.
+pub(crate) async fn reconcile_due_events(
+    project_id: i64,
+    now: DateTime<Utc>,
+) -> Result<Vec<CalendarEvent>, ApiError> {
+    let (events, _) = run_delivery_ladder(project_id, now).await?;
+    Ok(events)
 }
 
 fn compute_next_slot(ev: &CalendarEvent, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
@@ -966,6 +1237,17 @@ pub async fn cancel_event(
     apply_cancel(ev, Utc::now()).await
 }
 
+/// POST /api/taskflow/calendar/{project}/deliver
+/// Runs one delivery & escalation ladder sweep for the project.
+pub async fn deliver_events(
+    RequireAuth(user_id): RequireAuth<i64>,
+    Path(project_id): Path<i64>,
+) -> ApiResult {
+    ensure_member(user_id, project_id).await?;
+    let (_, report) = run_delivery_ladder(project_id, Utc::now()).await?;
+    Ok((StatusCode::OK, Json(report)))
+}
+
 /// POST /api/taskflow/calendar/{project}/events/{event_id}/run-now
 pub async fn run_now_event(
     RequireAuth(user_id): RequireAuth<i64>,
@@ -1155,6 +1437,13 @@ pub async fn agent_cancel_event(
 ) -> ApiResult {
     let ev = load_project_event(agent.project_id, event_id).await?;
     apply_cancel(ev, Utc::now()).await
+}
+
+/// POST /api/taskflow/agents/calendar/deliver
+/// Runs one delivery & escalation ladder sweep for the agent's project.
+pub async fn agent_deliver_events(RequireAgent(agent): RequireAgent) -> ApiResult {
+    let (_, report) = run_delivery_ladder(agent.project_id, Utc::now()).await?;
+    Ok((StatusCode::OK, Json(report)))
 }
 
 /// POST /api/taskflow/agents/calendar/{event_id}/run-now

@@ -274,3 +274,164 @@ async fn whoami_includes_agent_due_now_and_next_up_calendar_agenda() {
     assert_eq!(body["agenda"]["due_now"][0]["status"], json!("overdue"));
     assert_eq!(body["agenda"]["next_up"][0]["title"], json!("Later sync"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn delivery_ladder_holds_offline_redelivers_on_reconnect_and_escalates_once() {
+    use taskflow_agents::models::{
+        TaskflowAgent, TaskflowAgentChannel, TaskflowAgentMessage, TaskflowAgentStatus,
+        TaskflowMessagePriority, taskflow_agent, taskflow_agent_message,
+    };
+    use umbral::orm::ForeignKey;
+
+    let app = TestApp::new().await;
+    let (owner, project) = seed_project(&app).await;
+    let _ = seed_member(project, owner.id, "owner").await;
+    let agent_key = seed_agent_key_owned(project, Some(owner.id), &[]).await;
+
+    // Ensure project has a public room for ladder messages.
+    let room = TaskflowAgentChannel::objects()
+        .create(TaskflowAgentChannel {
+            id: 0,
+            project: ForeignKey::new(project),
+            title: "Project room".to_string(),
+            topic: None,
+            kind: taskflow_agents::models::TaskflowChannelKind::Project,
+            task: None,
+            created_by_user: Some(ForeignKey::new(owner.id)),
+            created_by_agent: None,
+            archived: false,
+            is_public: true,
+            is_design: false,
+            avatar: None,
+            created_at: None,
+        })
+        .await
+        .unwrap();
+
+    // Resolve agent_id via a seed event, then mark agent offline.
+    let seed = app
+        .post_json_as_agent(
+            &agent_key,
+            "/api/taskflow/agents/calendar",
+            json!({ "title": "seed", "in_minutes": 120 }),
+        )
+        .await;
+    assert_eq!(seed.status(), 201, "{}", seed.text());
+    let agent_id = seed.json().await["owner_agent_id"].as_i64().unwrap();
+
+    let mut agent_row = TaskflowAgent::objects()
+        .filter(taskflow_agent::ID.eq(agent_id))
+        .first()
+        .await
+        .unwrap()
+        .unwrap();
+    agent_row.status = TaskflowAgentStatus::Offline;
+    agent_row.last_seen_at = Some(Utc::now() - Duration::hours(2));
+    TaskflowAgent::objects().save(agent_row).await.unwrap();
+
+    // Event 1: due 5 min ago (below 30m escalation threshold) -> held offline.
+    let ev1 = app
+        .post_json_as(
+            owner.id,
+            &format!("/api/taskflow/calendar/{project}"),
+            json!({
+                "title": "Reconnect check",
+                "note": "Check build after coming back online",
+                "owner_kind": "agent",
+                "target_agent_id": agent_id,
+                "linked_channel_id": room.id,
+                "scheduled_at": (Utc::now() - Duration::minutes(5)).to_rfc3339(),
+            }),
+        )
+        .await;
+    assert_eq!(ev1.status(), 201, "{}", ev1.text());
+    let ev1_id = ev1.json().await["id"].as_i64().unwrap();
+
+    // Event 2: due 45 min ago (above 30m escalation threshold) -> held + escalated once.
+    let ev2 = app
+        .post_json_as(
+            owner.id,
+            &format!("/api/taskflow/calendar/{project}"),
+            json!({
+                "title": "Long overdue report",
+                "owner_kind": "agent",
+                "target_agent_id": agent_id,
+                "linked_channel_id": room.id,
+                "scheduled_at": (Utc::now() - Duration::minutes(45)).to_rfc3339(),
+            }),
+        )
+        .await;
+    assert_eq!(ev2.status(), 201, "{}", ev2.text());
+    let ev2_id = ev2.json().await["id"].as_i64().unwrap();
+
+    // First sweep while offline.
+    let sweep1 = app
+        .post_json_as(
+            owner.id,
+            &format!("/api/taskflow/calendar/{project}/deliver"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(sweep1.status(), 200, "{}", sweep1.text());
+    let s1 = sweep1.json().await;
+    let held = s1["held_offline"].as_array().unwrap();
+    assert!(held.iter().any(|h| h["id"] == json!(ev1_id) && h["reason"] == json!("agent_offline")));
+    assert!(held.iter().any(|h| h["id"] == json!(ev2_id) && h["reason"] == json!("agent_offline")));
+    let esc = s1["escalated"].as_array().unwrap();
+    assert_eq!(esc.len(), 1);
+    assert_eq!(esc[0]["id"], json!(ev2_id));
+
+    // Verify urgent escalation message was posted in the room.
+    let msgs = TaskflowAgentMessage::objects()
+        .filter(taskflow_agent_message::CHANNEL.eq(room.id))
+        .fetch()
+        .await
+        .unwrap();
+    assert!(msgs.iter().any(|m| {
+        m.priority == TaskflowMessagePriority::Urgent
+            && m.body_markdown.contains(&format!("[cal:#{ev2_id}]"))
+            && m.body_markdown.contains("[escalated]")
+    }));
+
+    // Second sweep while still offline MUST NOT double-escalate.
+    let sweep2 = app
+        .post_json_as(
+            owner.id,
+            &format!("/api/taskflow/calendar/{project}/deliver"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(sweep2.status(), 200, "{}", sweep2.text());
+    assert!(sweep2.json().await["escalated"].as_array().unwrap().is_empty());
+
+    // Bring agent back online -> ev1 redelivers cleanly.
+    let mut agent_online = TaskflowAgent::objects()
+        .filter(taskflow_agent::ID.eq(agent_id))
+        .first()
+        .await
+        .unwrap()
+        .unwrap();
+    agent_online.status = TaskflowAgentStatus::Connected;
+    agent_online.last_seen_at = Some(Utc::now());
+    TaskflowAgent::objects().save(agent_online).await.unwrap();
+
+    let sweep3 = app
+        .post_json_as_agent(&agent_key, "/api/taskflow/agents/calendar/deliver", json!({}))
+        .await;
+    assert_eq!(sweep3.status(), 200, "{}", sweep3.text());
+    let s3 = sweep3.json().await;
+    assert!(
+        s3["redelivered"].as_array().unwrap().contains(&json!(ev1_id)),
+        "expected ev1 redelivered on reconnect: {s3}"
+    );
+
+    let msgs_after = TaskflowAgentMessage::objects()
+        .filter(taskflow_agent_message::CHANNEL.eq(room.id))
+        .fetch()
+        .await
+        .unwrap();
+    assert!(msgs_after.iter().any(|m| {
+        m.body_markdown.contains(&format!("[cal:#{ev1_id}]"))
+            && m.body_markdown.contains("[redelivered]")
+    }));
+}
