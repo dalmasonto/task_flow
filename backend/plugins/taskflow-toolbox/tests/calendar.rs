@@ -170,3 +170,107 @@ async fn calendar_lifecycle_a2a_overdue_and_recurring_ack() {
     assert_eq!(cancelled.status(), 200);
     assert_eq!(cancelled.json().await["status"], json!("cancelled"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whoami_includes_agent_due_now_and_next_up_calendar_agenda() {
+    let app = TestApp::new().await;
+    let (owner, project) = seed_project(&app).await;
+    let _ = seed_member(project, owner.id, "owner").await;
+    let agent_1_key = seed_agent_key_owned(project, Some(owner.id), &[]).await;
+    let agent_2_key = seed_agent_key_owned(project, Some(owner.id), &[]).await;
+
+    let agents_client = umbral_testing::TestClient::new(taskflow_agents::urls::router());
+    let whoami = |key: &str| {
+        agents_client.set_default_header(
+            http::header::AUTHORIZATION,
+            http::HeaderValue::from_str(&format!("Agent {key}")).unwrap(),
+        );
+        let client = &agents_client;
+        async move { client.get("/api/taskflow/agents/whoami").await }
+    };
+
+    let w1 = whoami(&agent_1_key).await;
+    assert_eq!(w1.status().as_u16(), 200, "{}", w1.body_text());
+    let agent_1_id = w1.body_json::<serde_json::Value>()["agent_id"].as_i64().unwrap();
+    let w2 = whoami(&agent_2_key).await;
+    assert_eq!(w2.status().as_u16(), 200, "{}", w2.body_text());
+    let agent_2_id = w2.body_json::<serde_json::Value>()["agent_id"].as_i64().unwrap();
+
+    let past = (Utc::now() - Duration::minutes(10)).to_rfc3339();
+    let future = (Utc::now() + Duration::hours(2)).to_rfc3339();
+
+    // Past-due event for agent 1 (shows up in due_now as overdue).
+    let r1 = app
+        .post_json_as_agent(
+            &agent_1_key,
+            "/api/taskflow/agents/calendar",
+            json!({
+                "title": "Overdue check-in",
+                "note": "Check deploy",
+                "scheduled_at": past,
+            }),
+        )
+        .await;
+    assert_eq!(r1.status(), 201, "{}", r1.text());
+
+    // Upcoming event for agent 1 (shows up in next_up).
+    let r2 = app
+        .post_json_as_agent(
+            &agent_1_key,
+            "/api/taskflow/agents/calendar",
+            json!({
+                "title": "Later sync",
+                "note": "Review PR",
+                "scheduled_at": future,
+            }),
+        )
+        .await;
+    assert_eq!(r2.status(), 201, "{}", r2.text());
+
+    // Cancelled event for agent 1 (excluded).
+    let r3 = app
+        .post_json_as_agent(
+            &agent_1_key,
+            "/api/taskflow/agents/calendar",
+            json!({
+                "title": "Cancelled item",
+                "scheduled_at": future,
+            }),
+        )
+        .await;
+    assert_eq!(r3.status(), 201, "{}", r3.text());
+    let cancelled_id = r3.json().await["id"].as_i64().unwrap();
+    assert_eq!(
+        app.post_json_as_agent(
+            &agent_1_key,
+            &format!("/api/taskflow/agents/calendar/{cancelled_id}/cancel"),
+            json!({}),
+        )
+        .await
+        .status(),
+        200
+    );
+
+    // Event for agent 2 (must NOT appear in agent 1's whoami).
+    let r4 = app
+        .post_json_as_agent(
+            &agent_1_key,
+            "/api/taskflow/agents/calendar",
+            json!({
+                "title": "Agent 2 private reminder",
+                "target_agent_id": agent_2_id,
+                "scheduled_at": past,
+            }),
+        )
+        .await;
+    assert_eq!(r4.status(), 201, "{}", r4.text());
+
+    let who = whoami(&agent_1_key).await;
+    assert_eq!(who.status().as_u16(), 200, "{}", who.body_text());
+    let body: serde_json::Value = who.body_json();
+    assert_eq!(body["agent_id"], json!(agent_1_id));
+    assert_eq!(body["agenda"]["counts"], json!({ "due_now": 1, "next_up": 1 }));
+    assert_eq!(body["agenda"]["due_now"][0]["title"], json!("Overdue check-in"));
+    assert_eq!(body["agenda"]["due_now"][0]["status"], json!("overdue"));
+    assert_eq!(body["agenda"]["next_up"][0]["title"], json!("Later sync"));
+}

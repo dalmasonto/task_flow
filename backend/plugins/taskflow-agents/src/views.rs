@@ -5360,6 +5360,8 @@ pub async fn whoami_as_agent(RequireAgent(agent): RequireAgent) -> Result<Respon
                 project_markdown.as_deref(),
                 project_updated_at,
             ),
+            // #TSK1639 / #TSK1645: waking agent's due-now and next-up calendar items.
+            "agenda": crate::verdicts::fetch_agent_agenda(row.project.id(), row.id, now).await,
         })),
     )
         .into_response())

@@ -210,6 +210,162 @@ async fn fetch_overdue_calendar_events(
     out
 }
 
+/// Pure-read helper for `whoami`: returns the waking agent's open calendar
+/// items split into `due_now` (overdue, delivered, or scheduled/snoozed at or
+/// before `now`) and `next_up` (up to 5 upcoming items).
+///
+/// Queries `calendar_event` via `pool_dispatched()` to avoid a crate cycle with
+/// `taskflow-toolbox`; if the table is absent (standalone tests), returns an
+/// empty agenda.
+pub(crate) async fn fetch_agent_agenda(
+    project_id: i64,
+    agent_id: i64,
+    now: DateTime<Utc>,
+) -> Value {
+    let empty = || {
+        json!({
+            "due_now": [],
+            "next_up": [],
+            "counts": { "due_now": 0, "next_up": 0 },
+        })
+    };
+
+    let sql = "SELECT id, title, note, status, trigger_kind, source, \
+                      scheduled_at, snoozed_until, linked_task_id \
+               FROM calendar_event \
+               WHERE project = $1 \
+                 AND owner_agent_id = $2 \
+                 AND status NOT IN ('acknowledged', 'cancelled') \
+               ORDER BY scheduled_at ASC \
+               LIMIT 50";
+
+    fn push_item(
+        due_now: &mut Vec<Value>,
+        next_up: &mut Vec<Value>,
+        now: DateTime<Utc>,
+        id: i64,
+        title: String,
+        note: String,
+        status: String,
+        trigger_kind: String,
+        source: String,
+        scheduled_at: Option<DateTime<Utc>>,
+        snoozed_until: Option<DateTime<Utc>>,
+        linked_task_id: Option<i64>,
+    ) {
+        let effective_due = if status == "snoozed" {
+            snoozed_until.or(scheduled_at)
+        } else {
+            scheduled_at
+        };
+        let is_due = status == "overdue"
+            || status == "delivered"
+            || effective_due.is_some_and(|t| t <= now);
+        let effective_status = if matches!(status.as_str(), "scheduled" | "snoozed")
+            && effective_due.is_some_and(|t| now - t > Duration::seconds(60))
+        {
+            "overdue".to_string()
+        } else {
+            status
+        };
+        let item = json!({
+            "id": id,
+            "title": title,
+            "note": note,
+            "status": effective_status,
+            "trigger_kind": trigger_kind,
+            "source": source,
+            "scheduled_at": scheduled_at,
+            "snoozed_until": snoozed_until,
+            "effective_due_at": effective_due,
+            "linked_task_id": linked_task_id,
+        });
+        if is_due {
+            due_now.push(item);
+        } else if next_up.len() < 5 {
+            next_up.push(item);
+        }
+    }
+
+    let pool = umbral::db::pool_dispatched();
+    let mut due_now = Vec::new();
+    let mut next_up = Vec::new();
+
+    match &pool {
+        DbPool::Sqlite(p) => {
+            let rows = match sqlx::query(sql)
+                .bind(project_id)
+                .bind(agent_id)
+                .fetch_all(p)
+                .await
+            {
+                Ok(r) => r,
+                Err(e) if is_missing_table(&e) => return empty(),
+                Err(e) => {
+                    tracing::warn!(error = %e, "whoami: calendar_event query failed");
+                    return empty();
+                }
+            };
+            for row in rows {
+                push_item(
+                    &mut due_now,
+                    &mut next_up,
+                    now,
+                    row.try_get("id").unwrap_or_default(),
+                    row.try_get("title").unwrap_or_default(),
+                    row.try_get("note").unwrap_or_default(),
+                    row.try_get("status").unwrap_or_default(),
+                    row.try_get("trigger_kind").unwrap_or_default(),
+                    row.try_get("source").unwrap_or_default(),
+                    row.try_get("scheduled_at").ok(),
+                    row.try_get("snoozed_until").ok().flatten(),
+                    row.try_get("linked_task_id").ok().flatten(),
+                );
+            }
+        }
+        DbPool::Postgres(p) => {
+            let rows = match sqlx::query(sql)
+                .bind(project_id)
+                .bind(agent_id)
+                .fetch_all(p)
+                .await
+            {
+                Ok(r) => r,
+                Err(e) if is_missing_table(&e) => return empty(),
+                Err(e) => {
+                    tracing::warn!(error = %e, "whoami: calendar_event pg query failed");
+                    return empty();
+                }
+            };
+            for row in rows {
+                push_item(
+                    &mut due_now,
+                    &mut next_up,
+                    now,
+                    row.try_get("id").unwrap_or_default(),
+                    row.try_get("title").unwrap_or_default(),
+                    row.try_get("note").unwrap_or_default(),
+                    row.try_get("status").unwrap_or_default(),
+                    row.try_get("trigger_kind").unwrap_or_default(),
+                    row.try_get("source").unwrap_or_default(),
+                    row.try_get("scheduled_at").ok(),
+                    row.try_get("snoozed_until").ok().flatten(),
+                    row.try_get("linked_task_id").ok().flatten(),
+                );
+            }
+        }
+    }
+
+    json!({
+        "due_now": due_now,
+        "next_up": next_up,
+        "counts": {
+            "due_now": due_now.len(),
+            "next_up": next_up.len(),
+        },
+    })
+}
+
 /// `GET /api/taskflow/verdicts` (and alias `GET /api/taskflow/inbox/verdicts`)
 /// — unified Verdict Inbox grouped into `live` vs `orphaned`.
 pub async fn list_verdicts(
