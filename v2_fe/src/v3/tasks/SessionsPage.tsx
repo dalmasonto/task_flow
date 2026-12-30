@@ -34,7 +34,7 @@ export function SessionsPage() {
 
   return (
     <V3Shell title="Work sessions">
-      <div className="mx-auto max-w-5xl space-y-6">
+      <div className="w-full space-y-6">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Work sessions</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">

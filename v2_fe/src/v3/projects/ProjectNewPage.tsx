@@ -90,7 +90,7 @@ export function ProjectNewPage() {
 
   return (
     <V3Shell title="New project">
-      <div className="mx-auto grid max-w-5xl grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <form id="new-project" className="min-w-0" onSubmit={onSubmit} noValidate aria-labelledby="np-title">
           <h2 id="np-title" className="text-xl font-semibold tracking-tight">
             Create a project

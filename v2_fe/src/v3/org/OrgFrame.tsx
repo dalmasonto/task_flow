@@ -15,7 +15,7 @@ import { useOrg } from "./use-org"
 export function OrgFrame({ tab, title, actions, children }: { tab: OrgTab; title: string; actions?: (org: OrgDetail) => ReactNode; children: (org: OrgDetail, reload: () => void) => ReactNode }) {
   const { orgs, org, error, loading, choose, reload } = useOrg()
   return (
-    <V3Shell title={org ? `${title} · ${org.name}` : title} actions={org && actions ? actions(org) : undefined} width="max-w-5xl">
+    <V3Shell title={org ? `${title} · ${org.name}` : title} actions={org && actions ? actions(org) : undefined}>
       <OrgNav active={tab} orgs={orgs} current={org?.id ?? null} onChoose={choose} />
       <div className="mt-6">
         {error ? (

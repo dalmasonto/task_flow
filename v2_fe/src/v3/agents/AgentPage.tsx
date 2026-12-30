@@ -212,7 +212,7 @@ export function AgentPage() {
         </>
       }
     >
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-4">
           <div className="flex items-center gap-4">
             <ActorAvatar model={row.model} name={row.name} status={row.state === "live" ? "running" : row.state === "idle" ? "idle" : "offline"} size="xl" />

@@ -101,7 +101,7 @@ export function AgentNewPage() {
     const whole = JSON.stringify({ server: API_BASE_URL || window.location.origin, project: made.project, default_profile: made.profile, profiles: JSON.parse(block) }, null, 2)
     return (
       <V3Shell title="Add agent">
-        <div className="mx-auto max-w-3xl space-y-6">
+        <div className="w-full max-w-4xl space-y-6">
           <div>
             <h2 className="text-xl font-semibold tracking-tight">{made.display_name} is ready to connect</h2>
             <p className="mt-1 text-sm text-muted-foreground">Copy the key now. It isn't stored anywhere you can read it again.</p>
@@ -144,7 +144,7 @@ export function AgentNewPage() {
 
   return (
     <V3Shell title="Add agent">
-      <form className="mx-auto max-w-3xl space-y-6" onSubmit={submit} noValidate aria-label="Add an agent">
+      <form className="w-full max-w-4xl space-y-6" onSubmit={submit} noValidate aria-label="Add an agent">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Add an agent{activeProject ? ` to ${activeProject.name}` : ""}</h2>
           <p className="mt-1 text-sm text-muted-foreground">Pick the model, name it, and paste its profile into the repo where it runs. It joins the board and the rooms as soon as it calls whoami.</p>

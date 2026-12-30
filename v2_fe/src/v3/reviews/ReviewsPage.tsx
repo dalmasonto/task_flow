@@ -268,7 +268,7 @@ export function ReviewsPage() {
 
   return (
     <V3Shell title="Reviews">
-      <div className="mx-auto max-w-6xl space-y-4">
+      <div className="w-full space-y-4">
         <div role="tablist" aria-label="Reviews" className="flex flex-wrap gap-1 border-b border-border">
           {TABS.map((t) => (
             <button

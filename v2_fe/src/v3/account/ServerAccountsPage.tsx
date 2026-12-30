@@ -139,7 +139,7 @@ export function ServerAccountsPage() {
         </Button>
       }
     >
-      <div className="mx-auto grid max-w-5xl grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
           <h2 className="text-xl font-semibold tracking-tight">Servers and accounts</h2>
           <p className="mt-1 text-sm text-muted-foreground">

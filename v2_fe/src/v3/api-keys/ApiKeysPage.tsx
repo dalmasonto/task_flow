@@ -245,7 +245,7 @@ export function ApiKeysPage() {
         </Button>
       }
     >
-      <div className="mx-auto grid max-w-3xl gap-4">
+      <div className="grid w-full gap-4">
         <p className="text-sm text-muted-foreground">
           Every agent has one key and a set of capabilities. Switch one off and the agent gets <code className="rounded bg-muted px-1 font-mono text-xs">403 capability_denied</code> when it tries.
         </p>

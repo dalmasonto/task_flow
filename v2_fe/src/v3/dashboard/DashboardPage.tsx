@@ -157,7 +157,7 @@ export function DashboardPage() {
 
   return (
     <V3Shell title={<DashboardTitle tab="overview" />}>
-      <div className="mx-auto grid max-w-7xl gap-5">
+      <div className="grid w-full gap-5">
         {/* Headline numbers */}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           <Stat label="Open tasks" value={open} hint={`${board.total} in total`} />

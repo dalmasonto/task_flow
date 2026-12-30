@@ -126,7 +126,7 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
       null,
       <>
         {isSyncing || !tv.current ? (
-          <div className="mx-auto max-w-5xl space-y-4" aria-busy="true" aria-label="Loading the task">
+          <div className="w-full space-y-4" aria-busy="true" aria-label="Loading the task">
             <Skeleton className="h-6 w-40" />
             <Skeleton className="h-8 w-2/3" />
             <Skeleton className="h-40 w-full rounded-xl" />
@@ -202,7 +202,7 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
           </DropdownMenu>
     </>,
     <div className="@container">
-      <div className="mx-auto mb-6 max-w-6xl">
+      <div className="mb-6 w-full">
         <nav className="flex items-center gap-1.5 text-sm text-muted-foreground" aria-label="Breadcrumb">
           <Link to="/board" className="hover:text-foreground">
             Board
@@ -241,7 +241,7 @@ export function TaskDetail({ id, frame, onDeleted }: { id: string; frame: TaskFr
         )}
         {tv.offBoard ? <p className="mt-1 text-xs text-muted-foreground">Opened from the server: this task isn't on the loaded board page, so some sections may not have loaded yet.</p> : null}
       </div>
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 @4xl:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="grid w-full grid-cols-1 gap-6 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-4">
           {duplicateOf != null ? (
             <div className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm" role="status">

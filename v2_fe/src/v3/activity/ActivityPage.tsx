@@ -143,7 +143,7 @@ export function ActivityPage() {
 
   return (
     <V3Shell title="Activity">
-      <div className="mx-auto max-w-6xl space-y-4">
+      <div className="w-full space-y-4">
         <div className="flex flex-wrap items-center gap-1.5 text-sm">
           {(
             [

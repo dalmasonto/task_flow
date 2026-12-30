@@ -570,7 +570,7 @@ function LiveChip({ agents }: { agents: LiveAgent[] }) {
   )
 }
 
-export function V3Shell({ title, actions, flush, width, children }: { title: ReactNode; actions?: ReactNode; flush?: boolean; /** Centre the page (heading and body) at this max width, e.g. "max-w-5xl". */ width?: string; children: ReactNode }) {
+export function V3Shell({ title, actions, flush, children }: { title: ReactNode; actions?: ReactNode; flush?: boolean; children: ReactNode }) {
   const { pathname } = useLocation()
   const { counts, live, currentUser } = useWorkspace()
   const side = useSidebarData()
@@ -705,9 +705,9 @@ export function V3Shell({ title, actions, flush, width, children }: { title: Rea
               keeps its state), skipped under prefers-reduced-motion. Opacity
               only: no layout shift. */}
           <div key={sectionOf(pathname)} className={cn("motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150", flush && "h-full")}>
-            <div className={cn(width && "mx-auto", width, flush && "h-full")}>
+            <div className={cn("w-full", flush && "h-full")}>
             {!flush ? (
-              <div className="mb-5 flex flex-wrap items-center gap-3">
+              <div className="mb-5 flex flex-wrap items-center gap-3 border-b border-border/60 pb-3.5">
                 <h1 className="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight">{title}</h1>
                 {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
               </div>

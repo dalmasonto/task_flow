@@ -205,7 +205,7 @@ export function MediaPage() {
         </Button>
       }
     >
-      <div className="mx-auto grid max-w-6xl gap-4">
+      <div className="grid w-full gap-4">
         <p className="text-sm text-muted-foreground">
           Files shared in rooms and on tasks. Up to 25 MB each.
           {current && !current.error && total ? ` ${total} ${total === 1 ? "file" : "files"}${searching ? " match" : ""}.` : ""}

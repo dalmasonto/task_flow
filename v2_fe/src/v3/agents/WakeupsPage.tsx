@@ -268,7 +268,7 @@ export function WakeupsPage() {
         </Button>
       }
     >
-      <div className="mx-auto max-w-4xl space-y-4">
+      <div className="w-full space-y-4">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Wake me when</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">

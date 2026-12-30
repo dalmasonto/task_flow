@@ -16,7 +16,7 @@ import { V3Shell } from "../shell/V3Shell"
 export function AgentLaunchPage() {
   return (
     <V3Shell title="Start an agent">
-      <div className="mx-auto max-w-3xl space-y-6">
+      <div className="w-full max-w-4xl space-y-6">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Start an agent in tmux</h2>
           <p className="mt-1 text-sm text-muted-foreground">

@@ -68,7 +68,7 @@ export function SettingsLayout() {
   const nav = useMemo(() => groups(project), [project])
   const inviteCount = useMyInviteCount()
   return (
-    <V3Shell title="Settings" width="max-w-5xl">
+    <V3Shell title="Settings">
       <p className="-mt-3 mb-6 text-sm text-muted-foreground">Project settings apply to everyone in {project}; account settings are yours alone.</p>
       <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <nav aria-label="Settings sections" className="h-fit rounded-xl border border-border bg-card p-3 lg:sticky lg:top-0">

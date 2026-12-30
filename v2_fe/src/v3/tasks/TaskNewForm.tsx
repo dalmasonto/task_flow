@@ -196,7 +196,7 @@ export function TaskNewForm({
 
   return (
     <div className="@container">
-      <form className="mx-auto grid max-w-5xl grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,1fr)_18rem]" onSubmit={submit} noValidate aria-label={editing ? `Edit task #${task?.id}` : "New task"}>
+      <form className="grid w-full grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,1fr)_20rem]" onSubmit={submit} noValidate aria-label={editing ? `Edit task #${task?.id}` : "New task"}>
         <div className="min-w-0 space-y-6">
           {error ? (
             <Alert variant="destructive" className="rounded-xl">
