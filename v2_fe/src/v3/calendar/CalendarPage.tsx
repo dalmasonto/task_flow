@@ -41,11 +41,14 @@ import {
   cancelCalendarEvent,
   createCalendarEvent,
   getCalendarAgenda,
+  getCalendarEvent,
   listCalendarEvents,
+  postCalendarEventComment,
   runNowCalendarEvent,
   snoozeCalendarEvent,
   type CalendarAgenda,
   type CalendarEvent,
+  type CalendarEventComment,
   type CalendarEventStatus,
   type CalendarOwnerKind,
   type CalendarRecurrenceKind,
@@ -187,6 +190,13 @@ export function CalendarPage() {
   const [showClosed, setShowClosed] = useState(true)
   const [closingNotes, setClosingNotes] = useState<Record<number, string>>({})
 
+  // Dedicated Event Details dialog (opened on clicking any event chip)
+  const [activeEvent, setActiveEvent] = useState<CalendarEvent | null>(null)
+  const [activeComments, setActiveComments] = useState<CalendarEventComment[]>([])
+  const [loadingDetail, setLoadingDetail] = useState(false)
+  const [commentDraft, setCommentDraft] = useState("")
+  const [commenting, setCommenting] = useState(false)
+
   // Popup dialog opened by clicking any grid cell (or "+ New event")
   const [dialogOpen, setDialogOpen] = useState(false)
   const [dialogDate, setDialogDate] = useState<Date>(() => startOfDay(today))
@@ -240,6 +250,39 @@ export function CalendarPage() {
   useEffect(() => {
     void load()
   }, [load])
+
+  const openEventDetails = async (ev: CalendarEvent) => {
+    setActiveEvent(ev)
+    setActiveComments(ev.comments ?? [])
+    setCommentDraft("")
+    if (!projectId) return
+    setLoadingDetail(true)
+    try {
+      const full = await getCalendarEvent(Number(projectId), ev.id)
+      setActiveEvent(full)
+      setActiveComments(full.comments ?? [])
+    } catch {
+      // Keep cached row visible if detail fetch fails
+    } finally {
+      setLoadingDetail(false)
+    }
+  }
+
+  const handlePostComment = async () => {
+    if (!projectId || !activeEvent || !commentDraft.trim()) return
+    setCommenting(true)
+    try {
+      const res = await postCalendarEventComment(Number(projectId), activeEvent.id, commentDraft.trim())
+      setActiveComments(res.comments ?? [])
+      setCommentDraft("")
+      toast.success("Comment posted and broadcast to connected agents.")
+      await load()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't post comment.")
+    } finally {
+      setCommenting(false)
+    }
+  }
 
   const openSlotDialog = (date: Date, hour: number | null = null) => {
     setDialogDate(startOfDay(date))
@@ -562,7 +605,20 @@ export function CalendarPage() {
                               {dayEvents.slice(0, 3).map((ev) => (
                                 <div
                                   key={ev.id}
-                                  className={cn("truncate rounded border px-1.5 py-0.5 text-[11px] leading-tight", statusChipClass(ev.status))}
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    void openEventDetails(ev)
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault()
+                                      e.stopPropagation()
+                                      void openEventDetails(ev)
+                                    }
+                                  }}
+                                  className={cn("truncate rounded border px-1.5 py-0.5 text-[11px] leading-tight hover:opacity-85", statusChipClass(ev.status))}
                                   title={`${fmtClock(ev.scheduled_at)} ${ev.title}`}
                                 >
                                   <span className="mr-1 tabular-nums opacity-75">{fmtClock(ev.scheduled_at)}</span>
@@ -618,7 +674,20 @@ export function CalendarPage() {
                           dayEvents.map((ev) => (
                             <div
                               key={ev.id}
-                              className={cn("inline-flex max-w-full items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs", statusChipClass(ev.status))}
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void openEventDetails(ev)
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  void openEventDetails(ev)
+                                }
+                              }}
+                              className={cn("inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs hover:opacity-85", statusChipClass(ev.status))}
                             >
                               {ev.owner_kind === "agent" ? <BotIcon className="size-3 shrink-0" /> : <UserIcon className="size-3 shrink-0" />}
                               <span className="tabular-nums opacity-75">{fmtClock(ev.scheduled_at)}</span>
@@ -659,7 +728,20 @@ export function CalendarPage() {
                           hourEvents.map((ev) => (
                             <div
                               key={ev.id}
-                              className={cn("inline-flex max-w-full items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs", statusChipClass(ev.status))}
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void openEventDetails(ev)
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  void openEventDetails(ev)
+                                }
+                              }}
+                              className={cn("inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs hover:opacity-85", statusChipClass(ev.status))}
                             >
                               {ev.owner_kind === "agent" ? <BotIcon className="size-3 shrink-0" /> : <UserIcon className="size-3 shrink-0" />}
                               <span className="tabular-nums opacity-75">{fmtClock(ev.scheduled_at)}</span>
@@ -676,6 +758,148 @@ export function CalendarPage() {
           ) : null}
         </section>
       </div>
+
+      {/* Event Details Dialog (with assigned owner + messaging-backed comments) */}
+      <Dialog open={activeEvent !== null} onOpenChange={(open) => !open && setActiveEvent(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          {activeEvent ? (
+            <>
+              <DialogHeader>
+                <div className="flex flex-wrap items-center gap-2">
+                  <DialogTitle className="text-base">{activeEvent.title}</DialogTitle>
+                  {statusBadge(activeEvent.status)}
+                </div>
+                <DialogDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                  <span>{new Date(activeEvent.scheduled_at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+                  <span>({activeEvent.timezone})</span>
+                  {activeEvent.recurrence_kind !== "none" ? <span>· Repeats {activeEvent.recurrence_kind}</span> : null}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="grid gap-3 text-sm">
+                <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
+                  <div>
+                    <p className="text-muted-foreground">Assigned to</p>
+                    <p className="mt-0.5 flex items-center gap-1.5 font-medium">
+                      {activeEvent.owner_kind === "agent" ? <BotIcon className="size-3.5 text-primary" /> : <UserIcon className="size-3.5 text-muted-foreground" />}
+                      {activeEvent.owner_agent_id ? agentName(activeEvent.owner_agent_id) : "User"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground">Source</p>
+                    <p className="mt-0.5 font-medium capitalize">{activeEvent.source}</p>
+                  </div>
+                </div>
+
+                {activeEvent.note ? (
+                  <div className="rounded-lg border border-border p-3 text-xs">
+                    <p className="mb-1 font-medium text-muted-foreground">Instructions</p>
+                    <p className="whitespace-pre-wrap leading-relaxed">{activeEvent.note}</p>
+                  </div>
+                ) : null}
+
+                {activeEvent.closing_note ? (
+                  <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3 text-xs">
+                    <p className="font-medium text-emerald-700 dark:text-emerald-400">Closing note</p>
+                    <p className="mt-1 whitespace-pre-wrap">{activeEvent.closing_note}</p>
+                  </div>
+                ) : null}
+
+                {/* Comments riding on the event (backed by real TaskflowAgentMessage) */}
+                <div className="space-y-2 border-t border-border pt-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Comments ({activeComments.length})
+                    </p>
+                    {loadingDetail ? <Spinner className="size-3.5" /> : null}
+                  </div>
+                  {activeComments.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
+                      No comments yet. Comments broadcast to connected agents via the project room.
+                    </p>
+                  ) : (
+                    <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
+                      {activeComments.map((c) => (
+                        <div key={c.id} className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs">
+                          <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                            <span className="font-medium text-foreground">{c.sender_label}</span>
+                            <span>{c.created_at ? fmtClock(c.created_at) : ""}</span>
+                          </div>
+                          <p className="mt-1 whitespace-pre-wrap">{c.body_markdown}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="space-y-2 pt-1">
+                    <Textarea
+                      rows={2}
+                      placeholder="Write a comment or closing note (sent to connected agents)…"
+                      value={commentDraft}
+                      onChange={(e) => setCommentDraft(e.target.value)}
+                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button size="sm" variant="outline" disabled={commenting || !commentDraft.trim()} onClick={() => void handlePostComment()}>
+                        {commenting ? <Spinner className="size-3.5" /> : null}
+                        Comment
+                      </Button>
+                      {activeEvent.status !== "acknowledged" && activeEvent.status !== "cancelled" && projectId ? (
+                        <>
+                          <Button
+                            size="sm"
+                            onClick={() =>
+                              void act("Event closed.", async () => {
+                                const res = await ackCalendarEvent(Number(projectId), activeEvent.id, commentDraft.trim() || undefined)
+                                setActiveEvent(res)
+                                setActiveComments(res.comments ?? activeComments)
+                                setCommentDraft("")
+                                return res
+                              })
+                            }
+                          >
+                            <CheckCircle2Icon className="size-3.5" />
+                            Ack &amp; Close
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void act("Snoozed 15m.", async () => {
+                              const res = await snoozeCalendarEvent(Number(projectId), activeEvent.id, 15)
+                              setActiveEvent(res)
+                              return res
+                            })}
+                          >
+                            +15m
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void act("Triggered now.", () => runNowCalendarEvent(Number(projectId), activeEvent.id))}
+                          >
+                            <PlayIcon className="size-3.5" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive"
+                            onClick={() => void act("Event cancelled.", async () => {
+                              const res = await cancelCalendarEvent(Number(projectId), activeEvent.id)
+                              setActiveEvent(res)
+                              return res
+                            })}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       {/* Click-any-cell popup dialog: view/manage slot events + schedule new event */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

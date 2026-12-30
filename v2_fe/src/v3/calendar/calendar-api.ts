@@ -18,6 +18,15 @@ export type CalendarEventStatus =
   | "overdue"
   | "cancelled"
 
+export type CalendarEventComment = {
+  id: number
+  channel_id: number
+  sender_kind: "user" | "agent" | string
+  sender_label: string
+  body_markdown: string
+  created_at: string | null
+}
+
 export type CalendarEvent = {
   id: number
   project_id: number
@@ -50,6 +59,7 @@ export type CalendarEvent = {
   created_at: string
   updated_at: string
   next_scheduled_at?: string | null
+  comments?: CalendarEventComment[]
 }
 
 export type CalendarAgenda = {
@@ -141,6 +151,29 @@ export async function cancelCalendarEvent(projectId: number, eventId: number): P
   const res = await fetch(`${base(projectId)}/events/${eventId}/cancel`, withBearer({ method: "POST" }))
   if (!res.ok) return fail(res, "Couldn't cancel event")
   return (await res.json()) as CalendarEvent
+}
+
+export async function getCalendarEvent(projectId: number, eventId: number, signal?: AbortSignal): Promise<CalendarEvent> {
+  const res = await fetch(`${base(projectId)}/events/${eventId}`, withBearer({ signal }))
+  if (!res.ok) return fail(res, "Couldn't load event details")
+  return (await res.json()) as CalendarEvent
+}
+
+export async function postCalendarEventComment(
+  projectId: number,
+  eventId: number,
+  body_markdown: string,
+): Promise<{ comment: CalendarEventComment | null; comments: CalendarEventComment[] }> {
+  const res = await fetch(
+    `${base(projectId)}/events/${eventId}/comment`,
+    withBearer({
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ body_markdown }),
+    }),
+  )
+  if (!res.ok) return fail(res, "Couldn't post comment")
+  return (await res.json()) as { comment: CalendarEventComment | null; comments: CalendarEventComment[] }
 }
 
 export async function runNowCalendarEvent(projectId: number, eventId: number): Promise<CalendarEvent> {

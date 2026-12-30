@@ -707,6 +707,136 @@ async fn load_project_event(project_id: i64, event_id: i64) -> Result<CalendarEv
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "event_not_found"))
 }
 
+/// #TSK1639: event comments reuse the existing TaskflowAgentMessage flow so
+/// every connected agent receives live SSE notifications when a comment or
+/// closing note is posted on a calendar event.
+fn event_marker(event_id: i64) -> String {
+    format!("[cal:#{event_id}]")
+}
+
+async fn resolve_event_room(project_id: i64, linked_channel_id: Option<i64>) -> Option<i64> {
+    use taskflow_agents::models::{TaskflowAgentChannel, taskflow_agent_channel};
+    if let Some(cid) = linked_channel_id {
+        if TaskflowAgentChannel::objects()
+            .filter(taskflow_agent_channel::ID.eq(cid) & taskflow_agent_channel::PROJECT.eq(project_id))
+            .first()
+            .await
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            return Some(cid);
+        }
+    }
+    TaskflowAgentChannel::objects()
+        .filter(taskflow_agent_channel::PROJECT.eq(project_id) & taskflow_agent_channel::IS_PUBLIC.eq(true))
+        .first()
+        .await
+        .ok()
+        .flatten()
+        .map(|c| c.id)
+}
+
+async fn list_event_comments(project_id: i64, event_id: i64) -> Vec<Value> {
+    use taskflow_agents::models::{TaskflowAgentMessage, taskflow_agent_message};
+    let marker = event_marker(event_id);
+    let rows = match TaskflowAgentMessage::objects()
+        .filter(
+            taskflow_agent_message::PROJECT.eq(project_id)
+                & taskflow_agent_message::BODY_MARKDOWN.contains(&marker),
+        )
+        .order_by(taskflow_agent_message::ID.asc())
+        .fetch()
+        .await
+    {
+        Ok(r) => r,
+        Err(_) => return Vec::new(),
+    };
+    rows.into_iter()
+        .map(|m| {
+            json!({
+                "id": m.id,
+                "channel_id": m.channel.id(),
+                "sender_kind": m.sender_kind,
+                "sender_label": m.sender_label,
+                "body_markdown": m.body_markdown,
+                "created_at": m.created_at,
+            })
+        })
+        .collect()
+}
+
+async fn post_event_comment_message(
+    project_id: i64,
+    ev: &mut CalendarEvent,
+    sender_kind: taskflow_agents::models::TaskflowChannelMemberKind,
+    sender_user: Option<i64>,
+    sender_agent: Option<i64>,
+    sender_label: String,
+    text: &str,
+) -> Result<Option<Value>, ApiError> {
+    use taskflow_agents::models::{TaskflowAgentMessage, TaskflowMessagePriority};
+    let Some(channel_id) = resolve_event_room(project_id, ev.linked_channel_id).await else {
+        return Ok(None);
+    };
+    let (redacted, _) = taskflow_agents::secrets::redact_secrets(text.trim());
+    let marker = event_marker(ev.id);
+    let body = format!("{marker} **{}** — {redacted}", ev.title);
+    let msg = TaskflowAgentMessage::objects()
+        .create(TaskflowAgentMessage {
+            id: 0,
+            project: ForeignKey::new(project_id),
+            channel: ForeignKey::new(channel_id),
+            task: ev.linked_task_id.map(ForeignKey::new),
+            sender_kind,
+            sender_user: sender_user.map(ForeignKey::new),
+            sender_agent: sender_agent.map(ForeignKey::new),
+            target_agent: ev.owner_agent_id.map(ForeignKey::new),
+            targets: None,
+            sender_label,
+            body_markdown: body,
+            priority: TaskflowMessagePriority::Normal,
+            is_design: false,
+            client_nonce: None,
+            edited_at: None,
+            reply_to: None,
+            questions: None,
+            thread_root: None,
+            in_channel: true,
+            created_at: None,
+        })
+        .await
+        .map_err(internal)?;
+    if ev.linked_channel_id.is_none() {
+        ev.linked_channel_id = Some(channel_id);
+        let _ = CalendarEvent::objects().save(ev.clone()).await;
+    }
+    Ok(Some(json!({
+        "id": msg.id,
+        "channel_id": msg.channel.id(),
+        "sender_kind": msg.sender_kind,
+        "sender_label": msg.sender_label,
+        "body_markdown": msg.body_markdown,
+        "created_at": msg.created_at,
+    })))
+}
+
+async fn user_display_label(user_id: i64) -> String {
+    umbral_auth::AuthUser::objects()
+        .filter(umbral_auth::auth_user::ID.eq(user_id))
+        .first()
+        .await
+        .ok()
+        .flatten()
+        .map(|u| u.username)
+        .unwrap_or_else(|| format!("User #{user_id}"))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EventCommentPayload {
+    pub body_markdown: String,
+}
+
 /// GET /api/taskflow/calendar/{project}/events/{event_id}
 pub async fn get_event(
     RequireAuth(user_id): RequireAuth<i64>,
@@ -714,7 +844,47 @@ pub async fn get_event(
 ) -> ApiResult {
     ensure_member(user_id, project_id).await?;
     let ev = load_project_event(project_id, event_id).await?;
-    Ok((StatusCode::OK, Json(event_json(&ev))))
+    let mut out = event_json(&ev);
+    let comments = list_event_comments(project_id, event_id).await;
+    if let Some(obj) = out.as_object_mut() {
+        obj.insert("comments".to_string(), json!(comments));
+    }
+    Ok((StatusCode::OK, Json(out)))
+}
+
+/// POST /api/taskflow/calendar/{project}/events/{event_id}/comment
+/// Posts a comment into the project's messaging flow tagged `[cal:#id]` so
+/// every connected agent receives a live SSE notification.
+pub async fn comment_event(
+    RequireAuth(user_id): RequireAuth<i64>,
+    Path((project_id, event_id)): Path<(i64, i64)>,
+    Json(payload): Json<EventCommentPayload>,
+) -> ApiResult {
+    ensure_member(user_id, project_id).await?;
+    let text = payload.body_markdown.trim();
+    if text.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "empty_comment"));
+    }
+    let mut ev = load_project_event(project_id, event_id).await?;
+    let label = user_display_label(user_id).await;
+    let created = post_event_comment_message(
+        project_id,
+        &mut ev,
+        taskflow_agents::models::TaskflowChannelMemberKind::User,
+        Some(user_id),
+        None,
+        label,
+        text,
+    )
+    .await?;
+    let comments = list_event_comments(project_id, event_id).await;
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "comment": created,
+            "comments": comments,
+        })),
+    ))
 }
 
 /// PATCH /api/taskflow/calendar/{project}/events/{event_id}
@@ -752,8 +922,27 @@ pub async fn ack_event(
     Json(payload): Json<AckPayload>,
 ) -> ApiResult {
     ensure_member(user_id, project_id).await?;
-    let ev = load_project_event(project_id, event_id).await?;
-    apply_ack(ev, payload.closing_note, Utc::now()).await
+    let mut ev = load_project_event(project_id, event_id).await?;
+    let note_copy = payload.closing_note.clone().filter(|s| !s.trim().is_empty());
+    let (status, Json(mut body)) = apply_ack(ev.clone(), payload.closing_note, Utc::now()).await?;
+    if let Some(note_text) = note_copy {
+        let label = user_display_label(user_id).await;
+        let _ = post_event_comment_message(
+            project_id,
+            &mut ev,
+            taskflow_agents::models::TaskflowChannelMemberKind::User,
+            Some(user_id),
+            None,
+            label,
+            &format!("Closed event: {}", note_text.trim()),
+        )
+        .await;
+    }
+    let comments = list_event_comments(project_id, event_id).await;
+    if let Some(obj) = body.as_object_mut() {
+        obj.insert("comments".to_string(), json!(comments));
+    }
+    Ok((status, Json(body)))
 }
 
 /// POST /api/taskflow/calendar/{project}/events/{event_id}/snooze

@@ -34,6 +34,10 @@ pub fn router() -> Router {
             post(calendar::ack_event),
         )
         .route(
+            "/api/taskflow/calendar/{project}/events/{event_id}/comment",
+            post(calendar::comment_event),
+        )
+        .route(
             "/api/taskflow/calendar/{project}/events/{event_id}/snooze",
             post(calendar::snooze_event),
         )
