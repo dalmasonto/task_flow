@@ -13,6 +13,7 @@
 
 pub mod calendar;
 pub mod models;
+pub mod recovery;
 pub mod redact;
 pub mod skills;
 pub mod sync;

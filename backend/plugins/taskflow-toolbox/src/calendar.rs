@@ -197,7 +197,7 @@ fn is_closed(status: CalendarEventStatus) -> bool {
 /// Missed-slot recovery: evaluate due events in `project_id` as of `now`.
 /// If a scheduled or snoozed event is past its slot by more than the grace
 /// period, mark it `overdue` ONCE (never spam missed slots).
-async fn reconcile_due_events(project_id: i64, now: DateTime<Utc>) -> Result<Vec<CalendarEvent>, ApiError> {
+pub(crate) async fn reconcile_due_events(project_id: i64, now: DateTime<Utc>) -> Result<Vec<CalendarEvent>, ApiError> {
     let rows = CalendarEvent::objects()
         .filter(calendar_event::PROJECT.eq(project_id))
         .fetch()
