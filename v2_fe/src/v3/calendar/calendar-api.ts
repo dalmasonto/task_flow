@@ -84,13 +84,15 @@ async function fail(res: Response, fallback: string): Promise<never> {
 
 export async function listCalendarEvents(
   projectId: number,
-  opts: { status?: string; owner_kind?: CalendarOwnerKind; include_closed?: boolean; limit?: number } = {},
+  opts: { status?: string; owner_kind?: CalendarOwnerKind; include_closed?: boolean; from?: string; to?: string; limit?: number } = {},
   signal?: AbortSignal,
 ): Promise<CalendarEvent[]> {
   const sp = new URLSearchParams()
   if (opts.status) sp.set("status", opts.status)
   if (opts.owner_kind) sp.set("owner_kind", opts.owner_kind)
   if (opts.include_closed) sp.set("include_closed", "true")
+  if (opts.from) sp.set("from", opts.from)
+  if (opts.to) sp.set("to", opts.to)
   if (opts.limit) sp.set("limit", String(opts.limit))
   const qs = sp.toString() ? `?${sp.toString()}` : ""
   const res = await fetch(`${base(projectId)}${qs}`, withBearer({ signal }))

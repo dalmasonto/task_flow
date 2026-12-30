@@ -1,18 +1,21 @@
-/// Unified Agents Calendar page (#TSK1639): full-width month calendar grid +
-/// selected-day inspector rail, optional list view toggle, and a dialog for
-/// creating new scheduled events / wake-me timers.
+/// Unified Agents Calendar page (#TSK1639):
+/// - Always renders the full calendar grid even with zero events.
+/// - Day / Week / Month views loading ONLY the visible date range (`from`/`to`).
+/// - Left column mini calendar + filters, plus days on the left in Week view
+///   and hours on the left in Day view.
+/// - Clicking ANY grid cell opens a popup Dialog showing that cell's events
+///   and a pre-filled form to schedule a new event.
+/// - Zero extra calendar library dependencies (pure Tailwind + shadcn Dialog).
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   AlertTriangleIcon,
   BellIcon,
   BotIcon,
   CalendarClockIcon,
-  CalendarDaysIcon,
   CheckCircle2Icon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
-  ListIcon,
   PlayIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -31,7 +34,6 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
-import { StateView } from "../components/state-view"
 import { V3Shell } from "../shell/V3Shell"
 import { useWorkspace } from "../workspace"
 import {
@@ -49,13 +51,45 @@ import {
   type CalendarRecurrenceKind,
 } from "./calendar-api"
 
+type CalendarView = "day" | "week" | "month"
+
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const
+const WEEKDAYS_SHORT = ["M", "T", "W", "T", "F", "S", "S"] as const
+const HOURS = Array.from({ length: 24 }, (_, i) => i)
 
 function dayKey(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, "0")
-  const day = String(d.getDate()).padStart(2, "0")
-  return `${y}-${m}-${day}`
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+}
+
+function startOfDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0)
+}
+
+function endOfDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999)
+}
+
+function startOfWeek(d: Date): Date {
+  const offset = (d.getDay() + 6) % 7 // Monday = 0
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - offset, 0, 0, 0, 0)
+}
+
+function monthGrid(year: number, month: number): Date[] {
+  const start = startOfWeek(new Date(year, month, 1))
+  return Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
+}
+
+function weekGrid(anchor: Date): Date[] {
+  const start = startOfWeek(anchor)
+  return Array.from({ length: 7 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
+}
+
+function isoWeekNumber(d: Date): number {
+  const target = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
+  const dayNum = (target.getUTCDay() + 6) % 7
+  target.setUTCDate(target.getUTCDate() - dayNum + 3)
+  const firstThursday = new Date(Date.UTC(target.getUTCFullYear(), 0, 4))
+  return 1 + Math.round((target.getTime() - firstThursday.getTime()) / (7 * 86_400_000))
 }
 
 function toDatetimeLocal(d: Date): string {
@@ -63,27 +97,19 @@ function toDatetimeLocal(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-function monthGrid(year: number, month: number): Date[] {
-  const first = new Date(year, month, 1)
-  // Convert Sunday=0..Saturday=6 into Monday=0..Sunday=6
-  const startOffset = (first.getDay() + 6) % 7
-  const start = new Date(year, month, 1 - startOffset)
-  return Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
-}
-
 function statusChipClass(status: CalendarEventStatus): string {
   switch (status) {
     case "overdue":
-      return "border-destructive/30 bg-destructive/10 text-destructive"
+      return "border-destructive/35 bg-destructive/10 text-destructive"
     case "delivered":
-      return "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+      return "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400"
     case "acknowledged":
-      return "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+      return "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
     case "snoozed":
     case "cancelled":
       return "border-border bg-muted/60 text-muted-foreground"
     default:
-      return "border-primary/25 bg-primary/10 text-primary"
+      return "border-primary/30 bg-primary/10 text-primary"
   }
 }
 
@@ -134,14 +160,7 @@ function statusBadge(status: CalendarEventStatus) {
   }
 }
 
-function fmtTime(iso: string | null | undefined) {
-  if (!iso) return "—"
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
-}
-
-function fmtClock(iso: string | null | undefined) {
+function fmtClock(iso: string | null | undefined): string {
   if (!iso) return ""
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ""
@@ -156,30 +175,43 @@ export function CalendarPage() {
   const today = useMemo(() => new Date(), [])
   const todayStr = dayKey(today)
 
-  const [view, setView] = useState<"month" | "list">("month")
-  const [cursorMonth, setCursorMonth] = useState(() => ({ year: today.getFullYear(), month: today.getMonth() }))
-  const [selectedDay, setSelectedDay] = useState<string>(todayStr)
+  const [view, setView] = useState<CalendarView>("month")
+  const [cursor, setCursor] = useState<Date>(() => startOfDay(today))
+  const [miniMonth, setMiniMonth] = useState(() => ({ year: today.getFullYear(), month: today.getMonth() }))
 
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [agenda, setAgenda] = useState<CalendarAgenda | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ownerFilter, setOwnerFilter] = useState<"all" | CalendarOwnerKind>("all")
-  const [showClosed, setShowClosed] = useState(false)
+  const [showClosed, setShowClosed] = useState(true)
   const [closingNotes, setClosingNotes] = useState<Record<number, string>>({})
 
-  // New event dialog state
+  // Popup dialog opened by clicking any grid cell (or "+ New event")
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [dialogDate, setDialogDate] = useState<Date>(() => startOfDay(today))
+  const [dialogHour, setDialogHour] = useState<number | null>(null)
   const [title, setTitle] = useState("")
   const [note, setNote] = useState("")
-  const [whenMode, setWhenMode] = useState<"datetime" | "relative">("datetime")
   const [scheduledLocal, setScheduledLocal] = useState(() => toDatetimeLocal(new Date(Date.now() + 15 * 60_000)))
-  const [inMinutes, setInMinutes] = useState("15")
   const [targetAgentId, setTargetAgentId] = useState<string>("")
   const [recurrence, setRecurrence] = useState<CalendarRecurrenceKind>("none")
   const [intervalMinutes, setIntervalMinutes] = useState("60")
   const [repeatUntilAck, setRepeatUntilAck] = useState("")
   const [saving, setSaving] = useState(false)
+
+  // Visible date range for the active view (loads only events in view!)
+  const visibleRange = useMemo(() => {
+    if (view === "day") {
+      return { from: startOfDay(cursor), to: endOfDay(cursor) }
+    }
+    if (view === "week") {
+      const days = weekGrid(cursor)
+      return { from: startOfDay(days[0]), to: endOfDay(days[6]) }
+    }
+    const days = monthGrid(cursor.getFullYear(), cursor.getMonth())
+    return { from: startOfDay(days[0]), to: endOfDay(days[41]) }
+  }, [view, cursor])
 
   const load = useCallback(async () => {
     if (!projectId) return
@@ -190,6 +222,8 @@ export function CalendarPage() {
         listCalendarEvents(Number(projectId), {
           owner_kind: ownerFilter === "all" ? undefined : ownerFilter,
           include_closed: showClosed,
+          from: visibleRange.from.toISOString(),
+          to: visibleRange.to.toISOString(),
           limit: 200,
         }),
         getCalendarAgenda(Number(projectId)),
@@ -197,20 +231,21 @@ export function CalendarPage() {
       setEvents(rows)
       setAgenda(ag)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't load calendar.")
+      setError(e instanceof Error ? e.message : "Couldn't load calendar events.")
     } finally {
       setLoading(false)
     }
-  }, [projectId, ownerFilter, showClosed])
+  }, [projectId, ownerFilter, showClosed, visibleRange])
 
   useEffect(() => {
     void load()
   }, [load])
 
-  const openCreateDialog = (date?: Date) => {
-    const base = date ? new Date(date.getFullYear(), date.getMonth(), date.getDate(), 9, 0, 0, 0) : new Date(Date.now() + 15 * 60_000)
-    setScheduledLocal(toDatetimeLocal(base))
-    setWhenMode(date ? "datetime" : "relative")
+  const openSlotDialog = (date: Date, hour: number | null = null) => {
+    setDialogDate(startOfDay(date))
+    setDialogHour(hour)
+    const prefill = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour ?? 9, 0, 0, 0)
+    setScheduledLocal(toDatetimeLocal(prefill))
     setDialogOpen(true)
   }
 
@@ -230,28 +265,47 @@ export function CalendarPage() {
     return map
   }, [events])
 
-  const days = useMemo(() => monthGrid(cursorMonth.year, cursorMonth.month), [cursorMonth])
-  const monthLabel = useMemo(
-    () => new Date(cursorMonth.year, cursorMonth.month, 1).toLocaleString(undefined, { month: "long", year: "numeric" }),
-    [cursorMonth],
-  )
-  const selectedDayEvents = eventsByDay.get(selectedDay) ?? []
-  const selectedDateObj = useMemo(() => {
-    const [y, m, d] = selectedDay.split("-").map(Number)
-    return new Date(y, (m || 1) - 1, d || 1)
-  }, [selectedDay])
+  const monthDays = useMemo(() => monthGrid(cursor.getFullYear(), cursor.getMonth()), [cursor])
+  const weekDays = useMemo(() => weekGrid(cursor), [cursor])
+  const miniDays = useMemo(() => monthGrid(miniMonth.year, miniMonth.month), [miniMonth])
 
-  const shiftMonth = (delta: number) => {
-    setCursorMonth((prev) => {
-      const d = new Date(prev.year, prev.month + delta, 1)
-      return { year: d.getFullYear(), month: d.getMonth() }
+  const dialogEvents = useMemo(() => {
+    const key = dayKey(dialogDate)
+    const list = eventsByDay.get(key) ?? []
+    if (dialogHour == null) return list
+    return list.filter((ev) => new Date(ev.scheduled_at).getHours() === dialogHour)
+  }, [dialogDate, dialogHour, eventsByDay])
+
+  const headerTitle = useMemo(() => {
+    if (view === "day") {
+      return cursor.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })
+    }
+    if (view === "week") {
+      const w = weekGrid(cursor)
+      const a = w[0].toLocaleDateString(undefined, { month: "short", day: "numeric" })
+      const b = w[6].toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+      return `${a} – ${b}`
+    }
+    return cursor.toLocaleDateString(undefined, { month: "long", year: "numeric" })
+  }, [view, cursor])
+
+  const stepCursor = (dir: -1 | 1) => {
+    setCursor((prev) => {
+      const next =
+        view === "day"
+          ? new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + dir)
+          : view === "week"
+            ? new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + dir * 7)
+            : new Date(prev.getFullYear(), prev.getMonth() + dir, 1)
+      setMiniMonth({ year: next.getFullYear(), month: next.getMonth() })
+      return startOfDay(next)
     })
   }
 
   const jumpToday = () => {
-    const now = new Date()
-    setCursorMonth({ year: now.getFullYear(), month: now.getMonth() })
-    setSelectedDay(dayKey(now))
+    const now = startOfDay(new Date())
+    setCursor(now)
+    setMiniMonth({ year: now.getFullYear(), month: now.getMonth() })
   }
 
   const agentName = (id: number | null) => {
@@ -264,27 +318,17 @@ export function CalendarPage() {
     if (!projectId || !title.trim()) return
     setSaving(true)
     try {
-      const payload =
-        whenMode === "datetime" && scheduledLocal
-          ? {
-              trigger_kind: "at_time" as const,
-              scheduled_at: new Date(scheduledLocal).toISOString(),
-            }
-          : {
-              trigger_kind: (Math.max(0, Number(inMinutes) || 0) > 0 ? "after_time" : "at_time") as "after_time" | "at_time",
-              in_minutes: Math.max(0, Number(inMinutes) || 0),
-            }
-
       await createCalendarEvent(Number(projectId), {
         title: title.trim(),
         note: note.trim(),
-        ...payload,
+        trigger_kind: "at_time",
+        scheduled_at: new Date(scheduledLocal).toISOString(),
         recurrence_kind: recurrence,
         ...(recurrence === "interval" ? { recurrence_interval_minutes: Math.max(1, Number(intervalMinutes) || 60) } : {}),
         ...(repeatUntilAck.trim() ? { repeat_until_ack_minutes: Math.max(1, Number(repeatUntilAck) || 1) } : {}),
         ...(targetAgentId ? { owner_kind: "agent", target_agent_id: Number(targetAgentId) } : { owner_kind: "user" }),
       })
-      toast.success("Calendar event scheduled.")
+      toast.success("Event scheduled.")
       setTitle("")
       setNote("")
       setRecurrence("none")
@@ -308,99 +352,6 @@ export function CalendarPage() {
     }
   }
 
-  const renderEventCard = (ev: CalendarEvent, compact = false) => {
-    const isOpen = ev.status !== "acknowledged" && ev.status !== "cancelled"
-    return (
-      <article key={ev.id} className={cn("rounded-xl border border-border bg-card", compact ? "p-3" : "p-4")}>
-        <div className="flex flex-wrap items-start gap-2">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {ev.owner_kind === "agent" ? (
-                <BotIcon className="size-3.5 shrink-0 text-primary" />
-              ) : (
-                <UserIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              )}
-              <h3 className={cn("font-semibold", compact ? "text-sm" : "text-base")}>{ev.title}</h3>
-              {!compact ? <span className="text-xs text-muted-foreground tabular-nums">#{ev.id}</span> : null}
-              {statusBadge(ev.status)}
-              {ev.recurrence_kind !== "none" ? (
-                <Badge variant="outline" className="gap-1 text-xs">
-                  <RepeatIcon className="size-3" />
-                  {ev.recurrence_kind}
-                  {ev.recurrence_interval_minutes ? ` · ${ev.recurrence_interval_minutes}m` : ""}
-                </Badge>
-              ) : null}
-            </div>
-            {ev.note ? <p className="mt-1.5 whitespace-pre-wrap text-xs text-muted-foreground">{ev.note}</p> : null}
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <span>{compact ? fmtClock(ev.scheduled_at) : `${fmtTime(ev.scheduled_at)} (${ev.timezone})`}</span>
-              <span>{ev.owner_agent_id ? agentName(ev.owner_agent_id) : "User"}</span>
-              {!compact ? <span>Source: {ev.source}</span> : null}
-            </div>
-            {ev.closing_note ? (
-              <div className="mt-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-2.5 py-1.5 text-xs">
-                <span className="font-medium text-emerald-700 dark:text-emerald-400">Done: </span>
-                {ev.closing_note}
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        {isOpen && projectId ? (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
-            <Input
-              className={cn("h-8 text-xs", compact ? "w-full" : "max-w-sm")}
-              placeholder="Closing note (what was done)…"
-              value={closingNotes[ev.id] ?? ""}
-              onChange={(e) => setClosingNotes((p) => ({ ...p, [ev.id]: e.target.value }))}
-            />
-            <Button
-              size="sm"
-              onClick={() =>
-                void act("Event acknowledged.", async () => {
-                  const res = await ackCalendarEvent(Number(projectId), ev.id, closingNotes[ev.id])
-                  setClosingNotes((prev) => {
-                    const next = { ...prev }
-                    delete next[ev.id]
-                    return next
-                  })
-                  return res
-                })
-              }
-            >
-              <CheckCircle2Icon className="size-3.5" />
-              Ack
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void act("Snoozed for 15 minutes.", () => snoozeCalendarEvent(Number(projectId), ev.id, 15))}
-            >
-              <ClockIcon className="size-3.5" />
-              +15m
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void act("Triggered now.", () => runNowCalendarEvent(Number(projectId), ev.id))}
-            >
-              <PlayIcon className="size-3.5" />
-              Run
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-destructive hover:text-destructive"
-              onClick={() => void act("Event cancelled.", () => cancelCalendarEvent(Number(projectId), ev.id))}
-            >
-              Cancel
-            </Button>
-          </div>
-        ) : null}
-      </article>
-    )
-  }
-
   const dueCount = agenda?.due_now.length ?? 0
   const nextCount = agenda?.next_up.length ?? 0
 
@@ -409,199 +360,424 @@ export function CalendarPage() {
       title="Calendar"
       actions={
         <>
-          <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
-            <Button size="sm" variant={view === "month" ? "default" : "ghost"} className="h-7 px-2.5" onClick={() => setView("month")}>
-              <CalendarDaysIcon className="size-3.5" />
-              Month
-            </Button>
-            <Button size="sm" variant={view === "list" ? "default" : "ghost"} className="h-7 px-2.5" onClick={() => setView("list")}>
-              <ListIcon className="size-3.5" />
-              List
-            </Button>
+          <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5" role="tablist" aria-label="Calendar view">
+            {(["day", "week", "month"] as const).map((v) => (
+              <Button
+                key={v}
+                size="sm"
+                role="tab"
+                aria-selected={view === v}
+                variant={view === v ? "default" : "ghost"}
+                className="h-7 px-2.5 capitalize"
+                onClick={() => setView(v)}
+              >
+                {v}
+              </Button>
+            ))}
           </div>
-          <Button variant="outline" size="sm" onClick={() => void load()}>
+          <Button variant="outline" size="sm" onClick={() => void load()} disabled={!projectId || loading}>
             <RefreshCwIcon className={cn("size-3.5", loading && "animate-spin")} />
             Refresh
           </Button>
-          <Button size="sm" onClick={() => openCreateDialog()}>
+          <Button size="sm" onClick={() => openSlotDialog(cursor, view === "day" ? new Date().getHours() : null)}>
             <PlusIcon className="size-3.5" />
             New event
           </Button>
         </>
       }
     >
-      <div className="grid w-full gap-4">
-        {/* Toolbar: month nav + filters + compact stats */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {view === "month" ? (
-              <>
-                <div className="inline-flex items-center rounded-lg border border-border bg-card">
-                  <Button variant="ghost" size="icon-sm" aria-label="Previous month" onClick={() => shiftMonth(-1)}>
-                    <ChevronLeftIcon className="size-4" />
-                  </Button>
-                  <button type="button" onClick={jumpToday} className="px-2.5 text-sm font-semibold tabular-nums hover:text-primary">
-                    {monthLabel}
-                  </button>
-                  <Button variant="ghost" size="icon-sm" aria-label="Next month" onClick={() => shiftMonth(1)}>
-                    <ChevronRightIcon className="size-4" />
-                  </Button>
+      <div className="grid w-full grid-cols-1 gap-4 lg:grid-cols-[16.5rem_minmax(0,1fr)]">
+        {/* Left column: mini calendar + quick filters + counts */}
+        <aside className="flex flex-col gap-4 rounded-xl border border-border bg-card p-3.5 lg:sticky lg:top-4 lg:self-start">
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-xs font-semibold">
+                {new Date(miniMonth.year, miniMonth.month, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}
+              </span>
+              <div className="flex items-center">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Previous mini month"
+                  onClick={() =>
+                    setMiniMonth((p) => {
+                      const d = new Date(p.year, p.month - 1, 1)
+                      return { year: d.getFullYear(), month: d.getMonth() }
+                    })
+                  }
+                >
+                  <ChevronLeftIcon className="size-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Next mini month"
+                  onClick={() =>
+                    setMiniMonth((p) => {
+                      const d = new Date(p.year, p.month + 1, 1)
+                      return { year: d.getFullYear(), month: d.getMonth() }
+                    })
+                  }
+                >
+                  <ChevronRightIcon className="size-3.5" />
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-7 gap-0.5 text-center">
+              {WEEKDAYS_SHORT.map((w, i) => (
+                <div key={`${w}-${i}`} className="py-1 text-[10px] font-medium text-muted-foreground">
+                  {w}
                 </div>
-                <Button variant="outline" size="sm" onClick={jumpToday}>
-                  Today
-                </Button>
-              </>
-            ) : null}
-            <div className="flex flex-wrap items-center gap-1">
-              {(["all", "agent", "user"] as const).map((k) => (
-                <Button key={k} size="sm" variant={ownerFilter === k ? "secondary" : "ghost"} onClick={() => setOwnerFilter(k)}>
-                  {k === "all" ? "All" : k === "agent" ? "Agents" : "People"}
-                </Button>
               ))}
-              <Button size="sm" variant={showClosed ? "secondary" : "ghost"} onClick={() => setShowClosed((v) => !v)}>
-                {showClosed ? "Closed: shown" : "Show closed"}
-              </Button>
+              {miniDays.map((d) => {
+                const key = dayKey(d)
+                const inMonth = d.getMonth() === miniMonth.month
+                const isToday = key === todayStr
+                const isCursor = key === dayKey(cursor)
+                const hasEvents = eventsByDay.has(key)
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setCursor(startOfDay(d))}
+                    className={cn(
+                      "relative flex size-8 flex-col items-center justify-center rounded-md text-xs tabular-nums transition-colors hover:bg-muted",
+                      !inMonth && "text-muted-foreground/50",
+                      isToday && "bg-primary font-semibold text-primary-foreground hover:bg-primary/90",
+                      isCursor && !isToday && "ring-1 ring-primary",
+                    )}
+                  >
+                    {d.getDate()}
+                    {hasEvents ? (
+                      <span className={cn("absolute bottom-0.5 size-1 rounded-full", isToday ? "bg-primary-foreground" : "bg-primary")} />
+                    ) : null}
+                  </button>
+                )
+              })}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-            <span className={cn("font-medium", dueCount > 0 && "text-destructive")}>Due now: {dueCount}</span>
-            <span>Next up: {nextCount}</span>
-            <span>Server: {fmtTime(agenda?.server_time)}</span>
+          <div className="space-y-2 border-t border-border pt-3">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Filter</p>
+            <div className="flex flex-wrap gap-1">
+              {(["all", "agent", "user"] as const).map((k) => (
+                <Button key={k} size="sm" variant={ownerFilter === k ? "secondary" : "ghost"} className="h-7 px-2 text-xs" onClick={() => setOwnerFilter(k)}>
+                  {k === "all" ? "All" : k === "agent" ? "Agents" : "People"}
+                </Button>
+              ))}
+            </div>
+            <Button size="sm" variant={showClosed ? "secondary" : "ghost"} className="h-7 w-full justify-start px-2 text-xs" onClick={() => setShowClosed((v) => !v)}>
+              {showClosed ? "Showing closed events" : "Show closed events"}
+            </Button>
           </div>
-        </div>
 
-        {error ? (
-          <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">{error}</div>
-        ) : null}
+          <div className="grid grid-cols-2 gap-2 border-t border-border pt-3 text-center">
+            <div className="rounded-lg bg-muted/40 p-2">
+              <p className="text-[10px] text-muted-foreground">Due now</p>
+              <p className={cn("text-lg font-semibold tabular-nums", dueCount > 0 && "text-destructive")}>{dueCount}</p>
+            </div>
+            <div className="rounded-lg bg-muted/40 p-2">
+              <p className="text-[10px] text-muted-foreground">Next up</p>
+              <p className="text-lg font-semibold tabular-nums">{nextCount}</p>
+            </div>
+          </div>
+        </aside>
 
-        {view === "month" ? (
-          <div className="grid w-full grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-            {/* Real 7-column month calendar */}
-            <div className="overflow-hidden rounded-xl border border-border bg-card">
-              <div className="grid grid-cols-7 border-b border-border bg-muted/40">
-                {WEEKDAYS.map((day) => (
-                  <div key={day} className="px-2 py-2 text-center text-xs font-medium text-muted-foreground">
-                    {day}
-                  </div>
-                ))}
+        {/* Main calendar surface — ALWAYS visible even with 0 events */}
+        <section className="min-w-0 space-y-3">
+          {/* Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center rounded-lg border border-border bg-card">
+                <Button variant="ghost" size="icon-sm" aria-label="Previous" onClick={() => stepCursor(-1)}>
+                  <ChevronLeftIcon className="size-4" />
+                </Button>
+                <span className="px-3 text-sm font-semibold tabular-nums">{headerTitle}</span>
+                <Button variant="ghost" size="icon-sm" aria-label="Next" onClick={() => stepCursor(1)}>
+                  <ChevronRightIcon className="size-4" />
+                </Button>
               </div>
-              <div className="grid grid-cols-7 divide-x divide-y divide-border">
-                {days.map((date) => {
-                  const key = dayKey(date)
-                  const inMonth = date.getMonth() === cursorMonth.month
-                  const isToday = key === todayStr
-                  const isSelected = key === selectedDay
-                  const dayEvents = eventsByDay.get(key) ?? []
+              <Button variant="outline" size="sm" onClick={jumpToday}>
+                Today
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {loading ? "Loading…" : `${events.length} ${events.length === 1 ? "event" : "events"} in view · Click any cell to view or add`}
+            </p>
+          </div>
 
+          {error ? (
+            <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-xs text-destructive">{error}</div>
+          ) : null}
+
+          {/* MONTH VIEW: week numbers on left column + 7-column Mon–Sun grid */}
+          {view === "month" ? (
+            <div className="overflow-x-auto rounded-xl border border-border bg-card">
+              <div className="min-w-[44rem]">
+                <div className="grid grid-cols-[2.75rem_repeat(7,minmax(0,1fr))] border-b border-border bg-muted/40">
+                  <div className="px-1 py-2 text-center font-mono text-[10px] font-medium text-muted-foreground">WK</div>
+                  {WEEKDAYS.map((w) => (
+                    <div key={w} className="border-l border-border px-2 py-2 text-center text-xs font-medium text-muted-foreground">
+                      {w}
+                    </div>
+                  ))}
+                </div>
+                {Array.from({ length: 6 }, (_, row) => {
+                  const rowDays = monthDays.slice(row * 7, row * 7 + 7)
+                  const wk = isoWeekNumber(rowDays[0])
                   return (
-                    <div
-                      key={key}
-                      onClick={() => setSelectedDay(key)}
-                      className={cn(
-                        "group flex min-h-24 cursor-pointer flex-col p-1.5 transition-colors hover:bg-muted/30 sm:min-h-28",
-                        !inMonth && "bg-muted/20 text-muted-foreground",
-                        isSelected && "bg-primary/5 ring-1 ring-inset ring-primary/40",
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span
-                          className={cn(
-                            "inline-flex size-6 items-center justify-center rounded-full text-xs font-medium tabular-nums",
-                            isToday && "bg-primary text-primary-foreground",
-                          )}
-                        >
-                          {date.getDate()}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={`Add event on ${key}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setSelectedDay(key)
-                            openCreateDialog(date)
-                          }}
-                          className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
-                        >
-                          <PlusIcon className="size-3.5" />
-                        </button>
+                    <div key={wk + "-" + row} className="grid grid-cols-[2.75rem_repeat(7,minmax(0,1fr))] border-b border-border last:border-b-0">
+                      <div className="flex items-start justify-center bg-muted/20 pt-2 font-mono text-[10px] text-muted-foreground">
+                        W{wk}
                       </div>
-
-                      <div className="mt-1 space-y-1">
-                        {dayEvents.slice(0, 3).map((ev) => (
-                          <div
-                            key={ev.id}
-                            className={cn("truncate rounded border px-1.5 py-0.5 text-[11px] leading-tight", statusChipClass(ev.status))}
-                            title={`${fmtClock(ev.scheduled_at)} ${ev.title}`}
+                      {rowDays.map((date) => {
+                        const key = dayKey(date)
+                        const inMonth = date.getMonth() === cursor.getMonth()
+                        const isToday = key === todayStr
+                        const dayEvents = eventsByDay.get(key) ?? []
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => openSlotDialog(date, null)}
+                            className={cn(
+                              "group flex min-h-28 flex-col border-l border-border p-1.5 text-left transition-colors hover:bg-muted/35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                              !inMonth && "bg-muted/15 text-muted-foreground",
+                              isToday && "bg-primary/5",
+                            )}
                           >
-                            <span className="mr-1 tabular-nums opacity-75">{fmtClock(ev.scheduled_at)}</span>
-                            <span className="font-medium">{ev.title}</span>
-                          </div>
-                        ))}
-                        {dayEvents.length > 3 ? (
-                          <div className="px-1 text-[10px] font-medium text-muted-foreground">+{dayEvents.length - 3} more</div>
-                        ) : null}
-                      </div>
+                            <div className="flex w-full items-center justify-between">
+                              <span
+                                className={cn(
+                                  "inline-flex size-6 items-center justify-center rounded-full text-xs font-medium tabular-nums",
+                                  isToday && "bg-primary text-primary-foreground",
+                                )}
+                              >
+                                {date.getDate()}
+                              </span>
+                              <PlusIcon className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                            </div>
+                            <div className="mt-1 w-full space-y-1">
+                              {dayEvents.slice(0, 3).map((ev) => (
+                                <div
+                                  key={ev.id}
+                                  className={cn("truncate rounded border px-1.5 py-0.5 text-[11px] leading-tight", statusChipClass(ev.status))}
+                                  title={`${fmtClock(ev.scheduled_at)} ${ev.title}`}
+                                >
+                                  <span className="mr-1 tabular-nums opacity-75">{fmtClock(ev.scheduled_at)}</span>
+                                  <span className="font-medium">{ev.title}</span>
+                                </div>
+                              ))}
+                              {dayEvents.length > 3 ? (
+                                <div className="px-1 text-[10px] font-medium text-muted-foreground">+{dayEvents.length - 3} more</div>
+                              ) : null}
+                            </div>
+                          </button>
+                        )
+                      })}
                     </div>
                   )
                 })}
               </div>
             </div>
+          ) : null}
 
-            {/* Selected day side panel */}
-            <aside className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 lg:sticky lg:top-4 lg:self-start">
-              <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-                <div>
-                  <h2 className="text-sm font-semibold">
-                    {selectedDateObj.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    {selectedDayEvents.length} {selectedDayEvents.length === 1 ? "event" : "events"}
-                  </p>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => openCreateDialog(selectedDateObj)}>
-                  <PlusIcon className="size-3.5" />
-                  Add
-                </Button>
+          {/* WEEK VIEW: days on the left column, events across each day row */}
+          {view === "week" ? (
+            <div className="overflow-hidden rounded-xl border border-border bg-card">
+              <div className="divide-y divide-border">
+                {weekDays.map((date) => {
+                  const key = dayKey(date)
+                  const isToday = key === todayStr
+                  const dayEvents = eventsByDay.get(key) ?? []
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => openSlotDialog(date, null)}
+                      className={cn(
+                        "group grid w-full grid-cols-[7.5rem_minmax(0,1fr)] text-left transition-colors hover:bg-muted/30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                        isToday && "bg-primary/5",
+                      )}
+                    >
+                      <div className="flex flex-col justify-center border-r border-border px-4 py-4">
+                        <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                          {date.toLocaleDateString(undefined, { weekday: "short" })}
+                        </span>
+                        <span className={cn("mt-0.5 text-lg font-semibold tabular-nums", isToday && "text-primary")}>
+                          {date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                        </span>
+                      </div>
+                      <div className="flex min-h-20 flex-wrap items-center gap-2 px-4 py-3">
+                        {dayEvents.length === 0 ? (
+                          <span className="text-xs text-muted-foreground/70 group-hover:text-muted-foreground">
+                            + Click to add an event
+                          </span>
+                        ) : (
+                          dayEvents.map((ev) => (
+                            <div
+                              key={ev.id}
+                              className={cn("inline-flex max-w-full items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs", statusChipClass(ev.status))}
+                            >
+                              {ev.owner_kind === "agent" ? <BotIcon className="size-3 shrink-0" /> : <UserIcon className="size-3 shrink-0" />}
+                              <span className="tabular-nums opacity-75">{fmtClock(ev.scheduled_at)}</span>
+                              <span className="truncate font-medium">{ev.title}</span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </button>
+                  )
+                })}
               </div>
+            </div>
+          ) : null}
 
-              {loading && events.length === 0 ? (
-                <div className="flex items-center gap-2 py-6 text-xs text-muted-foreground">
-                  <Spinner className="size-3.5" /> Loading events…
-                </div>
-              ) : selectedDayEvents.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
-                  No events on this day. Click Add to schedule one.
-                </p>
-              ) : (
-                <div className="space-y-2.5">{selectedDayEvents.map((ev) => renderEventCard(ev, true))}</div>
-              )}
-            </aside>
-          </div>
-        ) : loading ? (
-          <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
-            <Spinner className="size-4" /> Loading calendar…
-          </div>
-        ) : events.length === 0 ? (
-          <StateView
-            icon={CalendarClockIcon}
-            title="No calendar events"
-            description="Agents and humans can schedule wake-me timers, recurring checks, and cross-agent reminders here."
-          />
-        ) : (
-          <div className="grid w-full gap-3">{events.map((ev) => renderEventCard(ev))}</div>
-        )}
+          {/* DAY VIEW: hours on the left column */}
+          {view === "day" ? (
+            <div className="overflow-hidden rounded-xl border border-border bg-card">
+              <div className="divide-y divide-border">
+                {HOURS.map((hour) => {
+                  const key = dayKey(cursor)
+                  const hourEvents = (eventsByDay.get(key) ?? []).filter((ev) => new Date(ev.scheduled_at).getHours() === hour)
+                  const label = `${String(hour).padStart(2, "0")}:00`
+                  return (
+                    <button
+                      key={hour}
+                      type="button"
+                      onClick={() => openSlotDialog(cursor, hour)}
+                      className="group grid w-full grid-cols-[5rem_minmax(0,1fr)] text-left transition-colors hover:bg-muted/30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <div className="border-r border-border px-3 py-2.5 text-right font-mono text-xs text-muted-foreground">
+                        {label}
+                      </div>
+                      <div className="flex min-h-11 flex-wrap items-center gap-2 px-3 py-2">
+                        {hourEvents.length === 0 ? (
+                          <span className="text-[11px] text-transparent group-hover:text-muted-foreground">+ Schedule at {label}</span>
+                        ) : (
+                          hourEvents.map((ev) => (
+                            <div
+                              key={ev.id}
+                              className={cn("inline-flex max-w-full items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs", statusChipClass(ev.status))}
+                            >
+                              {ev.owner_kind === "agent" ? <BotIcon className="size-3 shrink-0" /> : <UserIcon className="size-3 shrink-0" />}
+                              <span className="tabular-nums opacity-75">{fmtClock(ev.scheduled_at)}</span>
+                              <span className="truncate font-medium">{ev.title}</span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
+        </section>
       </div>
 
-      {/* Create Event Dialog */}
+      {/* Click-any-cell popup dialog: view/manage slot events + schedule new event */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>New calendar event</DialogTitle>
-            <DialogDescription>Schedule a wake-me timer, recurring check, or reminder for yourself or an agent.</DialogDescription>
+            <DialogTitle>
+              {dialogDate.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
+              {dialogHour != null ? ` · ${String(dialogHour).padStart(2, "0")}:00` : ""}
+            </DialogTitle>
+            <DialogDescription>
+              {dialogEvents.length > 0
+                ? `${dialogEvents.length} scheduled ${dialogEvents.length === 1 ? "event" : "events"} in this slot.`
+                : "No events scheduled here yet. Add one below."}
+            </DialogDescription>
           </DialogHeader>
-          <form onSubmit={(e) => void handleCreate(e)} className="grid gap-4">
-            <div className="space-y-1.5">
+
+          {dialogEvents.length > 0 ? (
+            <div className="space-y-2 border-b border-border pb-4">
+              {dialogEvents.map((ev) => {
+                const isOpen = ev.status !== "acknowledged" && ev.status !== "cancelled"
+                return (
+                  <div key={ev.id} className="rounded-lg border border-border bg-muted/20 p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {ev.owner_kind === "agent" ? <BotIcon className="size-3.5 text-primary" /> : <UserIcon className="size-3.5 text-muted-foreground" />}
+                      <span className="text-sm font-semibold">{ev.title}</span>
+                      {statusBadge(ev.status)}
+                      {ev.recurrence_kind !== "none" ? (
+                        <Badge variant="outline" className="gap-1 text-[10px]">
+                          <RepeatIcon className="size-2.5" />
+                          {ev.recurrence_kind}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {ev.note ? <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{ev.note}</p> : null}
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {fmtClock(ev.scheduled_at)} · {ev.owner_agent_id ? agentName(ev.owner_agent_id) : "User"}
+                    </p>
+                    {ev.closing_note ? (
+                      <p className="mt-1.5 rounded bg-emerald-500/10 px-2 py-1 text-[11px] text-emerald-700 dark:text-emerald-400">
+                        Done: {ev.closing_note}
+                      </p>
+                    ) : null}
+                    {isOpen && projectId ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <Input
+                          className="h-7 flex-1 text-xs"
+                          placeholder="Closing note…"
+                          value={closingNotes[ev.id] ?? ""}
+                          onChange={(e) => setClosingNotes((p) => ({ ...p, [ev.id]: e.target.value }))}
+                        />
+                        <Button
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() =>
+                            void act("Event acknowledged.", async () => {
+                              const res = await ackCalendarEvent(Number(projectId), ev.id, closingNotes[ev.id])
+                              setClosingNotes((prev) => {
+                                const next = { ...prev }
+                                delete next[ev.id]
+                                return next
+                              })
+                              return res
+                            })
+                          }
+                        >
+                          Ack
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => void act("Snoozed 15m.", () => snoozeCalendarEvent(Number(projectId), ev.id, 15))}
+                        >
+                          +15m
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => void act("Triggered now.", () => runNowCalendarEvent(Number(projectId), ev.id))}
+                        >
+                          <PlayIcon className="size-3" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs text-destructive"
+                          onClick={() => void act("Event cancelled.", () => cancelCalendarEvent(Number(projectId), ev.id))}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                )
+              })}
+            </div>
+          ) : null}
+
+          <form onSubmit={(e) => void handleCreate(e)} className="grid gap-3 pt-1">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Schedule new event</p>
+            <div className="space-y-1">
               <Label htmlFor="cal-title">Title</Label>
               <Input
                 id="cal-title"
@@ -609,12 +785,16 @@ export function CalendarPage() {
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Check VPS health & report back"
                 required
-                autoFocus
+                autoFocus={dialogEvents.length === 0}
               />
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
+              <div className="space-y-1">
+                <Label htmlFor="cal-datetime">Date &amp; time</Label>
+                <Input id="cal-datetime" type="datetime-local" value={scheduledLocal} onChange={(e) => setScheduledLocal(e.target.value)} required />
+              </div>
+              <div className="space-y-1">
                 <Label htmlFor="cal-target">Target</Label>
                 <select
                   id="cal-target"
@@ -630,35 +810,10 @@ export function CalendarPage() {
                   ))}
                 </select>
               </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="cal-when-mode">Schedule by</Label>
-                <select
-                  id="cal-when-mode"
-                  value={whenMode}
-                  onChange={(e) => setWhenMode(e.target.value as "datetime" | "relative")}
-                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs"
-                >
-                  <option value="datetime">Date &amp; time</option>
-                  <option value="relative">In N minutes</option>
-                </select>
-              </div>
             </div>
 
-            {whenMode === "datetime" ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="cal-datetime">Date &amp; time</Label>
-                <Input id="cal-datetime" type="datetime-local" value={scheduledLocal} onChange={(e) => setScheduledLocal(e.target.value)} required />
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <Label htmlFor="cal-in">Fire in (minutes)</Label>
-                <Input id="cal-in" type="number" min={0} value={inMinutes} onChange={(e) => setInMinutes(e.target.value)} />
-              </div>
-            )}
-
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <Label htmlFor="cal-rec">Recurrence</Label>
                 <select
                   id="cal-rec"
@@ -672,28 +827,28 @@ export function CalendarPage() {
                 </select>
               </div>
               {recurrence === "interval" ? (
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <Label htmlFor="cal-int">Interval (minutes)</Label>
                   <Input id="cal-int" type="number" min={1} value={intervalMinutes} onChange={(e) => setIntervalMinutes(e.target.value)} />
                 </div>
               ) : (
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <Label htmlFor="cal-repeat">Repeat-until-ack (min)</Label>
                   <Input id="cal-repeat" type="number" min={1} placeholder="Optional" value={repeatUntilAck} onChange={(e) => setRepeatUntilAck(e.target.value)} />
                 </div>
               )}
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <Label htmlFor="cal-note">Instructions / note</Label>
-              <Textarea id="cal-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should happen when this fires?" />
+              <Textarea id="cal-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should happen when this fires?" />
             </div>
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                Cancel
+                Close
               </Button>
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" disabled={saving || !projectId}>
                 {saving ? <Spinner className="size-3.5" /> : null}
                 Schedule event
               </Button>
