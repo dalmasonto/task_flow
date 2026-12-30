@@ -6,24 +6,24 @@ edition = "2024"
 [dependencies]
 # #1135: a failed token revoke is logged (never the token).
 tracing = "0.1"
-umbral = "0.0.13"
-umbral-auth = "0.0.13"
+umbral = "0.0.14"
+umbral-auth = "0.0.14"
 taskflow-projects = { path = "../taskflow-projects" }
 taskflow-tasks = { path = "../taskflow-tasks" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.8", features = ["sqlite", "postgres", "runtime-tokio", "chrono"] }
+sqlx = { version = "0.9", features = ["sqlite", "postgres", "runtime-tokio", "chrono"] }
 chrono = { version = "0.4", features = ["serde"] }
 async-trait = "0.1"
 # umbral::web re-exports axum's Router/Json/Path/get/post but NOT `State`;
 # handlers take their injected deps via `axum::extract::State` directly.
 axum = "0.8"
-umbral-oauth = "0.0.13"
+umbral-oauth = "0.0.14"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 # #1128: the CI sweep spawns and ticks on the runtime.
 tokio = { version = "1", features = ["rt", "time"] }
 
 [dev-dependencies]
-umbral-testing = "0.0.13"
+umbral-testing = "0.0.14"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 http = "1"

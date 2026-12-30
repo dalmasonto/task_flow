@@ -4,14 +4,14 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-umbral = "0.0.13"
-umbral-auth = "0.0.13"
+umbral = "0.0.14"
+umbral-auth = "0.0.14"
 # #1134: user timezones are validated against the IANA database.
 chrono-tz = "0.10"
 tracing = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.8", features = ["sqlite", "postgres", "runtime-tokio", "chrono"] }
+sqlx = { version = "0.9", features = ["sqlite", "postgres", "runtime-tokio", "chrono"] }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 # #1135: avatars are decoded under limits and re-encoded as WebP (pure Rust).
@@ -22,7 +22,7 @@ tokio = { version = "1", features = ["rt"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 [dev-dependencies]
-umbral-testing = "0.0.13"
+umbral-testing = "0.0.14"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 http = "1"
 axum = "0.8"

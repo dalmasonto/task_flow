@@ -5,8 +5,8 @@ edition = "2024"
 
 [dependencies]
 unicode-normalization = "0.1.25"
-umbral = "0.0.13"
-umbral-auth = "0.0.13"
+umbral = "0.0.14"
+umbral-auth = "0.0.14"
 taskflow-projects = { path = "../taskflow-projects" }
 taskflow-tasks = { path = "../taskflow-tasks" }
 # Opt-in "mirror this activity to the linked GitHub issue" reuses the gated
@@ -18,7 +18,7 @@ serde_json = "1"
 # The send endpoint reads a raw request body (`axum::body::Bytes`) so it can
 # branch on content-type between JSON and multipart/form-data.
 axum = "0.8"
-sqlx = { version = "0.8", features = ["sqlite", "postgres", "runtime-tokio", "chrono"] }
+sqlx = { version = "0.9", features = ["sqlite", "postgres", "runtime-tokio", "chrono"] }
 chrono = { version = "0.4", features = ["serde"] }
 # API-key hashing: credentials store only sha256(raw_key), never the raw key.
 sha2 = "0.10"
@@ -26,7 +26,7 @@ sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 # The agent event stream registers directly with the realtime hub (the built-in
 # SSE route authenticates users, and an agent credential is not a user).
-umbral-realtime = "0.0.13"
+umbral-realtime = "0.0.14"
 tokio-stream = "0.1"
 # Drop is sync but deregistration is async — the guard spawns onto the runtime.
 # `rt` for the boot backfill's spawn; `sync` for its run-at-most-once cell.
@@ -38,7 +38,7 @@ tokio = { version = "1", features = ["rt", "sync"] }
 tracing = "0.1"
 
 [dev-dependencies]
-umbral-testing = "0.0.13"
+umbral-testing = "0.0.14"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 # `TestClient::set_default_header` takes `http` types; the tests send the
 # bearer token that way.

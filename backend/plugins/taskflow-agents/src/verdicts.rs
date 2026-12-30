@@ -105,7 +105,7 @@ async fn fetch_overdue_calendar_events(
     let mut out = Vec::new();
     let rows = match &pool {
         DbPool::Sqlite(p) => {
-            let mut q = sqlx::query(&sql);
+            let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()));
             for pid in project_ids {
                 q = q.bind(*pid);
             }
@@ -121,7 +121,7 @@ async fn fetch_overdue_calendar_events(
         }
         DbPool::Postgres(p) => {
             // Postgres uses a separate row type, handle via dedicated branch below.
-            let mut q = sqlx::query(&sql);
+            let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()));
             for pid in project_ids {
                 q = q.bind(*pid);
             }
