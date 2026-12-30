@@ -148,3 +148,59 @@ pub struct ToolboxEntryVersion {
     #[umbral(noedit, auto_now_add)]
     pub created_at: Option<DateTime<Utc>>,
 }
+
+/// Visibility of an account-level skill (#TSK1806).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
+#[choices(rename_all = "lowercase")]
+pub enum SkillVisibility {
+    Private,
+    Public,
+}
+
+/// Verification state of an account-level skill (#TSK1806).
+/// Only `Public` + `Verified` skills appear in the public directory or in
+/// cross-account `search_skills` results.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Choices)]
+#[choices(rename_all = "snake_case")]
+pub enum SkillVerificationStatus {
+    Unverified,
+    PendingReview,
+    Verified,
+    Rejected,
+}
+
+/// An account-level reusable skill (#TSK1806).
+/// Scoped strictly to `owner_user` (independent of projects/orgs) so any agent
+/// linked by that user can access it across projects.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize, umbral::orm::Model)]
+pub struct AccountSkill {
+    pub id: i64,
+    #[umbral(on_delete = "cascade")]
+    pub owner_user: ForeignKey<AuthUser>,
+    #[umbral(string, max_length = 200)]
+    pub title: String,
+    #[umbral(string, max_length = 600)]
+    pub description: String,
+    #[umbral(string, max_length = 200_000, widget = "textarea")]
+    pub body: String,
+    #[umbral(choices, default = "private")]
+    pub visibility: SkillVisibility,
+    #[umbral(choices, default = "unverified")]
+    pub verification_status: SkillVerificationStatus,
+    #[umbral(on_delete = "set_null")]
+    pub verified_by: Option<ForeignKey<AuthUser>>,
+    #[umbral(noedit)]
+    pub verified_at: Option<DateTime<Utc>>,
+    #[umbral(string, max_length = 500)]
+    pub rejection_reason: Option<String>,
+    /// JSON array of tag strings.
+    #[umbral(string, max_length = 2000)]
+    pub tags_json: Option<String>,
+    /// Bumped on every content update.
+    #[umbral(default = "1")]
+    pub version: i64,
+    #[umbral(noedit, auto_now_add)]
+    pub created_at: Option<DateTime<Utc>>,
+    #[umbral(noedit)]
+    pub updated_at: Option<DateTime<Utc>>,
+}

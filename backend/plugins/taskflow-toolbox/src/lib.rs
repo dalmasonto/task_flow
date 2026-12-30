@@ -13,6 +13,7 @@
 
 pub mod models;
 pub mod redact;
+pub mod skills;
 pub mod urls;
 pub mod views;
 
@@ -35,6 +36,7 @@ impl Plugin for TaskflowToolboxPlugin {
         vec![
             umbral::migrate::ModelMeta::for_::<models::ToolboxEntry>(),
             umbral::migrate::ModelMeta::for_::<models::ToolboxEntryVersion>(),
+            umbral::migrate::ModelMeta::for_::<models::AccountSkill>(),
         ]
     }
 

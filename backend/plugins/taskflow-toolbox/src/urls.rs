@@ -6,10 +6,44 @@
 
 use umbral::web::{Router, get, post};
 
-use crate::views;
+use crate::{skills, views};
 
 pub fn router() -> Router {
     Router::new()
+        // #TSK1806: Account-level & Public Verified Skills.
+        .route(
+            "/api/taskflow/skills",
+            get(skills::list_my_skills).post(skills::create_skill),
+        )
+        .route("/api/taskflow/skills/public", get(skills::list_public_skills))
+        .route(
+            "/api/taskflow/skills/moderation/queue",
+            get(skills::moderation_queue),
+        )
+        .route(
+            "/api/taskflow/skills/{skill_id}",
+            get(skills::get_skill)
+                .patch(skills::update_skill)
+                .delete(skills::delete_skill),
+        )
+        .route(
+            "/api/taskflow/skills/{skill_id}/submit",
+            post(skills::submit_for_verification),
+        )
+        .route(
+            "/api/taskflow/skills/{skill_id}/verify",
+            post(skills::verify_skill),
+        )
+        // Agent surface for #TSK1806 MCP tools: list_skills, search_skills, read_skill.
+        .route("/api/taskflow/agents/skills", get(skills::agent_list_skills))
+        .route(
+            "/api/taskflow/agents/skills/search",
+            get(skills::agent_search_skills),
+        )
+        .route(
+            "/api/taskflow/agents/skills/{skill_id}",
+            get(skills::agent_read_skill),
+        )
         // Human surface: list, one entry (full), versions, restore, status,
         // delete.
         .route("/api/taskflow/toolbox/{project}", get(views::list_entries))

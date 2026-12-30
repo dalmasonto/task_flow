@@ -174,6 +174,45 @@ impl TestApp {
         TestResponse { inner: self.client.get(path).await }
     }
 
+    pub async fn get_anon(&self, path: &str) -> TestResponse {
+        TestResponse {
+            inner: TestClient::new(taskflow_toolbox::urls::router()).get(path).await,
+        }
+    }
+
+    pub async fn patch_json_as(&self, user_id: i64, path: &str, body: Value) -> TestResponse {
+        self.set_bearer(user_id);
+        self.client.set_default_header(
+            http::header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        TestResponse {
+            inner: self
+                .client
+                .send(
+                    http::Method::PATCH,
+                    path,
+                    axum::body::Body::from(body.to_string()),
+                )
+                .await,
+        }
+    }
+
+    /// Create a real `AuthUser` with `is_staff = true` (moderator) and mint a bearer token.
+    pub async fn create_moderator(&self) -> i64 {
+        let user_id = self.create_user().await;
+        use umbral_auth::auth_user;
+        let mut user = AuthUser::objects()
+            .filter(auth_user::ID.eq(user_id))
+            .first()
+            .await
+            .expect("query user")
+            .expect("user exists");
+        user.is_staff = true;
+        AuthUser::objects().save(user).await.expect("save moderator");
+        user_id
+    }
+
     fn set_bearer(&self, user_id: i64) {
         let token = self
             .tokens
@@ -254,6 +293,10 @@ pub async fn seed_member(project: i64, user: i64, role: &str) -> i64 {
 /// capabilities. `denied` goes in unvalidated on purpose — these tests are
 /// about enforcement, not about minting policy.
 pub async fn seed_agent_key(project: i64, denied: &[&str]) -> String {
+    seed_agent_key_owned(project, None, denied).await
+}
+
+pub async fn seed_agent_key_owned(project: i64, linked_by: Option<i64>, denied: &[&str]) -> String {
     use taskflow_agents::agent_auth::hash_key;
     use taskflow_agents::models::{
         TaskflowAgent, TaskflowAgentCredential, TaskflowAgentStatus, TaskflowCredentialStatus,
@@ -273,7 +316,7 @@ pub async fn seed_agent_key(project: i64, denied: &[&str]) -> String {
             runtime: Some("test".into()),
             version: None,
             status: TaskflowAgentStatus::Offline,
-            linked_by: None,
+            linked_by: linked_by.map(ForeignKey::new),
             linked_user_label: None,
             instructions_markdown: None,
             instructions_updated_at: None,
