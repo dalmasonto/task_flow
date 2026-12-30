@@ -759,96 +759,103 @@ export function CalendarPage() {
         </section>
       </div>
 
-      {/* Event Details Dialog (with assigned owner + messaging-backed comments) */}
+      {/* Event Details Dialog — spacious two-column layout with full report/comments thread */}
       <Dialog open={activeEvent !== null} onOpenChange={(open) => !open && setActiveEvent(null)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl lg:max-w-4xl">
           {activeEvent ? (
             <>
-              <DialogHeader>
-                <div className="flex flex-wrap items-center gap-2">
-                  <DialogTitle className="text-base">{activeEvent.title}</DialogTitle>
+              <DialogHeader className="border-b border-border pb-4">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <DialogTitle className="text-lg font-semibold leading-snug">{activeEvent.title}</DialogTitle>
                   {statusBadge(activeEvent.status)}
+                  <span className="font-mono text-xs text-muted-foreground">#{activeEvent.id}</span>
                 </div>
-                <DialogDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                  <span>{new Date(activeEvent.scheduled_at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
-                  <span>({activeEvent.timezone})</span>
-                  {activeEvent.recurrence_kind !== "none" ? <span>· Repeats {activeEvent.recurrence_kind}</span> : null}
+                <DialogDescription className="text-xs">
+                  {new Date(activeEvent.scheduled_at).toLocaleString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  {` · ${activeEvent.timezone}`}
+                  {activeEvent.recurrence_kind !== "none" ? ` · Repeats ${activeEvent.recurrence_kind}` : ""}
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="grid gap-3 text-sm">
-                <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
-                  <div>
-                    <p className="text-muted-foreground">Assigned to</p>
-                    <p className="mt-0.5 flex items-center gap-1.5 font-medium">
-                      {activeEvent.owner_kind === "agent" ? <BotIcon className="size-3.5 text-primary" /> : <UserIcon className="size-3.5 text-muted-foreground" />}
-                      {activeEvent.owner_agent_id ? agentName(activeEvent.owner_agent_id) : "User"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Source</p>
-                    <p className="mt-0.5 font-medium capitalize">{activeEvent.source}</p>
-                  </div>
-                </div>
-
-                {activeEvent.note ? (
-                  <div className="rounded-lg border border-border p-3 text-xs">
-                    <p className="mb-1 font-medium text-muted-foreground">Instructions</p>
-                    <p className="whitespace-pre-wrap leading-relaxed">{activeEvent.note}</p>
-                  </div>
-                ) : null}
-
-                {activeEvent.closing_note ? (
-                  <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3 text-xs">
-                    <p className="font-medium text-emerald-700 dark:text-emerald-400">Closing note</p>
-                    <p className="mt-1 whitespace-pre-wrap">{activeEvent.closing_note}</p>
-                  </div>
-                ) : null}
-
-                {/* Comments riding on the event (backed by real TaskflowAgentMessage) */}
-                <div className="space-y-2 border-t border-border pt-3">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Comments ({activeComments.length})
-                    </p>
-                    {loadingDetail ? <Spinner className="size-3.5" /> : null}
-                  </div>
-                  {activeComments.length === 0 ? (
-                    <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-                      No comments yet. Comments broadcast to connected agents via the project room.
-                    </p>
-                  ) : (
-                    <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
-                      {activeComments.map((c) => (
-                        <div key={c.id} className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs">
-                          <div className="flex items-center justify-between gap-2 text-muted-foreground">
-                            <span className="font-medium text-foreground">{c.sender_label}</span>
-                            <span>{c.created_at ? fmtClock(c.created_at) : ""}</span>
-                          </div>
-                          <p className="mt-1 whitespace-pre-wrap">{c.body_markdown}</p>
-                        </div>
-                      ))}
+              <div className="grid grid-cols-1 gap-6 pt-2 lg:grid-cols-[minmax(0,1fr)_16rem]">
+                {/* Left main column: instructions + reports/comments thread + composer */}
+                <div className="min-w-0 space-y-5">
+                  {activeEvent.note ? (
+                    <div className="rounded-xl border border-border bg-muted/20 p-4">
+                      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Instructions</p>
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed">{activeEvent.note}</p>
                     </div>
-                  )}
+                  ) : null}
 
-                  <div className="space-y-2 pt-1">
-                    <Textarea
-                      rows={2}
-                      placeholder="Write a comment or closing note (sent to connected agents)…"
-                      value={commentDraft}
-                      onChange={(e) => setCommentDraft(e.target.value)}
-                    />
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Button size="sm" variant="outline" disabled={commenting || !commentDraft.trim()} onClick={() => void handlePostComment()}>
-                        {commenting ? <Spinner className="size-3.5" /> : null}
-                        Comment
-                      </Button>
-                      {activeEvent.status !== "acknowledged" && activeEvent.status !== "cancelled" && projectId ? (
-                        <>
+                  {activeEvent.closing_note ? (
+                    <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Closing report</p>
+                      <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed">{activeEvent.closing_note}</p>
+                    </div>
+                  ) : null}
+
+                  {/* Reports & comments riding on the event (real TaskflowAgentMessage flow) */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        Reports &amp; comments ({activeComments.length})
+                      </p>
+                      {loadingDetail ? <Spinner className="size-3.5" /> : null}
+                    </div>
+
+                    {activeComments.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+                        No reports or comments yet. Posting here broadcasts to connected agents through the project room.
+                      </div>
+                    ) : (
+                      <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
+                        {activeComments.map((c) => (
+                          <div key={c.id} className="rounded-xl border border-border bg-card px-4 py-3 text-sm">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                                {c.sender_kind === "agent" ? <BotIcon className="size-3.5 text-primary" /> : <UserIcon className="size-3.5 text-muted-foreground" />}
+                                {c.sender_label}
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <span>
+                                  {c.created_at
+                                    ? new Date(c.created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+                                    : ""}
+                                </span>
+                                <a href={`/chat/${c.channel_id}`} className="text-primary hover:underline">
+                                  View in chat
+                                </a>
+                              </div>
+                            </div>
+                            <p className="mt-2 whitespace-pre-wrap leading-relaxed">{c.body_markdown}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Composer */}
+                    <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
+                      <Label htmlFor="ev-comment-draft" className="text-xs font-medium text-muted-foreground">
+                        Add report / comment (notifies connected agents in chat)
+                      </Label>
+                      <Textarea
+                        id="ev-comment-draft"
+                        rows={4}
+                        className="bg-background"
+                        placeholder="e.g. Server status report: CPU 12%, disk 41%, all containers healthy…"
+                        value={commentDraft}
+                        onChange={(e) => setCommentDraft(e.target.value)}
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button size="sm" variant="outline" disabled={commenting || !commentDraft.trim()} onClick={() => void handlePostComment()}>
+                          {commenting ? <Spinner className="size-3.5" /> : null}
+                          Post comment
+                        </Button>
+                        {activeEvent.status !== "acknowledged" && activeEvent.status !== "cancelled" && projectId ? (
                           <Button
                             size="sm"
                             onClick={() =>
-                              void act("Event closed.", async () => {
+                              void act("Event closed with report.", async () => {
                                 const res = await ackCalendarEvent(Number(projectId), activeEvent.id, commentDraft.trim() || undefined)
                                 setActiveEvent(res)
                                 setActiveComments(res.comments ?? activeComments)
@@ -858,43 +865,93 @@ export function CalendarPage() {
                             }
                           >
                             <CheckCircle2Icon className="size-3.5" />
-                            Ack &amp; Close
+                            Ack &amp; close
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void act("Snoozed 15m.", async () => {
-                              const res = await snoozeCalendarEvent(Number(projectId), activeEvent.id, 15)
-                              setActiveEvent(res)
-                              return res
-                            })}
-                          >
-                            +15m
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void act("Triggered now.", () => runNowCalendarEvent(Number(projectId), activeEvent.id))}
-                          >
-                            <PlayIcon className="size-3.5" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="text-destructive"
-                            onClick={() => void act("Event cancelled.", async () => {
-                              const res = await cancelCalendarEvent(Number(projectId), activeEvent.id)
-                              setActiveEvent(res)
-                              return res
-                            })}
-                          >
-                            Cancel
-                          </Button>
-                        </>
-                      ) : null}
+                        ) : null}
+                      </div>
                     </div>
                   </div>
                 </div>
+
+                {/* Right metadata & actions rail */}
+                <aside className="space-y-4 rounded-xl border border-border bg-muted/20 p-4 text-xs lg:self-start">
+                  <div>
+                    <p className="text-muted-foreground">Assigned to</p>
+                    <p className="mt-1 flex items-center gap-1.5 text-sm font-medium">
+                      {activeEvent.owner_kind === "agent" ? <BotIcon className="size-4 text-primary" /> : <UserIcon className="size-4 text-muted-foreground" />}
+                      {activeEvent.owner_agent_id ? agentName(activeEvent.owner_agent_id) : "User"}
+                    </p>
+                  </div>
+                  <div className="border-t border-border pt-3">
+                    <p className="text-muted-foreground">Source</p>
+                    <p className="mt-0.5 font-medium capitalize">{activeEvent.source}</p>
+                  </div>
+                  <div className="border-t border-border pt-3">
+                    <p className="text-muted-foreground">Deliveries</p>
+                    <p className="mt-0.5 font-medium tabular-nums">{activeEvent.delivery_count}</p>
+                  </div>
+                  {activeEvent.linked_task_id ? (
+                    <div className="border-t border-border pt-3">
+                      <p className="text-muted-foreground">Linked task</p>
+                      <a href={`/tasks/${activeEvent.linked_task_id}`} className="mt-0.5 inline-block font-mono font-medium text-primary hover:underline">
+                        #TSK{activeEvent.linked_task_id}
+                      </a>
+                    </div>
+                  ) : null}
+                  {activeEvent.linked_channel_id ? (
+                    <div className="border-t border-border pt-3">
+                      <p className="text-muted-foreground">Discussion room</p>
+                      <a href={`/chat/${activeEvent.linked_channel_id}`} className="mt-0.5 inline-block font-medium text-primary hover:underline">
+                        Open room →
+                      </a>
+                    </div>
+                  ) : null}
+
+                  {activeEvent.status !== "acknowledged" && activeEvent.status !== "cancelled" && projectId ? (
+                    <div className="space-y-2 border-t border-border pt-3">
+                      <p className="font-medium text-muted-foreground">Actions</p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full justify-start"
+                        onClick={() =>
+                          void act("Snoozed 15m.", async () => {
+                            const res = await snoozeCalendarEvent(Number(projectId), activeEvent.id, 15)
+                            setActiveEvent(res)
+                            return res
+                          })
+                        }
+                      >
+                        <ClockIcon className="size-3.5" />
+                        Snooze 15m
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full justify-start"
+                        onClick={() => void act("Triggered now.", () => runNowCalendarEvent(Number(projectId), activeEvent.id))}
+                      >
+                        <PlayIcon className="size-3.5" />
+                        Run now
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="w-full justify-start text-destructive hover:text-destructive"
+                        onClick={() =>
+                          void act("Event cancelled.", async () => {
+                            const res = await cancelCalendarEvent(Number(projectId), activeEvent.id)
+                            setActiveEvent(res)
+                            return res
+                          })
+                        }
+                      >
+                        <XCircleIcon className="size-3.5" />
+                        Cancel event
+                      </Button>
+                    </div>
+                  ) : null}
+                </aside>
               </div>
             </>
           ) : null}
@@ -903,7 +960,7 @@ export function CalendarPage() {
 
       {/* Click-any-cell popup dialog: view/manage slot events + schedule new event */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>
               {dialogDate.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
