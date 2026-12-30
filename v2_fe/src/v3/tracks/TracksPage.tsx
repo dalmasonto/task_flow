@@ -41,9 +41,11 @@ import {
   createTrack,
   deleteTrack,
   getTrack,
+  getTrackAnalytics,
   listTracks,
   updateTrack,
   type Track,
+  type TrackAnalytics,
   type TrackCheckpointVerdict,
   type TrackStatus,
   type TrackTruthFlag,
@@ -94,6 +96,7 @@ export function TracksPage() {
   const [selected, setSelected] = useState<Track | null>(null)
   const [loading, setLoading] = useState(false)
   const [statusFilter, setStatusFilter] = useState<string>("all")
+  const [analytics, setAnalytics] = useState<TrackAnalytics | null>(null)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [title, setTitle] = useState("")
@@ -113,11 +116,15 @@ export function TracksPage() {
     if (!projectId) return
     setLoading(true)
     try {
-      const res = await listTracks(
-        projectId,
-        statusFilter === "all" ? undefined : (statusFilter as TrackStatus),
-      )
+      const [res, an] = await Promise.all([
+        listTracks(
+          projectId,
+          statusFilter === "all" ? undefined : (statusFilter as TrackStatus),
+        ),
+        getTrackAnalytics(projectId).catch(() => null),
+      ])
       setTracks(res.tracks)
+      setAnalytics(an)
       setSelectedId((prev) => {
         if (prev && res.tracks.some((t) => t.id === prev)) return prev
         return res.tracks[0]?.id ?? null
@@ -260,6 +267,43 @@ export function TracksPage() {
             </Button>
           </div>
         </div>
+
+        {analytics && (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-lg border bg-card px-3.5 py-2.5">
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Active / Escalated</p>
+              <p className="mt-0.5 text-lg font-semibold">
+                {analytics.tracks.active}
+                {analytics.tracks.escalated > 0 && (
+                  <span className="ml-1.5 text-sm text-destructive">/ {analytics.tracks.escalated}</span>
+                )}
+              </p>
+            </div>
+            <div className="rounded-lg border bg-card px-3.5 py-2.5">
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Checkpoints</p>
+              <p className="mt-0.5 text-lg font-semibold">{analytics.checkpoints.total}</p>
+            </div>
+            <div className="rounded-lg border bg-card px-3.5 py-2.5">
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Verdicts (+ / = / -)</p>
+              <p className="mt-0.5 text-sm font-semibold">
+                <span className="text-emerald-600 dark:text-emerald-400">{analytics.checkpoints.closer}</span>
+                {" / "}
+                <span className="text-amber-500">{analytics.checkpoints.unchanged}</span>
+                {" / "}
+                <span className="text-destructive">{analytics.checkpoints.further}</span>
+              </p>
+            </div>
+            <div className="rounded-lg border bg-card px-3.5 py-2.5">
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Linked Tasks Done</p>
+              <p className="mt-0.5 text-lg font-semibold">
+                {analytics.shipping.linked_tasks_done}/{analytics.shipping.linked_tasks_total}{" "}
+                <span className="text-xs font-normal text-muted-foreground">
+                  ({Math.round(analytics.shipping.completion_rate * 100)}%)
+                </span>
+              </p>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
           {/* Track list */}

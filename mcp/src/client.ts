@@ -965,6 +965,16 @@ export class TaskflowClient {
     return this.request("GET", `${API_PREFIX}/agents/usage${qs ? `?${qs}` : ""}`, { idempotent: true });
   }
 
+  /** `POST /agents/ingest/bundle` — ingest a meeting summary/bundle into tasks + track + room message (#TSK1645). */
+  ingestMeetingBundle(input: {
+    title: string;
+    summary?: string;
+    track_id?: number;
+    action_items?: { title: string; description?: string; priority?: "high" | "medium" | "low" }[];
+  }): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/ingest/bundle`, { body: input });
+  }
+
   /** `GET /agents/toolbox/{name}/versions` — history + who vetted what. */
   toolboxVersions(name: string): Promise<unknown> {
     return this.request("GET", `${API_PREFIX}/agents/toolbox/${encodeURIComponent(name)}/versions`, {

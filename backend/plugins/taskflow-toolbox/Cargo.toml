@@ -17,7 +17,9 @@ regex = "1"
 # an installed script; sha256 keeps the name honest.
 sha2 = "0.10"
 http = "1"
+axum = "0.8"
 uuid = { version = "1", features = ["v4"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 taskflow-agents = { path = "../taskflow-agents" }
 taskflow-tasks = { path = "../taskflow-tasks" }
 
@@ -25,4 +27,3 @@ taskflow-tasks = { path = "../taskflow-tasks" }
 umbral-testing = "0.0.14"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 http = "1"
-axum = "0.8"

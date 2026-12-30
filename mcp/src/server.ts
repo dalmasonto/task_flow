@@ -3690,6 +3690,36 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   );
 
   server.tool(
+    "ingest_meeting_bundle",
+    "Ingest a meeting/session summary bundle: creates real tasks for each action item, optionally links them onto a Track, and posts a secret-redacted summary to the project room (#TSK1645).",
+    {
+      title: z.string().min(1).max(200),
+      summary: z.string().optional(),
+      track_id: z.number().int().positive().optional(),
+      action_items: z
+        .array(
+          z.object({
+            title: z.string().min(1).max(200),
+            description: z.string().optional(),
+            priority: z.enum(["high", "medium", "low"]).optional(),
+          }),
+        )
+        .max(50)
+        .optional(),
+      ...profileArg,
+    },
+    async ({ profile, ...input }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.ingestMeetingBundle(input));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
     "list_skills",
     "List account-level reusable skills owned by your operator's account across all projects. Returns metadata only (`id`, `title`, `description`, `visibility`, `verification_status`, `tags`, `version`, `updated_at`) — call `read_skill` with `skill_id` to load the full markdown body.",
     {

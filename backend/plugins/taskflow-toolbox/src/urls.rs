@@ -6,7 +6,7 @@
 
 use umbral::web::{Router, get, post};
 
-use crate::{benchmarks, calendar, host_runner, recovery, skills, sync, tracks, views};
+use crate::{benchmarks, calendar, host_runner, ingest, recovery, skills, stt, sync, tracks, views};
 
 pub fn router() -> Router {
     Router::new()
@@ -50,6 +50,12 @@ pub fn router() -> Router {
             post(host_runner::runner_post_receipt),
         )
         .route("/api/taskflow/recovery/{project}", get(recovery::recovery_brief))
+        // #TSK1645 (`bridges-ingest`): Meeting bundle ingest into tasks + tracks.
+        .route("/api/taskflow/ingest/{project}/bundle", post(ingest::ingest_bundle))
+        .route("/api/taskflow/agents/ingest/bundle", post(ingest::agent_ingest_bundle))
+        // ProofSay STT authenticated proxy (#TSK1645 voice).
+        .route("/api/taskflow/stt/status", get(stt::status))
+        .route("/api/taskflow/stt/dictate", post(stt::dictate))
         // #TSK1645 (`measured-toolbox-benchmarks`): skill/script benchmark runs & leaderboard.
         .route(
             "/api/taskflow/benchmarks/{project}",

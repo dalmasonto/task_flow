@@ -23,6 +23,7 @@ import { type AuthUser } from "@/lib/auth-api"
 import { cancelBody, parseQuestionSet, questionState, type QuestionSet } from "@/lib/structured-questions"
 import { firstUnreadIndex, isAtBottom, tailChange, unreadCountFrom, windowCountToRevealBoundary } from "@/lib/thread-follow"
 import { speechRecognitionSupported, startDictation, type DictationHandle } from "@/lib/speech"
+import { proofsayDictationSupported, startProofsayDictation } from "@/lib/proofsay-dictation"
 import { whisperDictationSupported, startWhisperDictation } from "@/lib/whisper-dictation"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment, type ChangeEvent, type DragEvent, type FormEvent, type ReactNode, type UIEvent } from "react"
 import { useNavigate } from "react-router-dom"
@@ -304,15 +305,32 @@ export function AgentsConversationView({
         setDictStatus(null)
       },
     }
-    const handle = dictWhisper
-      ? startWhisperDictation({ ...callbacks, onStatus: setDictStatus })
-      : startDictation(callbacks)
-    if (!handle) {
-      setDictError("Dictation isn't supported in this browser.")
+    const startFallback = () => {
+      const fb = dictWhisper
+        ? startWhisperDictation({ ...callbacks, onStatus: setDictStatus })
+        : startDictation(callbacks)
+      if (!fb) {
+        setDictError("Dictation isn't supported in this browser.")
+        setDictating(false)
+        dictationRef.current = null
+        return
+      }
+      dictationRef.current = fb
+      setDictating(true)
+    }
+    const handle = proofsayDictationSupported()
+      ? startProofsayDictation({
+          ...callbacks,
+          onStatus: setDictStatus,
+          onUnavailable: startFallback,
+        })
+      : null
+    if (handle) {
+      dictationRef.current = handle
+      setDictating(true)
       return
     }
-    dictationRef.current = handle
-    setDictating(true)
+    startFallback()
   }
   useEffect(() => () => dictationRef.current?.stop(), [])
 

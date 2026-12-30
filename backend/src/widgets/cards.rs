@@ -15,6 +15,6 @@ use umbral_admin::WidgetSection;
 pub fn overview_section() -> WidgetSection {
     WidgetSection::new("Overview")
         .subtitle("Framework-wide health + recent activity")
-        .widget(umbral_admin::builtin_total_models_widget().with_span(8, 2))
-        .widget(umbral_admin::builtin_recent_users_widget().with_span(4, 2))
+        .widget(umbral_admin::defaults::models_by_plugin().into_widget().with_span(8, 2))
+        .widget(umbral_admin::defaults::recent_signups().into_widget().with_span(4, 2))
 }

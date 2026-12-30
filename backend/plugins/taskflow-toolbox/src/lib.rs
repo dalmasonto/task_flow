@@ -14,10 +14,12 @@
 pub mod benchmarks;
 pub mod calendar;
 pub mod host_runner;
+pub mod ingest;
 pub mod models;
 pub mod recovery;
 pub mod redact;
 pub mod skills;
+pub mod stt;
 pub mod sync;
 pub mod tracks;
 pub mod urls;
