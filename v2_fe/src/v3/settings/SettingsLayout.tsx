@@ -16,6 +16,7 @@ import {
   ServerIcon,
   ShieldIcon,
   SlidersHorizontalIcon,
+  SparklesIcon,
   UserIcon,
   type LucideIcon,
   UserPlusIcon,
@@ -53,6 +54,7 @@ function groups(project: string): { label: string; items: Item[] }[] {
       label: "Your account",
       items: [
         { to: "/account/profile", label: "Profile", icon: UserIcon },
+        { to: "/account/skills", label: "Skills", icon: SparklesIcon },
         { to: "/account/settings", label: "Preferences", icon: BellIcon },
         { to: "/account/connections", label: "Connections", icon: CableIcon },
         { to: "/account/security", label: "Security", icon: ShieldIcon },

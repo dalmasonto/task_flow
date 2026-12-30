@@ -7,7 +7,7 @@ export const V3_LOGIN = "/login"
 
 /// Pages that render without a session. Every other path is the app.
 const V3_PUBLIC = new Set(["/", "/login", "/signup", "/forgot-password", "/reset-password", "/pricing", "/server"])
-const V3_PUBLIC_PREFIXES = ["/confirm-password", "/docs"]
+const V3_PUBLIC_PREFIXES = ["/confirm-password", "/docs", "/skills"]
 
 export type V3RouteKind = "public" | "app"
 

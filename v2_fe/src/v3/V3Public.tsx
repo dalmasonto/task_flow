@@ -22,6 +22,7 @@ const LandingPage = lazyNamed(() => import("./marketing/LandingPage"), "LandingP
 const PricingPage = lazyNamed(() => import("./marketing/PricingPage"), "PricingPage")
 const DocsIndexPage = lazyNamed(() => import("./marketing/DocsPages"), "DocsIndexPage")
 const DocArticlePage = lazyNamed(() => import("./marketing/DocsPages"), "DocArticlePage")
+const PublicSkillsPage = lazyNamed(() => import("./skills/PublicSkillsPage"), "PublicSkillsPage")
 const LoginPage = lazyNamed(() => import("./auth/AuthPages"), "LoginPage")
 const SignupPage = lazyNamed(() => import("./auth/AuthPages"), "SignupPage")
 const ForgotPasswordPage = lazyNamed(() => import("./auth/AuthPages"), "ForgotPasswordPage")
@@ -37,6 +38,7 @@ export function V3Public() {
         <Route path="/pricing" element={<PricingPage />} />
         <Route path="/docs" element={<DocsIndexPage />} />
         <Route path="/docs/*" element={<DocArticlePage />} />
+        <Route path="/skills" element={<PublicSkillsPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />

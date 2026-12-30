@@ -134,6 +134,14 @@ const ProfilePage = lazyNamed(
   () => import("./account/ProfilePage"),
   "ProfilePage",
 );
+const AccountSkillsPage = lazyNamed(
+  () => import("./skills/AccountSkillsPage"),
+  "AccountSkillsPage",
+);
+const PublicSkillsPage = lazyNamed(
+  () => import("./skills/PublicSkillsPage"),
+  "PublicSkillsPage",
+);
 
 /// The pages the sidebar's Work group switches between all day. Navigations
 /// run in a transition (see the Suspense note below), so a cold chunk keeps
@@ -250,6 +258,7 @@ export function V3App() {
             <Route path="/remote" element={<Navigate to="/project/remote" replace />} />
             <Route path="/api-keys" element={<ApiKeysPage />} />
             <Route path="/project" element={<Navigate to="/project/settings" replace />} />
+            <Route path="/skills" element={<PublicSkillsPage />} />
             <Route path="/account" element={<Navigate to="/account/profile" replace />} />
             <Route path="/account/servers" element={<ServerAccountsPage />} />
             {/* Project and account settings share one layout: grouped nav + <Outlet/>. */}
@@ -267,6 +276,7 @@ export function V3App() {
               <Route path="/account/connections" element={<ConnectionsPage />} />
               <Route path="/account/settings" element={<AccountSettingsPage />} />
               <Route path="/account/profile" element={<ProfilePage />} />
+              <Route path="/account/skills" element={<AccountSkillsPage />} />
             </Route>
             {/* Daily update is retired. */}
             <Route path="/daily-update/*" element={<Navigate to="/dashboard" replace />} />
