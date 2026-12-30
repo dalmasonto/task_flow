@@ -24,6 +24,13 @@ const SEND_MESSAGE_BODY_LIMIT: usize = 32 * 1024 * 1024;
 pub fn router() -> Router {
     Router::new()
         .route("/api/taskflow/agents/health", get(views::health))
+        // #1534: portable project export/import between servers.
+        .route("/api/taskflow/projects/{project}/export", get(crate::portability::export_project))
+        .route(
+            "/api/taskflow/projects/import",
+            post(crate::portability::import_project)
+                .layer(DefaultBodyLimit::max(SEND_MESSAGE_BODY_LIMIT)),
+        )
         // #43: mint a one-time SSE ticket (token-authed) so EventSource can
         // authenticate the realtime handshake without the bearer token in the URL.
         .route("/api/taskflow/realtime/ticket", post(views::mint_realtime_ticket))

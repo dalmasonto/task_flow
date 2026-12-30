@@ -60,6 +60,8 @@ pub mod posting;
 pub mod evidence;
 pub mod providers;
 pub mod questions;
+// #1534: versioned project export/import between servers.
+pub mod portability;
 // #1635: secret detection and redaction for persisted chat messages.
 pub mod secrets;
 // Chat threads: placement, targets, reads.
