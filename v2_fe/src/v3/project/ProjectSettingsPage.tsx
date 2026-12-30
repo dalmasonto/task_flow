@@ -7,9 +7,9 @@
 /// applied at once, and realtime carries it to other tabs. Left out until the
 /// backend has them: the design's Organisation and Lead fields, and "Move to
 /// another organisation" (organisations are #1133; a project has no lead).
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
-import { ArchiveIcon, ArchiveRestoreIcon, ChevronRightIcon, Trash2Icon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, ChevronRightIcon, DownloadIcon, Trash2Icon, UploadIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { useLivenessNow } from "@/hooks/use-liveness-now"
+import { API_BASE_URL, withBearer } from "@/lib/auth-api"
 import { deleteProject, fetchGithubProjectStatus, updateTaskflowProject, type ProjectSettingsPatch } from "@/lib/taskflow-api"
 
 import { myMembership } from "../invites/invites-logic"
@@ -110,6 +111,100 @@ function SetupRow({ to, title, line }: { to: string; title: string; line: string
   )
 }
 
+/// #1534: Export this project as a portable JSON bundle (excluding agent keys)
+/// or import a bundle exported from another TaskFlow server.
+function PortabilitySection({ projectId, slug, onImported }: { projectId: number; slug: string; onImported: () => void }) {
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState<null | "export" | "import">(null)
+
+  async function handleExport() {
+    setBusy("export")
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/taskflow/projects/${projectId}/export`, withBearer())
+      if (!res.ok) throw new Error(`Export failed (${res.status})`)
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = `${slug || `project-${projectId}`}-taskflow-export.json`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+      toast.success("Project exported (agent credentials excluded).")
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't export project.")
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function handleImport(file: File | undefined) {
+    if (!file) return
+    setBusy("import")
+    try {
+      const text = await file.text()
+      const res = await fetch(
+        `${API_BASE_URL}/api/taskflow/projects/import`,
+        withBearer({
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: text,
+        }),
+      )
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { detail?: string; error?: string } | null
+        throw new Error(body?.detail ?? body?.error ?? `Import failed (${res.status})`)
+      }
+      const data = (await res.json()) as { project?: { name?: string } }
+      toast.success(`Imported project "${data.project?.name ?? "new project"}".`)
+      onImported()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't import project.")
+    } finally {
+      setBusy(null)
+      if (fileRef.current) fileRef.current.value = ""
+    }
+  }
+
+  return (
+    <Section
+      title="Move between servers"
+      description="Export this project as a portable JSON bundle (agent API keys are never included) or import a bundle from another TaskFlow server."
+    >
+      <ul className="divide-y rounded-xl border bg-card">
+        <li className="flex flex-wrap items-center gap-3 px-4 py-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">Export project bundle</p>
+            <p className="text-xs text-muted-foreground">Downloads tasks, relations, activity, rooms, messages, and agent metadata.</p>
+          </div>
+          <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void handleExport()}>
+            {busy === "export" ? <Spinner className="size-3.5" /> : <DownloadIcon className="size-3.5" />}
+            Export JSON
+          </Button>
+        </li>
+        <li className="flex flex-wrap items-center gap-3 px-4 py-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">Import project bundle</p>
+            <p className="text-xs text-muted-foreground">Creates a new project owned by you with all IDs remapped cleanly.</p>
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => void handleImport(e.target.files?.[0])}
+          />
+          <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => fileRef.current?.click()}>
+            {busy === "import" ? <Spinner className="size-3.5" /> : <UploadIcon className="size-3.5" />}
+            Import JSON
+          </Button>
+        </li>
+      </ul>
+    </Section>
+  )
+}
+
 export function ProjectSettingsPage() {
   const { live, currentUser, applyLiveUpdate, refresh } = useWorkspace()
   const navigate = useNavigate()
@@ -195,6 +290,8 @@ export function ProjectSettingsPage() {
             <SetupRow to="/project/invites" title="Members" line={`${members} ${members === 1 ? "member" : "members"}${waiting ? `, ${waiting} ${waiting === 1 ? "invite" : "invites"} waiting` : ""}.`} />
           </ul>
         </Section>
+
+        <PortabilitySection projectId={project.id} slug={project.slug} onImported={refresh} />
 
         {powers.owner ? (
           <Section title="Archive or delete" description="Project owners only.">
