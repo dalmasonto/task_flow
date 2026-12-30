@@ -2488,11 +2488,13 @@ pub async fn mark_channel_read(
         .is_some();
 
     if !is_roster_member {
-        // No roster row. DMs stay private to their explicit roster.
-        if channel.kind.is_private() {
+        // No roster row. Private DMs/Groups stay closed to non-roster users,
+        // except agents-only rooms that project members are allowed to watch
+        // (#1530: let them record read receipts and clear unread badges).
+        if channel.kind.is_private() && !is_agents_only(channel.id).await? {
             return Err(StatusCode::FORBIDDEN);
         }
-        // Shared project room: an active project member may read it.
+        // Shared project room or agents-only room: an active project member may read it.
         TaskflowProjectMember::objects()
             .filter(
                 taskflow_project_member::PROJECT.eq(channel.project.id())
