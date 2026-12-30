@@ -1555,12 +1555,18 @@ export type SendMessageInput = {
   thread_root?: number | null
   /// #1132: a thread reply that also shows in the channel feed.
   also_send?: boolean
+  /// #1635: ephemeral message delivered directly without persisting to the DB.
+  one_off?: boolean
 }
 
 /// The send-message response: the saved message row plus the attachments the
 /// backend stored for it. A text-only send returns `attachments: []`.
+/// When `one_off` is true, `id` is null and `persisted` is false.
 export type SendMessageResult = TaskflowAgentMessage & {
   attachments: TaskflowMessageAttachment[]
+  one_off?: boolean
+  persisted?: boolean
+  delivered?: boolean
 }
 
 /// Send a chat message. With no files this posts JSON exactly as before; with
@@ -1591,6 +1597,7 @@ export async function sendTaskflowAgentMessage(
     if (input.reply_to != null) form.append("reply_to", String(input.reply_to))
     if (input.thread_root != null) form.append("thread_root", String(input.thread_root))
     if (input.also_send) form.append("also_send", "true")
+    if (input.one_off) form.append("one_off", "true")
     for (const file of files!) form.append("files", file, file.name)
     body = form
     // No content-type header: the browser sets multipart/form-data + boundary.

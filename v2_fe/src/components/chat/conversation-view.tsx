@@ -3,7 +3,8 @@ import { AgentPromptCard, DismissedPromptsBar } from "@/components/chat/prompt-c
 import { AgentTerminalPanel } from "@/components/chat/terminal"
 import { ChatFilesTab } from "@/components/chat/files-tab"
 import { QuestionActionButton, QuestionDialog } from "@/components/chat/structured-question"
-import { ArrowDownIcon, ArrowLeftIcon, AtSignIcon, CheckIcon, ChevronDownIcon, InboxIcon, MicIcon, MicOffIcon, MoreHorizontalIcon, PaperclipIcon, ReplyIcon, SendIcon, SmileIcon, TerminalIcon, XIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowLeftIcon, AtSignIcon, CheckIcon, ChevronDownIcon, EyeOffIcon, InboxIcon, MicIcon, MicOffIcon, MoreHorizontalIcon, PaperclipIcon, ReplyIcon, SendIcon, SmileIcon, TerminalIcon, XIcon } from "lucide-react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -17,7 +18,7 @@ import { clampActive, mentionKey, mentionPickerKey, rankMentionMatches } from "@
 import { encodeMentions, plainExcerpt, type PickedMention } from "@/lib/mention-tokens"
 import { PageMentionContext } from "@/lib/markdown-contexts"
 import { fileReferenceText, spliceAtCaret } from "@/lib/composer"
-import { markChannelRead, type TaskflowWorkspace } from "@/lib/taskflow-api"
+import { markChannelRead, sendTaskflowAgentMessage, type TaskflowWorkspace } from "@/lib/taskflow-api"
 import { type AuthUser } from "@/lib/auth-api"
 import { cancelBody, parseQuestionSet, questionState, type QuestionSet } from "@/lib/structured-questions"
 import { firstUnreadIndex, isAtBottom, tailChange, unreadCountFrom, windowCountToRevealBoundary } from "@/lib/thread-follow"
@@ -182,6 +183,9 @@ export function AgentsConversationView({
 
   const [draftMessage, setDraftMessage] = useState("")
   const [messagePriority, setMessagePriority] = useState<MessagePriority>("normal")
+  // #1635: ephemeral message delivered directly to agents without persisting.
+  const [oneOff, setOneOff] = useState(false)
+  const [sendingOneOff, setSendingOneOff] = useState(false)
   // #29: in a group channel, direct a message at one or more members — agents
   // (routed to their pane) and/or users (a mention). Empty = broadcast.
   const [targetMembers, setTargetMembers] = useState<TargetMember[]>([])
@@ -873,6 +877,49 @@ export function AgentsConversationView({
     const encoded = encodeMentions(trimmedMessage, pickedMentions)
     const outgoingBody = isDesign && contextChip ? appendDesignRef(encoded, contextChip.ref) : encoded
 
+    // #1635: one-off ephemeral messages bypass optimistic React state and browser
+    // caches completely, posting directly to the API with `one_off: true`.
+    if (oneOff) {
+      if (!selectedChat.liveChannelId) {
+        toast.error("Open a live channel to send a one-off message.")
+        return
+      }
+      if (!trimmedMessage) {
+        toast.error("One-off messages require text (attachments are not stored).")
+        return
+      }
+      if (sendingOneOff) return
+      setSendingOneOff(true)
+      const priorityForApi =
+        messagePriority === "blocking" ? "urgent" : messagePriority === "needs-response" ? "important" : "normal"
+      const targetsForApi = selectedChat.mode === "channel" ? targetMembers.map((t) => ({ kind: t.kind, id: t.id })) : []
+      void sendTaskflowAgentMessage({
+        channel: selectedChat.liveChannelId,
+        body_markdown: outgoingBody,
+        priority: priorityForApi,
+        targets: targetsForApi,
+        one_off: true,
+        reply_to: replyingTo && /^\d+$/.test(replyingTo.id) ? Number(replyingTo.id) : null,
+      })
+        .then(() => {
+          toast.success("One-off message sent (never stored in DB or history).")
+          setDraftMessage("")
+          setReplyingTo(null)
+          setPickedMentions([])
+          setTargetMembers([])
+          setTargetPickerOpen(false)
+          setMessagePriority("normal")
+          setOneOff(false)
+          onClearContextChip?.()
+          requestAnimationFrame(focusComposer)
+        })
+        .catch((err) => {
+          toast.error(err instanceof Error ? err.message : "Could not send one-off message.")
+        })
+        .finally(() => setSendingOneOff(false))
+      return
+    }
+
     onSendMessage(
       selectedChat,
       outgoingBody,
@@ -1467,6 +1514,21 @@ export function AgentsConversationView({
                         {dictating ? <MicOffIcon className="animate-pulse motion-reduce:animate-none" /> : <MicIcon />}
                       </Button>
                     ) : null}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className={cn(
+                        "rounded-full text-muted-foreground hover:text-foreground",
+                        oneOff && "bg-amber-500/15 text-amber-600 hover:bg-amber-500/20 hover:text-amber-700 dark:text-amber-400",
+                      )}
+                      aria-label={oneOff ? "Disable one-off message" : "Enable one-off message"}
+                      aria-pressed={oneOff}
+                      title="One-off message: sent directly to agent(s), never stored in the database"
+                      onClick={() => setOneOff((v) => !v)}
+                    >
+                      <EyeOffIcon />
+                    </Button>
                   </>
                 ) : null}
                 <div className="relative">
