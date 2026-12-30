@@ -147,16 +147,13 @@ async fn deleted_ids_since(
     let rows = SyncTombstone::objects()
         .filter(
             sync_tombstone::PROJECT.eq(project_id)
-                & sync_tombstone::RESOURCE.eq(resource),
+                & sync_tombstone::RESOURCE.eq(resource)
+                & sync_tombstone::DELETED_AT.gt(cursor),
         )
         .fetch()
         .await
         .map_err(internal)?;
-    let mut ids: Vec<i64> = rows
-        .into_iter()
-        .filter(|r| r.deleted_at > cursor)
-        .map(|r| r.entity_id)
-        .collect();
+    let mut ids: Vec<i64> = rows.into_iter().map(|r| r.entity_id).collect();
     ids.sort_unstable();
     ids.dedup();
     Ok(ids)

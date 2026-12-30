@@ -151,3 +151,78 @@ async fn delta_sync_snapshot_incremental_and_delete_tombstone() {
     assert!(dj.get("agents").is_none());
     assert!(dj.get("channels").is_none());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn delta_sync_tombstones_filter_by_cursor_and_project_in_sql() {
+    use chrono::{Duration, Utc};
+    use taskflow_toolbox::models::SyncTombstone;
+
+    let app = TestApp::new().await;
+    let (owner, project) = seed_project(&app).await;
+    let _ = seed_member(project, owner.id, "owner").await;
+    let (_, other_project) = seed_project(&app).await;
+
+    let now = Utc::now();
+    let cursor = now - Duration::seconds(30);
+
+    // Before cursor (must be excluded).
+    SyncTombstone::objects()
+        .create(SyncTombstone {
+            id: 0,
+            project: ForeignKey::new(project),
+            resource: "tasks".to_string(),
+            entity_id: 1001,
+            deleted_at: cursor - Duration::seconds(10),
+        })
+        .await
+        .expect("create old tombstone");
+
+    // Exactly at cursor (strictly `>` means excluded).
+    SyncTombstone::objects()
+        .create(SyncTombstone {
+            id: 0,
+            project: ForeignKey::new(project),
+            resource: "tasks".to_string(),
+            entity_id: 1002,
+            deleted_at: cursor,
+        })
+        .await
+        .expect("create boundary tombstone");
+
+    // After cursor (included, plus duplicate to verify dedup).
+    for entity_id in [2002, 2001, 2002] {
+        SyncTombstone::objects()
+            .create(SyncTombstone {
+                id: 0,
+                project: ForeignKey::new(project),
+                resource: "tasks".to_string(),
+                entity_id,
+                deleted_at: cursor + Duration::seconds(5),
+            })
+            .await
+            .expect("create new tombstone");
+    }
+
+    // Wrong project after cursor (excluded).
+    SyncTombstone::objects()
+        .create(SyncTombstone {
+            id: 0,
+            project: ForeignKey::new(other_project),
+            resource: "tasks".to_string(),
+            entity_id: 9999,
+            deleted_at: cursor + Duration::seconds(5),
+        })
+        .await
+        .expect("create other-project tombstone");
+
+    let encoded_cursor = cursor.to_rfc3339().replace('+', "%2B").replace(':', "%3A");
+    let res = app
+        .get_as(
+            owner.id,
+            &format!("/api/taskflow/sync/{project}?updated_since={encoded_cursor}&resources=tasks"),
+        )
+        .await;
+    assert_eq!(res.status(), 200, "{}", res.text());
+    let body = res.json().await;
+    assert_eq!(body["tasks"]["deleted"], json!([2001, 2002]));
+}
