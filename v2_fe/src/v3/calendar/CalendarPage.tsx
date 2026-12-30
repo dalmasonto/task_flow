@@ -380,7 +380,17 @@ export function CalendarPage() {
                       />
                       <Button
                         size="sm"
-                        onClick={() => void act("Event acknowledged.", () => ackCalendarEvent(Number(projectId), ev.id, closingNotes[ev.id]))}
+                        onClick={() =>
+                          void act("Event acknowledged.", async () => {
+                            const res = await ackCalendarEvent(Number(projectId), ev.id, closingNotes[ev.id])
+                            setClosingNotes((prev) => {
+                              const next = { ...prev }
+                              delete next[ev.id]
+                              return next
+                            })
+                            return res
+                          })
+                        }
                       >
                         <CheckCircle2Icon className="size-3.5" />
                         Ack

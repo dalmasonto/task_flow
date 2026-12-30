@@ -1,8 +1,9 @@
-/// #TSK1645: Verdict Inbox (live vs orphaned asks) + Recovery Brief.
-/// Full-width left-to-right v3 page.
+/// #TSK1645: Verdict Inbox (live vs orphaned asks with one-tap actions) +
+/// Recovery Brief (with one-click Release to Ready). Full-width left-to-right.
 import { useCallback, useEffect, useState } from "react"
 import { Link } from "react-router-dom"
-import { AlertTriangleIcon, CheckCircle2Icon, RefreshCwIcon, ShieldAlertIcon } from "lucide-react"
+import { AlertTriangleIcon, CheckCircle2Icon, CheckIcon, ClockIcon, RefreshCwIcon, RotateCcwIcon, ShieldAlertIcon, XIcon } from "lucide-react"
+import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -10,9 +11,20 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 
+import { decideApproval } from "../agents/approvals-api"
+import { ackCalendarEvent, snoozeCalendarEvent } from "../calendar/calendar-api"
 import { V3Shell } from "../shell/V3Shell"
 import { useWorkspace } from "../workspace"
-import { fetchRecoveryBrief, fetchVerdictInbox, type RecoveryBrief, type VerdictInbox, type VerdictItem } from "./verdicts-api"
+import {
+  cancelVerdictPrompt,
+  cancelVerdictReviewRequest,
+  fetchRecoveryBrief,
+  fetchVerdictInbox,
+  releaseOrphanedTask,
+  type RecoveryBrief,
+  type VerdictInbox,
+  type VerdictItem,
+} from "./verdicts-api"
 
 function formatAge(seconds: number): string {
   if (seconds < 60) return `${Math.max(0, Math.floor(seconds))}s`
@@ -21,11 +33,22 @@ function formatAge(seconds: number): string {
   return `${Math.floor(seconds / 86400)}d`
 }
 
-function VerdictRow({ item }: { item: VerdictItem }) {
+function VerdictRow({
+  item,
+  busy,
+  onAct,
+}: {
+  item: VerdictItem
+  busy: boolean
+  onAct: (label: string, key: string, fn: () => Promise<unknown>) => void
+}) {
   const taskId = item.task_id ?? item.linked_task_id
   const agentId = item.agent_id ?? item.owner_agent_id
   const link = taskId ? `/tasks/${taskId}` : agentId ? `/agents/${agentId}` : item.channel_id ? `/chat/${item.channel_id}` : null
   const label = item.title || item.summary || item.target_ref || `${item.kind} #${item.id}`
+  const itemKey = `${item.kind}-${item.id}`
+  const projectId = item.project
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
       <div className="min-w-0 flex-1">
@@ -52,11 +75,49 @@ function VerdictRow({ item }: { item: VerdictItem }) {
           {item.agent_label ? `${item.agent_label} · ` : ""}waiting {formatAge(item.age_seconds)}
         </p>
       </div>
-      {link ? (
-        <Button variant="outline" size="sm" nativeButton={false} render={<Link to={link} />}>
-          Open
-        </Button>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {item.kind === "approval" && projectId != null ? (
+          <>
+            <Button size="sm" disabled={busy} onClick={() => onAct("Approval granted.", itemKey, () => decideApproval(projectId, item.id, true))}>
+              <CheckIcon className="size-3.5" />
+              Approve
+            </Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => onAct("Approval denied.", itemKey, () => decideApproval(projectId, item.id, false))}>
+              <XIcon className="size-3.5" />
+              Deny
+            </Button>
+          </>
+        ) : null}
+        {item.kind === "overdue_event" && projectId != null ? (
+          <>
+            <Button size="sm" disabled={busy} onClick={() => onAct("Event acknowledged.", itemKey, () => ackCalendarEvent(projectId, item.id))}>
+              <CheckCircle2Icon className="size-3.5" />
+              Ack
+            </Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => onAct("Snoozed 15m.", itemKey, () => snoozeCalendarEvent(projectId, item.id, 15))}>
+              <ClockIcon className="size-3.5" />
+              Snooze 15m
+            </Button>
+          </>
+        ) : null}
+        {item.kind === "prompt" ? (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => onAct("Prompt cancelled.", itemKey, () => cancelVerdictPrompt(item.id))}>
+            <XIcon className="size-3.5" />
+            Cancel
+          </Button>
+        ) : null}
+        {item.kind === "review_request" ? (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => onAct("Review request cancelled.", itemKey, () => cancelVerdictReviewRequest(item.id))}>
+            <XIcon className="size-3.5" />
+            Cancel
+          </Button>
+        ) : null}
+        {link ? (
+          <Button variant="ghost" size="sm" nativeButton={false} render={<Link to={link} />}>
+            Open
+          </Button>
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -68,6 +129,7 @@ export function VerdictsPage() {
   const [verdicts, setVerdicts] = useState<VerdictInbox | null>(null)
   const [recovery, setRecovery] = useState<RecoveryBrief | null>(null)
   const [loading, setLoading] = useState(true)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -90,6 +152,22 @@ export function VerdictsPage() {
   useEffect(() => {
     void load()
   }, [load])
+
+  const act = useCallback(
+    async (successMsg: string, key: string, fn: () => Promise<unknown>) => {
+      setBusyKey(key)
+      try {
+        await fn()
+        toast.success(successMsg)
+        await load()
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Action failed")
+      } finally {
+        setBusyKey(null)
+      }
+    },
+    [load],
+  )
 
   return (
     <V3Shell
@@ -175,7 +253,14 @@ export function VerdictsPage() {
                   {verdicts.orphaned.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">No orphaned items.</p>
                   ) : (
-                    verdicts.orphaned.map((item) => <VerdictRow key={`${item.kind}-${item.id}`} item={item} />)
+                    verdicts.orphaned.map((item) => (
+                      <VerdictRow
+                        key={`${item.kind}-${item.id}`}
+                        item={item}
+                        busy={busyKey === `${item.kind}-${item.id}`}
+                        onAct={(msg, k, fn) => void act(msg, k, fn)}
+                      />
+                    ))
                   )}
                 </section>
                 <section className="space-y-3">
@@ -186,7 +271,14 @@ export function VerdictsPage() {
                   {verdicts.live.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">No live-session asks.</p>
                   ) : (
-                    verdicts.live.map((item) => <VerdictRow key={`${item.kind}-${item.id}`} item={item} />)
+                    verdicts.live.map((item) => (
+                      <VerdictRow
+                        key={`${item.kind}-${item.id}`}
+                        item={item}
+                        busy={busyKey === `${item.kind}-${item.id}`}
+                        onAct={(msg, k, fn) => void act(msg, k, fn)}
+                      />
+                    ))
                   )}
                 </section>
               </div>
@@ -222,31 +314,64 @@ export function VerdictsPage() {
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                 <section className="space-y-2.5">
                   <h2 className="text-sm font-semibold">Orphaned in-progress tasks</h2>
-                  {recovery.orphaned_in_progress_tasks.map((t) => (
-                    <Link
-                      key={t.id}
-                      to={`/tasks/${t.id}`}
-                      className="block rounded-xl border border-border bg-card px-4 py-3 hover:border-primary/40"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs text-muted-foreground">#TSK{t.id}</span>
-                        <Badge variant="outline" className="text-[11px]">{t.reason}</Badge>
+                  {recovery.orphaned_in_progress_tasks.map((t) => {
+                    const key = `task-${t.id}`
+                    return (
+                      <div key={t.id} className="rounded-xl border border-border bg-card px-4 py-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <Link to={`/tasks/${t.id}`} className="font-mono text-xs text-muted-foreground hover:text-foreground">
+                            #TSK{t.id}
+                          </Link>
+                          <Badge variant="outline" className="text-[11px]">{t.reason}</Badge>
+                        </div>
+                        <Link to={`/tasks/${t.id}`} className="mt-1 block text-sm font-medium hover:underline">
+                          {t.title}
+                        </Link>
+                        <div className="mt-2.5 flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busyKey === key}
+                            onClick={() => void act(`Released #TSK${t.id} to Ready.`, key, () => releaseOrphanedTask(t.id))}
+                          >
+                            <RotateCcwIcon className="size-3.5" />
+                            Release to Ready
+                          </Button>
+                        </div>
                       </div>
-                      <p className="mt-1 text-sm font-medium">{t.title}</p>
-                    </Link>
-                  ))}
+                    )
+                  })}
                 </section>
                 <section className="space-y-2.5">
                   <h2 className="text-sm font-semibold">Overdue calendar events</h2>
                   {recovery.overdue_calendar_events.map((ev) => (
-                    <Link
-                      key={ev.id}
-                      to="/calendar"
-                      className="block rounded-xl border border-border bg-card px-4 py-3 hover:border-primary/40"
-                    >
-                      <p className="text-sm font-medium">{ev.title}</p>
+                    <div key={ev.id} className="rounded-xl border border-border bg-card px-4 py-3">
+                      <Link to="/calendar" className="text-sm font-medium hover:underline">
+                        {ev.title}
+                      </Link>
                       <p className="mt-1 text-xs text-muted-foreground">Overdue by {formatAge(ev.overdue_seconds)}</p>
-                    </Link>
+                      {projectId ? (
+                        <div className="mt-2.5 flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            disabled={busyKey === `ev-${ev.id}`}
+                            onClick={() => void act("Event acknowledged.", `ev-${ev.id}`, () => ackCalendarEvent(projectId, ev.id))}
+                          >
+                            <CheckCircle2Icon className="size-3.5" />
+                            Ack
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busyKey === `ev-${ev.id}`}
+                            onClick={() => void act("Snoozed 15m.", `ev-${ev.id}`, () => snoozeCalendarEvent(projectId, ev.id, 15))}
+                          >
+                            <ClockIcon className="size-3.5" />
+                            Snooze 15m
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
                   ))}
                 </section>
                 <section className="space-y-2.5">

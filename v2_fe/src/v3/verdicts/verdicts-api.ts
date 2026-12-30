@@ -87,3 +87,30 @@ export async function fetchRecoveryBrief(projectId: number, signal?: AbortSignal
   if (!res.ok) throw new Error(`Couldn't load recovery brief (${res.status})`)
   return (await res.json()) as RecoveryBrief
 }
+
+export async function cancelVerdictPrompt(promptId: number): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/taskflow/prompts/${promptId}/cancel`, withBearer({ method: "POST" }))
+  if (!res.ok) throw new Error(`Couldn't cancel prompt (${res.status})`)
+}
+
+export async function cancelVerdictReviewRequest(requestId: number): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/taskflow/review-requests/${requestId}/cancel`, withBearer({ method: "POST" }))
+  if (!res.ok) throw new Error(`Couldn't cancel review request (${res.status})`)
+}
+
+export async function releaseOrphanedTask(taskId: number): Promise<void> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/taskflow_task/${taskId}/`,
+    withBearer({
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        status: "not_started",
+        assigned_agent_id: null,
+        assigned_user: null,
+        assignee_label: null,
+      }),
+    }),
+  )
+  if (!res.ok) throw new Error(`Couldn't release task (${res.status})`)
+}

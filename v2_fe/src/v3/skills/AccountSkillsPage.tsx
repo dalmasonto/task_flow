@@ -201,6 +201,7 @@ export function AccountSkillsPage() {
         setSelected(created)
         toast.success(submitForReview ? "Skill created and submitted for verification." : "Skill created.")
       } else if (selected) {
+        const wasVerifiedPublic = selected.visibility === "public" && selected.verification_status === "verified"
         const updated = await updateSkill(selected.id, {
           title: title.trim(),
           description: description.trim(),
@@ -209,7 +210,11 @@ export function AccountSkillsPage() {
           tags: parseTags(),
         })
         setSelected(updated)
-        toast.success("Skill saved. Note: editing a verified public skill resets verification.")
+        toast.success(
+          wasVerifiedPublic && updated.verification_status === "unverified"
+            ? "Skill saved. Verification was reset — resubmit when ready."
+            : "Skill saved.",
+        )
       }
       await loadMine()
       if (canModerate) await loadQueue()
