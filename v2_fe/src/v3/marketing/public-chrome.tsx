@@ -18,6 +18,7 @@ export const NPM_URL = "https://www.npmjs.com/package/@dalmasonto/taskflow-mcp"
 
 const NAV_LINKS = [
   { id: "docs", label: "Docs", to: "/docs" },
+  { id: "skills", label: "Skills", to: "/skills" },
   { id: "pricing", label: "Pricing", to: "/pricing" },
   { id: "github", label: "GitHub", href: GITHUB_URL },
 ] as const
@@ -53,7 +54,7 @@ function NavLink({ link, active }: { link: (typeof NAV_LINKS)[number]; active?: 
 
 /// `variant="auth"` drops the section links and keeps only the wordmark plus the
 /// opposite auth action, so sign-up and log-in stay focused.
-export function PublicNav({ active, variant = "default", auth = "login" }: { active?: "home" | "pricing" | "docs"; variant?: "default" | "auth"; auth?: "login" | "signup" }) {
+export function PublicNav({ active, variant = "default", auth = "login" }: { active?: "home" | "pricing" | "docs" | "skills"; variant?: "default" | "auth"; auth?: "login" | "signup" }) {
   // Signed in: the primary action opens the app instead of asking to sign up.
   const signedIn = hasStoredAuthSession()
   if (variant === "auth") {
@@ -167,6 +168,7 @@ export function PublicFooter() {
           links={[
             ["Pricing", "/pricing"],
             ["Docs", "/docs"],
+            ["Public skills", "/skills"],
             ["Log in", "/login"],
             ["Start a project", "/signup"],
           ]}
@@ -197,7 +199,7 @@ export function PublicFooter() {
   )
 }
 
-export function PublicPage({ active, children }: { active?: "home" | "pricing" | "docs"; children: ReactNode }) {
+export function PublicPage({ active, children }: { active?: "home" | "pricing" | "docs" | "skills"; children: ReactNode }) {
   return (
     <div className="min-h-svh bg-background text-foreground">
       <PublicNav active={active} />
