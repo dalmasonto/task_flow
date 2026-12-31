@@ -132,3 +132,12 @@ export function listHostAudit(
   const qs = runnerId ? `?runner_id=${runnerId}` : ""
   return req(`/api/taskflow/hosts/${projectId}/audit${qs}`)
 }
+
+export function lockAllHostRunners(
+  projectId: number,
+): Promise<{ project_id: number; locked_count: number; locked_at: string }> {
+  return req(`/api/taskflow/hosts/${projectId}/lock-all`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  })
+}

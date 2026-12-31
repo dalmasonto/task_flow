@@ -975,6 +975,27 @@ export class TaskflowClient {
     return this.request("POST", `${API_PREFIX}/agents/ingest/bundle`, { body: input });
   }
 
+  /** `GET /agents/workflows/templates/mini-loop` — fetch mini-loop template & supervisor hierarchy. */
+  getMiniLoopTemplate(): Promise<unknown> {
+    return this.request("GET", `${API_PREFIX}/agents/workflows/templates/mini-loop`, { idempotent: true });
+  }
+
+  /** `POST /agents/review-loop` — schedule a recurring spaced-review calendar event (#TSK1645). */
+  scheduleReviewLoop(input: {
+    title: string;
+    note?: string;
+    interval_minutes?: number;
+    target_agent_id?: number;
+    linked_task_id?: number;
+  }): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/review-loop`, { body: input });
+  }
+
+  /** `POST /agents/triage` — fast deterministic triage (`urgent | normal | defer`) before heavy models. */
+  triageItems(items: { id: string | number; title?: string; body?: string }[]): Promise<unknown> {
+    return this.request("POST", `${API_PREFIX}/agents/triage`, { body: { items } });
+  }
+
   /** `GET /agents/toolbox/{name}/versions` — history + who vetted what. */
   toolboxVersions(name: string): Promise<unknown> {
     return this.request("GET", `${API_PREFIX}/agents/toolbox/${encodeURIComponent(name)}/versions`, {

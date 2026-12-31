@@ -3720,6 +3720,71 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   );
 
   server.tool(
+    "get_mini_loop_template",
+    "Get the reusable mini-loop workflow template (`plan -> execute -> review -> backcast -> supervise -> maintain`) and the `worker -> orchestrator -> supervisor -> human` role hierarchy (#TSK1645).",
+    {
+      ...profileArg,
+    },
+    async ({ profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.getMiniLoopTemplate());
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "schedule_review_loop",
+    "Schedule a recurring spaced-review calendar event from a correction or retro (default interval: 1440 min / daily) (#TSK1645).",
+    {
+      title: z.string().min(1).max(200),
+      note: z.string().optional(),
+      interval_minutes: z.number().int().min(15).max(43200).optional(),
+      target_agent_id: z.number().int().positive().optional(),
+      linked_task_id: z.number().int().positive().optional(),
+      ...profileArg,
+    },
+    async ({ profile, ...input }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.scheduleReviewLoop(input));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "triage_items",
+    "Fast deterministic triage over a batch of messages/tasks/items into `urgent`, `normal`, and `defer` buckets with suggested model routing (#TSK1645).",
+    {
+      items: z
+        .array(
+          z.object({
+            id: z.union([z.string(), z.number()]),
+            title: z.string().optional(),
+            body: z.string().optional(),
+          }),
+        )
+        .max(200),
+      ...profileArg,
+    },
+    async ({ items, profile }) => {
+      try {
+        const picked = await clientFor(profile);
+        if (!picked.ok) return picked.refusal;
+        return ok(await picked.client.triageItems(items));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
     "list_skills",
     "List account-level reusable skills owned by your operator's account across all projects. Returns metadata only (`id`, `title`, `description`, `visibility`, `verification_status`, `tags`, `version`, `updated_at`) — call `read_skill` with `skill_id` to load the full markdown body.",
     {

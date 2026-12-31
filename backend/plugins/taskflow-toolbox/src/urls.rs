@@ -6,7 +6,7 @@
 
 use umbral::web::{Router, get, post};
 
-use crate::{benchmarks, calendar, host_runner, ingest, recovery, skills, stt, sync, tracks, views};
+use crate::{benchmarks, calendar, host_runner, ingest, orchestration, recovery, skills, stt, sync, tracks, views};
 
 pub fn router() -> Router {
     Router::new()
@@ -50,6 +50,14 @@ pub fn router() -> Router {
             post(host_runner::runner_post_receipt),
         )
         .route("/api/taskflow/recovery/{project}", get(recovery::recovery_brief))
+        // #TSK1645 autonomous slices: mini-loop template, review loop, triage, lock-all.
+        .route("/api/taskflow/workflows/templates/mini-loop", get(orchestration::mini_loop_template))
+        .route("/api/taskflow/agents/workflows/templates/mini-loop", get(orchestration::agent_mini_loop_template))
+        .route("/api/taskflow/review-loop/{project}", post(orchestration::schedule_review_loop))
+        .route("/api/taskflow/agents/review-loop", post(orchestration::agent_schedule_review_loop))
+        .route("/api/taskflow/triage/{project}", post(orchestration::triage_items))
+        .route("/api/taskflow/agents/triage", post(orchestration::agent_triage_items))
+        .route("/api/taskflow/hosts/{project}/lock-all", post(orchestration::lock_all_runners))
         // #TSK1645 (`bridges-ingest`): Meeting bundle ingest into tasks + tracks.
         .route("/api/taskflow/ingest/{project}/bundle", post(ingest::ingest_bundle))
         .route("/api/taskflow/agents/ingest/bundle", post(ingest::agent_ingest_bundle))

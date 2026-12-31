@@ -16,6 +16,7 @@ pub mod calendar;
 pub mod host_runner;
 pub mod ingest;
 pub mod models;
+pub mod orchestration;
 pub mod recovery;
 pub mod redact;
 pub mod skills;

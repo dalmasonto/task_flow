@@ -35,6 +35,7 @@ import { useWorkspace } from "../workspace"
 import {
   createHostRunner,
   listHostRunners,
+  lockAllHostRunners,
   queueHostWake,
   revokeHostRunner,
   updateHostRunner,
@@ -182,6 +183,17 @@ export function HostsPage() {
     }
   }
 
+  async function handleLockAll() {
+    if (!projectId) return
+    try {
+      const res = await lockAllHostRunners(projectId)
+      toast.success(`Locked ${res.locked_count} active runner(s)`)
+      await load()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to lock runners")
+    }
+  }
+
   async function handleWake() {
     if (!projectId || !wakeTarget || !wakeAction.trim()) return
     setWaking(true)
@@ -222,6 +234,11 @@ export function HostsPage() {
             <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
               <RefreshCwIcon className="mr-1.5 h-3.5 w-3.5" /> Refresh
             </Button>
+            {runners.some((r) => !r.revoked) && (
+              <Button variant="destructive" size="sm" onClick={() => void handleLockAll()}>
+                <BanIcon className="mr-1.5 h-3.5 w-3.5" /> Lock all
+              </Button>
+            )}
             <Button size="sm" onClick={openCreate} disabled={!projectId}>
               <PlusIcon className="mr-1.5 h-4 w-4" /> Add runner
             </Button>
