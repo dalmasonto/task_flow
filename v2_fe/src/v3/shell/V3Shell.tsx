@@ -370,6 +370,9 @@ function PinActiveButton() {
 /// one-click switching (the active project is excluded — you are in it).
 /// Wider screens only: on small screens the top-bar pin + the switcher
 /// (pinned first) are the quick way, per the task.
+/// Compact top-bar dropdown listing pinned projects for one-click switching.
+/// Replaces the old floating bottom-left stack that overlapped chat composers
+/// and other bottom inputs. Works cleanly on both small and wide screens.
 function PinnedProjectStack() {
   const { projects, activeProject, chooseProject } = useWorkspace()
   const { pinnedIds } = usePinnedProjects()
@@ -380,23 +383,39 @@ function PinnedProjectStack() {
   })
   if (!shown.length) return null
   return (
-    <div className="absolute bottom-4 left-4 z-30 hidden flex-col items-start gap-1.5 md:flex" aria-label="Pinned projects">
-      {shown.map((p) => (
-        <button
-          key={p.id}
-          type="button"
-          onClick={() => chooseProject(p.id)}
-          title={`Switch to ${p.name}`}
-          className="inline-flex max-w-56 items-center gap-2 rounded-full border border-border bg-popover py-1 pr-3 pl-1.5 text-sm font-medium shadow-md transition-colors hover:bg-accent"
-        >
-          <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground" aria-hidden>
-            {p.name.trim().charAt(0).toUpperCase() || "?"}
-          </span>
-          <span className="truncate">{p.name}</span>
-          <PinIcon className="size-3.5 shrink-0 fill-primary text-primary" aria-hidden />
-        </button>
-      ))}
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="gap-1.5 px-2 text-muted-foreground hover:text-foreground"
+            aria-label={`Pinned projects (${shown.length})`}
+            title="Switch to a pinned project"
+          >
+            <PinIcon className="size-3.5 fill-primary text-primary" aria-hidden />
+            <span className="hidden text-xs font-medium lg:inline">Pinned</span>
+            <span className="text-[11px] tabular-nums">{shown.length}</span>
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" className="w-56">
+        <div className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          Pinned projects
+        </div>
+        {shown.map((p) => (
+          <DropdownMenuItem key={p.id} onClick={() => chooseProject(p.id)} className="gap-2">
+            <span
+              className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground"
+              aria-hidden
+            >
+              {p.name.trim().charAt(0).toUpperCase() || "?"}
+            </span>
+            <span className="truncate">{p.name}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -687,6 +706,7 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
             <LiveStatus />
             <LiveChip agents={side.agents} />
             <HeaderActions />
+            <PinnedProjectStack />
             <PinActiveButton />
             <ThemeToggle />
           </div>
@@ -716,7 +736,6 @@ export function V3Shell({ title, actions, flush, children }: { title: ReactNode;
             </div>
           </div>
         </main>
-        <PinnedProjectStack />
       </SidebarInset>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <DetailSheetHost />

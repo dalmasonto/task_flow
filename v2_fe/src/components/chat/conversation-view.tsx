@@ -251,12 +251,13 @@ export function AgentsConversationView({
     if (!scrollToMessage(id)) onOpenThread?.(id)
   }
 
-  // Auto-grow the single-line pill textarea with its content, up to ~136px.
+  // Auto-grow the composer textarea with its content, up to ~180px (capped on short viewports).
   useEffect(() => {
     const textarea = composerRef.current
     if (!textarea) return
     textarea.style.height = "auto"
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 136)}px`
+    const maxPx = typeof window !== "undefined" ? Math.min(180, Math.round(window.innerHeight * 0.32)) : 180
+    textarea.style.height = `${Math.min(textarea.scrollHeight, maxPx)}px`
   }, [draftMessage])
 
   // Restore the caret after an emoji is spliced into the draft.
@@ -1108,7 +1109,7 @@ export function AgentsConversationView({
         <div
           ref={threadRef}
           onScroll={handleThreadScroll}
-          className="chat-thread-bg scrollbar-y min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
+          className="chat-thread-bg scrollbar-y min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2.5 sm:space-y-3 sm:p-4"
         >
           {hasMoreOlder ? (
             <div className="pb-1 text-center text-xs text-muted-foreground/70">Scroll up for older messages</div>
@@ -1416,7 +1417,7 @@ export function AgentsConversationView({
             <textarea
               ref={composerRef}
               rows={1}
-              className="max-h-[10rem] min-h-10 w-full resize-none bg-transparent px-2 py-2 text-sm leading-6 outline-none placeholder:text-muted-foreground/80"
+              className="max-h-[32vh] min-h-9 w-full resize-none bg-transparent px-2 py-1.5 text-sm leading-5 outline-none placeholder:text-muted-foreground/80 sm:max-h-[11.25rem] sm:min-h-10 sm:py-2 sm:leading-6"
               placeholder={v3Composer ? `Message ${selectedChat.mode === "channel" ? "#" : ""}${selectedChat.title}, type @ to mention` : `Message ${selectedChat.title}…`}
               value={draftMessage}
               onChange={(event) => {
@@ -1474,6 +1475,14 @@ export function AgentsConversationView({
 
                 // Shift+Enter: let the textarea insert the newline itself.
                 if (event.shiftKey) return
+
+                // On small/touch screens, let Enter insert a newline so users can
+                // compose multiline messages naturally and tap Send when ready.
+                const isCompactOrTouch =
+                  typeof window !== "undefined" &&
+                  (window.matchMedia("(max-width: 767px)").matches ||
+                    window.matchMedia("(pointer: coarse)").matches)
+                if (isCompactOrTouch && !event.metaKey && !event.ctrlKey) return
 
                 event.preventDefault()
                 event.currentTarget.form?.requestSubmit()

@@ -643,16 +643,19 @@ export const DesignCanvas = memo(function DesignCanvas({
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
         <Controls showInteractive={false} position="bottom-left" />
-        {/* Dalmas: on a phone the map covers too much of the canvas. */}
-        {isMobile ? null : <MiniMap
+        {/* Compact minimap on small screens so it stays useful without covering the canvas. */}
+        <MiniMap
           pannable
           zoomable
           position="bottom-right"
           nodeColor="var(--muted-foreground)"
           nodeBorderRadius={10}
           maskColor="rgba(0, 0, 0, 0.55)"
-          style={{ background: "var(--card)" }}
-        />}
+          style={{
+            background: "var(--card)",
+            ...(isMobile ? { width: 112, height: 76, margin: 8 } : {}),
+          }}
+        />
         <ViewportPortal>
           {/* Selection rect: chrome-owned, drawn over the frame at the captured
               rect. ~120ms ease-out; direct manipulation stays unanimated. */}
