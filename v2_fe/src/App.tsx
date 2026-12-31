@@ -339,25 +339,30 @@ function App() {
       // setState.
       rememberPersistedProjectId(persisted)
 
-      // Local-first (lib/local-cache): paint the last copy this browser has of
-      // the projects and this project's workspace right away, so a reload (or
-      // a slow or missing connection) shows real data, then refresh below.
-      if (userId != null && !liveWorkspaceRef.current) {
-        const cachedProjects = await loadProjects(userId)
+      // Local-first (Element Web / Matrix-style stale-while-revalidate):
+      // ALWAYS hydrate the requested project from IndexedDB immediately — on
+      // cold boot AND on every project switch — so the UI paints tasks, chats,
+      // agents, and rooms at once even on slow or offline networks, then
+      // refreshes in the background below.
+      let cachedForSwitch: Partial<TaskflowWorkspace> | null = null
+      if (userId != null) {
+        const cachedProjects = workspaceProjects.length ? null : await loadProjects(userId)
+        const pid = preferredProjectId ?? persisted ?? cachedProjects?.activeProjectId
+        const want = liveId(pid ?? cachedProjects?.projects[0]?.id ?? workspaceProjects[0]?.id ?? null)
         if (cachedProjects && loadSeqRef.current.isCurrent(seq)) {
-          const pid = preferredProjectId ?? persisted ?? cachedProjects.activeProjectId
-          const want = liveId(pid ?? cachedProjects.projects[0]?.id ?? null)
-          const cachedWs = want != null ? await loadWorkspace(userId, want) : null
-          if (loadSeqRef.current.isCurrent(seq) && !liveWorkspaceRef.current) {
-            setWorkspaceProjects((cur) => (cur.length ? cur : cachedProjects.projects))
-            if (cachedWs?.project) {
-              setActiveProjectId((cur) => cur ?? String(cachedWs.project!.id))
-              setLiveWorkspace(withCached(emptyWorkspaceFor(cachedWs.project as TaskflowWorkspace["project"]), cachedWs))
-              // The board too: its cards render from the mapped task list.
-              if (cachedWs.tasks?.length) {
-                const mapped = mapLiveTasks(cachedWs.tasks, cachedWs.members ?? [], cachedWs.agents ?? [])
-                setTasks((current) => (current.some((t) => t.projectId === String(cachedWs.project!.id)) ? current : mergeProjectTasks(current, String(cachedWs.project!.id), mapped)))
-              }
+          setWorkspaceProjects((cur) => (cur.length ? cur : cachedProjects.projects))
+        }
+        const alreadyShowing = want != null && liveWorkspaceRef.current?.project.id === want
+        if (want != null && !alreadyShowing) {
+          const cachedWs = await loadWorkspace(userId, want)
+          cachedForSwitch = cachedWs
+          if (loadSeqRef.current.isCurrent(seq) && cachedWs?.project) {
+            setActiveProjectId((cur) => (cur === String(cachedWs.project!.id) ? cur : String(cachedWs.project!.id)))
+            setLiveWorkspace(withCached(emptyWorkspaceFor(cachedWs.project as TaskflowWorkspace["project"]), cachedWs))
+            // Paint the board's cards immediately from IndexedDB too.
+            if (cachedWs.tasks?.length) {
+              const mapped = mapLiveTasks(cachedWs.tasks, cachedWs.members ?? [], cachedWs.agents ?? [])
+              setTasks((current) => mergeProjectTasks(current, String(cachedWs.project!.id), mapped))
             }
           }
         }
@@ -415,7 +420,17 @@ function App() {
         // the per-project sidebar count reflects loaded tasks. Leaving the tasks
         // state untouched here preserves counts for already-visited projects; the
         // active project's tasks + selection are set from the columns below.
-        setLiveWorkspace((current) => (current?.project.id === nextProjectId ? current : null))
+        // Keep what's already hydrated from IndexedDB on screen instead of
+        // blanking to `null` while the network detail request finishes.
+        const fallbackCached =
+          cachedForSwitch?.project?.id === nextProjectId ? cachedForSwitch : null
+        setLiveWorkspace((current) => {
+          if (current?.project.id === nextProjectId) return current
+          if (fallbackCached?.project) {
+            return withCached(emptyWorkspaceFor(fallbackCached.project as TaskflowWorkspace["project"]), fallbackCached)
+          }
+          return null
+        })
 
         try {
           const workspace = await fetchTaskflowWorkspace(nextProjectId)
@@ -464,7 +479,7 @@ function App() {
         if (loadSeqRef.current.isCurrent(seq)) setIsLiveSyncing(false)
       }
     },
-    [activeProjectId, rememberPersistedProjectId]
+    [activeProjectId, rememberPersistedProjectId, workspaceProjects]
   )
 
   // Write-through to the local cache: whatever the workspace becomes (a load,
@@ -1304,9 +1319,41 @@ function App() {
   /// restore them on the next load. The Dexie write is fire-and-forget: it is a
   /// preference for the NEXT page load, and a failed write costs one click.
   function chooseProject(projectId: string) {
+    // Flush the outgoing project's latest state immediately so rapid switches
+    // never lose newly arrived messages/tasks before the 1.5s debounce fires.
+    const uid = currentUserId
+    const outgoing = liveWorkspaceRef.current
+    if (uid != null && outgoing && String(outgoing.project.id) !== projectId) {
+      void saveWorkspace(uid, outgoing)
+    }
     setActiveProjectId(projectId)
     rememberPersistedProjectId(projectId)
-    if (currentUserId != null) void writeDefaultProjectId(currentUserId, projectId)
+    if (uid != null) {
+      void writeDefaultProjectId(uid, projectId)
+      // Element Web / Matrix-style instant switch: paint the target project
+      // directly from IndexedDB before the activeProjectId effect even hits
+      // the network.
+      const nextNumId = liveId(projectId)
+      if (nextNumId != null && outgoing?.project.id !== nextNumId) {
+        void loadWorkspace(uid, nextNumId).then((cachedWs) => {
+          if (!cachedWs?.project) return
+          if (persistedProjectIdRef.current !== projectId) return
+          setLiveWorkspace((cur) =>
+            cur?.project.id === nextNumId
+              ? cur
+              : withCached(emptyWorkspaceFor(cachedWs.project as TaskflowWorkspace["project"]), cachedWs),
+          )
+          if (cachedWs.tasks?.length) {
+            const mapped = mapLiveTasks(cachedWs.tasks, cachedWs.members ?? [], cachedWs.agents ?? [])
+            setTasks((current) =>
+              current.some((t) => t.projectId === projectId)
+                ? current
+                : mergeProjectTasks(current, projectId, mapped),
+            )
+          }
+        })
+      }
+    }
   }
 
   /// Make a freshly created project the active one, locally and at once. Shared
